@@ -29,6 +29,7 @@ C = {
     "green": "#8fcf7f",
     "orange": "#d97757",    # Claude's clay orange
     "red": "#e8776f",
+    "sand": "#d6c08f",
     "key": "#8cc4f0",       # code: property names
     "str": "#a9d48f",       # code: values
 }
@@ -61,6 +62,7 @@ NERD = {
     "people": "\uf0c0",        # users
     "habits": "\U000f0e66",    # sprout
     "chat": "\uf086",          # speech bubbles
+    "about": "\uf2bb",         # id card
     "calendar": "\uf073",
     "todo": "\uf046",          # checked box
     "assistant": "\uf075",     # speech bubble
@@ -71,7 +73,7 @@ NERD = {
 }
 BASIC = {
     "home": "⌂", "review": "✉", "work": "⚒", "hobbies": "♥", "people": "☺",
-    "habits": "↻", "chat": "❯", "calendar": "◷", "todo": "☑", "assistant": "❯",
+    "habits": "↻", "chat": "❯", "about": "◎", "calendar": "◷", "todo": "☑", "assistant": "❯",
     "Climbing": "▲", "Chinese": "✎", "Reading": "☰", "Photography": "◉",
 }
 
@@ -112,6 +114,7 @@ TABS: list[Tab] = [
     Tab("people", "People", C["peach"], ""),
     Tab("habits", "Habits", C["green"], "Space  Done today"),
     Tab("chat", "Chat", C["orange"], "Enter  Send"),
+    Tab("about", "About me", C["sand"], ""),
 ]
 
 TAB_BY_ID = {t.id: t for t in TABS}

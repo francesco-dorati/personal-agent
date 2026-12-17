@@ -1,6 +1,6 @@
 """Personal Agent in the terminal.
 
-Arrows move, → opens, ← or Esc goes back, 1-7 jump to a tab, Q quits.
+Arrows move, → opens, ← or Esc goes back, 1-8 jump to a tab, Q quits.
 """
 from __future__ import annotations
 
@@ -40,6 +40,7 @@ def subtitle(tab_id: str) -> str:
         "people": f"{len(mock.PEOPLE)} people",
         "habits": f"{done_today} of {len(mock.HABITS)} today",
         "chat": "Ask anything",
+        "about": "Your profile",
     }[tab_id]
 
 
@@ -153,15 +154,20 @@ class PersonalAgentApp(App):
 
         if lit:
             mode = f"[b {C['ink']} on {tab.color}]  Tabs  [/]"
-            parts = [key("↑↓", "Switch tab"), key("→", "Open"), key("1-7", "Jump")]
+            parts = [key("↑↓", "Switch tab"), key("→", "Open"), key(f"1-{len(TABS)}", "Jump")]
         else:
             mode = f"[b {C['ink']} on {tab.color}]  {tab.label}  [/]"
-            move = {"home": "Scroll", "hobbies": "Scroll", "chat": ""}.get(tab.id, "Move")
-            parts = [key("↑↓", move)] if move else []
-            for chunk in filter(None, tab.hint.split("    ")):
-                k, what = chunk.split("  ", 1)
-                parts.append(key(k, what))
-            parts.append(key("Esc" if tab.id == "chat" else "←", "Back to tabs"))
+            panel = self.query_one(f"#{tab.id}")
+            custom = panel.hints(self.focused) if hasattr(panel, "hints") else None
+            if custom:   # the page knows best (e.g. a list with a detail beside it)
+                parts = [key(k, what) for k, what in custom]
+            else:
+                move = {"home": "Scroll", "hobbies": "Scroll", "chat": ""}.get(tab.id, "Move")
+                parts = [key("↑↓", move)] if move else []
+                for chunk in filter(None, tab.hint.split("    ")):
+                    k, what = chunk.split("  ", 1)
+                    parts.append(key(k, what))
+                parts.append(key("Esc" if tab.id == "chat" else "←", "Back to tabs"))
         parts.append(key("Q", "Quit"))
         self.query_one("#hints", Static).update(f"  {mode}    " + "    ".join(parts))
 
