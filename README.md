@@ -42,7 +42,8 @@ The server needs its `data` tool (on `main` since "Add `data` tool").
 zsh macos/make-app.sh
 ```
 
-This builds "Personal Agent (new)" in `~/Applications`. The first run builds
+This builds "Personal Agent" in `~/Applications`, replacing the terminal
+version's app (the terminal version itself stays on the `tui` branch). The first run builds
 the page and downloads its packages, so it takes a few minutes; after that the
 app opens in about five seconds. Re-run it after pulling changes.
 
@@ -70,5 +71,6 @@ personal_agent_app/
   sample.py                  invented habit data (until Habits uses yours)
   launch.py                  what the Mac app runs
   pages/                     home, habits, connection, placeholders
-macos/                       the Mac window (Swift) and its build script
+macos/                       the Mac window (Swift), its build script, the icon
+                             (make_logo.py draws it; icon-pixel.png is the original)
 ```

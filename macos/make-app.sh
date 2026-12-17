@@ -2,8 +2,8 @@
 # Builds the Mac app in ~/Applications: its own window, menu and Dock icon,
 # showing Personal Agent (the Reflex app in this folder).
 #
-#   zsh macos/make-app.sh                       # "Personal Agent (new)"
-#   zsh macos/make-app.sh "Personal Agent"      # once it replaces the terminal version
+#   zsh macos/make-app.sh                 # "Personal Agent" (replaces the terminal version's app)
+#   zsh macos/make-app.sh "Other name"    # a second copy under another name
 #
 # Needs uv and Apple's command line tools (swiftc). The first run also builds
 # the page, which downloads its packages: give it a few minutes.
@@ -11,7 +11,7 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-NAME="${1:-Personal Agent (new)}"
+NAME="${1:-Personal Agent}"
 ICON="$REPO/macos/PersonalAgent.icns"
 UV="$(command -v uv || true)"
 [[ -n "$UV" ]] || { echo "uv not found: https://docs.astral.sh/uv/" >&2; exit 1; }
@@ -31,6 +31,8 @@ ID="com.personal-agent.$(echo "$NAME" | tr -cd '[:alnum:]' | tr '[:upper:]' '[:l
 echo "• Building $APP"
 osascript -e "tell application \"$NAME\" to quit" >/dev/null 2>&1 || true
 rm -rf "$APP"
+# the interim name from the first build
+[[ "$NAME" == "Personal Agent" ]] && rm -rf "$HOME/Applications/Personal Agent (new).app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$ICON" "$APP/Contents/Resources/PersonalAgent.icns"
 
@@ -50,8 +52,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>$NAME</string>
   <key>CFBundleDisplayName</key><string>$NAME</string>
   <key>CFBundleIdentifier</key><string>$ID</string>
-  <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleShortVersionString</key><string>0.1</string>
+  <key>CFBundleVersion</key><string>3</string>
+  <key>CFBundleShortVersionString</key><string>0.3</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>PersonalAgent</string>
   <key>CFBundleIconFile</key><string>PersonalAgent</string>
@@ -67,6 +69,8 @@ echo "• Compiling the window (swiftc)"
 swiftc -O "$REPO/macos/app/main.swift" -o "$APP/Contents/MacOS/PersonalAgent"
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
 touch "$APP"
+# Make the Dock and Finder show the new icon, not a cached one
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" >/dev/null 2>&1 || true
 
 echo "Done. Drag \"$NAME\" from the Finder window into your Dock to pin it."
 open -R "$APP"
