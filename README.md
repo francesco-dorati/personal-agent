@@ -44,7 +44,8 @@ tool, on `main` since December 2026). Until it's connected it shows sample data.
 
 1. Copy `.env.example` to `.env` in this folder (it's git-ignored).
 2. Fill in `PA_SERVER_URL` (the server's address, ending in `/mcp`) and
-   `PA_SERVER_TOKEN` (the server's `PERSONAL_AGENT_TOKEN`).
+   `PA_SERVER_TOKEN` (the server's `PERSONAL_AGENT_TOKEN`). The server's own
+   lines (`PERSONAL_AGENT_PUBLIC_URL=…`, `PERSONAL_AGENT_TOKEN=…`) work too.
 3. Run `uv sync` once, then start the app.
 
 The sidebar shows where the data comes from: **Live** (fetched now), **Saved**
