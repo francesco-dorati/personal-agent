@@ -4,9 +4,12 @@ from __future__ import annotations
 import dataclasses
 import getpass
 import os
+import platform
+import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 import reflex as rx
@@ -46,6 +49,59 @@ def user_name() -> str:
     return getpass.getuser().capitalize()
 
 
+LOG_FILE = Path.home() / "Library" / "Logs" / "PersonalAgentApp.log"
+
+
+def _app_version() -> str:
+    parts = []
+    try:
+        out = subprocess.run(["git", "-C", str(live.REPO), "log", "-1", "--format=%h %cd", "--date=format:%-d %b"],
+                             capture_output=True, text=True, timeout=3)
+        if out.returncode == 0 and out.stdout.strip():
+            parts.append(f"commit {out.stdout.strip()}")
+    except Exception:
+        pass
+    try:
+        from importlib.metadata import version
+        parts.append(f"Reflex {version('reflex')}")
+    except Exception:
+        pass
+    parts.append(f"Python {platform.python_version()}")
+    mac = platform.mac_ver()[0]
+    parts.append(f"macOS {mac} ({platform.machine()})" if mac else f"{platform.system()} {platform.release()}")
+    return " · ".join(parts)
+
+
+def _log_tail(token: str, lines: int = 40) -> list[str]:
+    """The end of the Mac app's log, without the token or anything that looks like one."""
+    try:
+        text = LOG_FILE.read_text(errors="replace")
+    except OSError:
+        return []
+    out = []
+    for line in text.splitlines()[-lines:]:
+        line = re.sub(r"\x1b\[[0-9;]*m", "", line).rstrip()          # terminal colours
+        if token and len(token) > 6:
+            line = line.replace(token, "<token>")
+        line = re.sub(r"(?i)(bearer\s+)\S+", r"\1<token>", line)
+        if line.strip() and not set(line.strip()) <= set("─━ "):
+            out.append(line[:300])
+    return out
+
+
+def _copy(text: str):
+    """To the clipboard: through macOS itself when the app runs there (always works),
+    otherwise through the page."""
+    if sys.platform == "darwin":
+        try:
+            subprocess.run(["pbcopy"], input=text.encode("utf-8"), check=True, timeout=5,
+                           env={**os.environ, "LANG": "en_US.UTF-8"})
+            return rx.toast.success("Paste it into the chat", title="Copied")
+        except Exception:
+            pass
+    return [rx.set_clipboard(text), rx.toast.success("Paste it into the chat", title="Copied")]
+
+
 class AppState(rx.State):
     # where the data comes from: sample | live | offline | saved | updating
     status: str = "sample"
@@ -78,6 +134,11 @@ class AppState(rx.State):
     cache_path: str = ""
     name: str = ""
     greeting: str = ""
+
+    # the "Copy details" window
+    details_open: bool = False
+    details_busy: bool = False
+    details_text: str = ""
 
     # ── loading ────────────────────────────────────────────────────────────
 
@@ -174,6 +235,65 @@ class AppState(rx.State):
             subprocess.Popen(["open", "-e", str(path)])
             return rx.toast.info("Save it, then press Refresh", title="Opened .env in TextEdit")
         return rx.toast.info(str(path), title="Settings file")
+
+    # ── copy details (to send when something's wrong) ──────────────────────
+
+    @rx.event(background=True)
+    async def show_details(self):
+        async with self:
+            if self.details_busy:
+                return
+            self.details_busy = True
+        result = await live.check() if live.configured() else None     # fresh, so the text is current
+        async with self:
+            if result:
+                self.checked_at, self.check_ok, self.check_error = result["at"], result["ok"], result["error"]
+                self.check_ms = result["ms"] or 0
+                self.server_name, self.server_version = result["server"], result["version"]
+                self.tool_count, self.has_data_tool = len(result["tools"]), result["has_data"]
+            self.details_text = self._details()
+            self.details_busy = False
+            self.details_open = True
+            text = self.details_text
+        yield _copy(text)
+
+    @rx.event
+    def copy_details(self):
+        return _copy(self.details_text)
+
+    @rx.event
+    def set_details_open(self, value: bool):
+        self.details_open = value
+
+    def _details(self) -> str:
+        url, token = live.settings()
+        stamp = time.strftime("%-d %b %Y %H:%M")
+        lines = [f"Personal Agent: connection details ({stamp})", "",
+                 f"App: {_app_version()}",
+                 f"Status: {self.status_label}"]
+        if self.last_error:
+            lines.append(f"Last problem: {self.last_error}")
+        lines += [f"Server: {url or 'not set'}",
+                  f"Token: {'set (' + live.masked(token) + ')' if token else 'not set'}"]
+        if not live.configured():
+            lines.append("Check: not set up, so not checked")
+        elif self.check_ok:
+            lines.append(f"Check: reachable in {self.check_ms} ms · {self.server_label} · {self.tool_count} tools · "
+                         f"data tool: {'yes' if self.has_data_tool else 'MISSING'}")
+        else:
+            lines.append(f"Check: failed: {self.check_error}")
+        lines += ["", f"Data (fetched {self.fetched_label}):"]
+        lines += [f"  {name}: {count}" for name, count in self.data_rows] or ["  nothing fetched yet"]
+        if self.missing:
+            lines.append(f"Not found: {', '.join(self.missing)}")
+        lines += [f"Problem: {p}" for p in self.problems]
+        env = live.REPO / ".env"
+        lines += ["", f"Settings file: {env} ({'exists' if env.exists() else 'missing'})",
+                  f"Saved data: {live.cache_file('about').parent}"]
+        log = _log_tail(token)
+        if log:
+            lines += ["", f"Last lines of the app's log ({LOG_FILE}):", *log]
+        return "\n".join(lines)
 
     # ── for the page ───────────────────────────────────────────────────────
 

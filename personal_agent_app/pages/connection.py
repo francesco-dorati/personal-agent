@@ -14,9 +14,31 @@ def row(label: str, value, color=None) -> rx.Component:
     )
 
 
+def details_dialog() -> rx.Component:
+    return rx.dialog.root(
+        rx.dialog.content(
+            rx.dialog.title("Connection details"),
+            rx.dialog.description("Copied to the clipboard. Paste it into the chat to share what's going on. "
+                                  "The token is hidden.", size="2", color="var(--gray-11)", margin_bottom="12px"),
+            rx.text_area(value=AppState.details_text, read_only=True, rows="18", width="100%",
+                         font_family="ui-monospace, SFMono-Regular, Menlo, monospace", font_size="12px",
+                         resize="vertical"),
+            rx.hstack(
+                rx.spacer(),
+                rx.button(rx.icon("copy", size=14), "Copy again", variant="soft", on_click=AppState.copy_details),
+                rx.dialog.close(rx.button("Done")),
+                spacing="3", padding_top="14px", width="100%"),
+            max_width="760px", background=C["box"],
+        ),
+        open=AppState.details_open, on_open_change=AppState.set_details_open,
+    )
+
+
 def status_card() -> rx.Component:
     return card(rx.vstack(
-        card_title("Status"),
+        card_title("Status", None,
+                   rx.button(rx.icon("clipboard-copy", size=14), "Copy details", size="1", variant="soft",
+                             on_click=AppState.show_details, loading=AppState.details_busy)),
         row("State", AppState.status_label),
         row("Last update", AppState.fetched_label),
         rx.cond(AppState.last_error != "", row("Last problem", AppState.last_error, "var(--red-11)")),
@@ -105,6 +127,7 @@ def connection() -> rx.Component:
         ),
         rx.grid(status_card(), server_card(), data_card(), settings_card(),
                 columns=rx.breakpoints(initial="1", md="2"), spacing="4", width="100%"),
+        details_dialog(),
         rx.text("The server is your personal-agent MCP server on the Jetson. "
                 "The token never leaves this computer except to talk to it.",
                 size="1", color=C["faint"]),
