@@ -63,6 +63,9 @@ NERD = {
     "habits": "\U000f0e66",    # sprout
     "chat": "\uf086",          # speech bubbles
     "about": "\uf2bb",         # id card
+    "location": "\uf041", "lab": "\uf0c3", "study": "\uf19d", "heart": "\uf004",
+    "money": "\uf0d6", "star": "\uf005", "lock": "\uf023", "sliders": "\uf1de",
+    "cog": "\uf013", "user": "\uf007", "lang": "\uf1ab",
     "calendar": "\uf073",
     "todo": "\uf046",          # checked box
     "assistant": "\uf075",     # speech bubble
@@ -73,7 +76,9 @@ NERD = {
 }
 BASIC = {
     "home": "⌂", "review": "✉", "work": "⚒", "hobbies": "♥", "people": "☺",
-    "habits": "↻", "chat": "❯", "about": "◎", "calendar": "◷", "todo": "☑", "assistant": "❯",
+    "habits": "↻", "chat": "❯", "about": "◎",
+    "location": "⌖", "lab": "⚗", "study": "✎", "heart": "♥", "money": "¤", "star": "★",
+    "lock": "▣", "sliders": "≡", "cog": "⚙", "user": "☺", "lang": "✎", "calendar": "◷", "todo": "☑", "assistant": "❯",
     "Climbing": "▲", "Chinese": "✎", "Reading": "☰", "Photography": "◉",
 }
 
