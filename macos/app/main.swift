@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var server: Process?
     var pageURL: URL?
     var retries = 0
+    var flagsMonitor: Any?
     let logURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/PersonalAgentApp.log")
 
@@ -43,8 +44,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 
-        showMessage("Starting…<br><span style='font-size:13px;color:#6d6963'>The very first start takes a few minutes.</span>")
+        showSplash()
         startServer()
+
+        flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            self?.setKeyHints(!event.modifierFlags.intersection([.command, .control]).isEmpty)
+            return event
+        }
     }
 
     // MARK: server
@@ -134,6 +140,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         server?.terminate()
     }
 
+    func setKeyHints(_ on: Bool) {
+        webView.evaluateJavaScript("window.personalAgentKeys && window.personalAgentKeys(\(on))", completionHandler: nil)
+    }
+
+    func applicationDidResignActive(_ notification: Notification) { setKeyHints(false) }
+
     @objc func reloadPage() { loadPage() }
     @objc func refreshData() { webView.evaluateJavaScript("window.personalAgentRefresh && window.personalAgentRefresh()", completionHandler: nil) }
     @objc func goTab(_ sender: NSMenuItem) {
@@ -141,13 +153,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
     @objc func goBack() { if webView.canGoBack { webView.goBack() } }
 
-    func showMessage(_ text: String) {
-        let html = """
-        <html><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
-        background:#262624;color:#a9a49c;font:15px -apple-system,sans-serif;text-align:center;line-height:1.6">\(text)</body></html>
-        """
+    // The starting screen (Resources/splash.html): the animated star; with a message for problems.
+    func showSplash(_ message: String = "", error: Bool = false) {
+        guard let url = Bundle.main.url(forResource: "splash", withExtension: "html"),
+              let template = try? String(contentsOf: url, encoding: .utf8) else {
+            webView.loadHTMLString("<body style='background:#262624;color:#a9a49c;font:15px -apple-system'>\(message)</body>",
+                                   baseURL: nil)
+            return
+        }
+        let html = template.replacingOccurrences(of: "{{MESSAGE}}", with: message)
+                           .replacingOccurrences(of: "{{CLASS}}", with: error ? "error" : "")
         webView.loadHTMLString(html, baseURL: nil)
     }
+
+    func showMessage(_ text: String) { showSplash(text, error: true) }
 
     // MARK: menu
 
