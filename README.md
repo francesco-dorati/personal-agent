@@ -15,9 +15,22 @@ terminal version is on `tui`.
   before, your anchor habit, limits, your steadiest habit), a calendar of every
   day, each habit's last 12 weeks and state, your best weekdays, and how your
   check-ins compare on anchor days. Invented sample data until yours is fetched.
+- **About me**: who you are, your four directions, what matters (priorities by
+  group and time horizon), limits on a 12-month timeline, preferences, and how
+  the assistant should behave; each card opens its own page.
 - **Connection** (the status line at the bottom of the sidebar): whether the
   server answers, what was fetched, and where the settings live.
 - The other tabs say what they will show; they move over one at a time.
+
+## Keyboard
+
+| Keys | |
+|---|---|
+| ⌘1 … ⌘8 | the tabs, in sidebar order (Ctrl outside the Mac app) |
+| ⌘9 | Connection |
+| ⌘R / ⇧⌘R | refresh your data / reload the page |
+| Esc, ⌘[ | back |
+| ? | the list of shortcuts |
 
 ## Set up
 
@@ -64,6 +77,7 @@ with your data even when the server can't be reached.
 ```
 rxconfig.py                  Reflex settings (theme, this computer only)
 assets/theme.css             the warm dark gray on top of Radix Themes
+assets/keys.js               keyboard shortcuts
 personal_agent_app/
   personal_agent_app.py      the pages and their addresses
   layout.py                  sidebar, page frame, cards
@@ -71,6 +85,7 @@ personal_agent_app/
   live.py                    settings, saved data, talking to the server
   theme.py                   colours and tabs
   habits_data.py             the habit analysis (pure Python, tested)
+  about_data.py              About me: profile and direction pages, priorities, limits
   sample.py                  invented habits, in the server's format
   launch.py                  what the Mac app runs
   pages/                     home, habits, connection, placeholders

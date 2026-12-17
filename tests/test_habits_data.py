@@ -81,3 +81,27 @@ class Analysis(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class About(unittest.TestCase):
+    def test_sections_and_headings(self):
+        from personal_agent_app.about_data import sections
+        secs = sections("Intro line\nGoals:\n- one\n  - sub\n## Values\n- two\n[database: x]")
+        self.assertEqual([h for h, _ in secs], ["", "Goals", "Values"])
+        self.assertEqual(secs[1][1], [("b", "one"), ("s", "sub")])
+
+    def test_sample_person(self):
+        from personal_agent_app import about_data
+        view = about_data.analyze(sample.about_bundle(TODAY), TODAY)
+        self.assertEqual(view["profile"]["name"], "Alex Rivera")
+        self.assertEqual([d["name"] for d in view["directions"]], ["Personal", "Professional", "Academic", "Financial"])
+        self.assertEqual(len(view["limits"][0]["cells"]), 12)
+        self.assertTrue(all(c["state"] == "ongoing" for c in view["limits"][1]["cells"]))
+
+    def test_inactive_rows_and_missing_pages(self):
+        from personal_agent_app import about_data
+        bundle = {"rows": {"Priorities": [{"title": "Old", "properties": {"Status": "INACTIVE", "Group": "PERSONAL"}}]},
+                  "pages": {}}
+        view = about_data.analyze(bundle, TODAY)
+        self.assertEqual(view["priorities_total"], 0)
+        self.assertFalse(any(d["found"] for d in view["directions"]))

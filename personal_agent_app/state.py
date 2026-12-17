@@ -14,7 +14,7 @@ from typing import Any
 
 import reflex as rx
 
-from . import habits_data, live, sample
+from . import about_data, habits_data, live, sample
 
 
 def _clock(ts: float) -> str:
@@ -135,6 +135,8 @@ class AppState(rx.State):
     name: str = ""
     greeting: str = ""
 
+    shortcuts_open: bool = False
+
     # the "Copy details" window
     details_open: bool = False
     details_busy: bool = False
@@ -207,6 +209,7 @@ class AppState(rx.State):
             self.status = "live"
             missing = list(self.missing)
         yield HabitsState.load
+        yield AboutState.load
         if missing:
             yield rx.toast.info(", ".join(missing), title="Not found in your workspace")
 
@@ -264,6 +267,10 @@ class AppState(rx.State):
     @rx.event
     def set_details_open(self, value: bool):
         self.details_open = value
+
+    @rx.event
+    def set_shortcuts_open(self, value: bool):
+        self.shortcuts_open = value
 
     def _details(self) -> str:
         url, token = live.settings()
@@ -430,3 +437,183 @@ class HabitsState(AppState):
                                  for d in cmp["data"]]
         else:
             self.compare_with, self.compare_data = "", []
+
+
+# ── About me ───────────────────────────────────────────────────────────────
+
+@dataclasses.dataclass
+class Chip:
+    icon: str = ""
+    text: str = ""
+
+
+@dataclasses.dataclass
+class KeyValue:
+    key: str = ""
+    value: str = ""
+
+
+@dataclasses.dataclass
+class Language:
+    name: str = ""
+    level: str = ""
+    dots: int = 0
+
+
+@dataclasses.dataclass
+class NowItem:
+    icon: str = ""
+    title: str = ""
+    sub: str = ""
+
+
+@dataclasses.dataclass
+class Item:
+    kind: str = ""
+    text: str = ""
+
+
+@dataclasses.dataclass
+class Section:
+    heading: str = ""
+    bullets: list[Item] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class Direction:
+    key: str = ""
+    name: str = ""
+    colour: str = ""
+    icon: str = ""
+    found: bool = False
+    summary: str = ""
+    count: str = ""
+    sections: list[Section] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class Horizon:
+    name: str = ""
+    colour: str = ""
+    count: int = 0
+    width: str = ""
+
+
+@dataclasses.dataclass
+class PriorityItem:
+    rank: str = ""
+    title: str = ""
+    desc: str = ""
+    horizon: str = ""
+
+
+@dataclasses.dataclass
+class PriorityCell:
+    rank: str = ""
+    title: str = ""
+
+
+@dataclasses.dataclass
+class PriorityGroup:
+    group: str = ""
+    colour: str = ""
+    count: int = 0
+    top: str = ""
+    bullets: list[PriorityItem] = dataclasses.field(default_factory=list)
+    cells: list[list[PriorityCell]] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class MonthCell:
+    state: str = ""
+    colour: str = ""
+
+
+@dataclasses.dataclass
+class Limit:
+    title: str = ""
+    text: str = ""
+    hardness: str = ""
+    when: str = ""
+    applies: str = ""
+    unless: str = ""
+    cells: list[MonthCell] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class Preference:
+    title: str = ""
+    desc: str = ""
+    strength: str = ""
+    dots: int = 0
+    applies: str = ""
+
+
+@dataclasses.dataclass
+class Rule:
+    title: str = ""
+    desc: str = ""
+
+
+def _direction(d: dict) -> Direction:
+    return Direction(key=d["key"], name=d["name"], colour=d["colour"], icon=d["icon"], found=d["found"],
+                     summary=d["summary"], count=d["count"],
+                     sections=[Section(heading=s["heading"], bullets=[Item(**i) for i in s["bullets"]])
+                               for s in d["sections"]])
+
+
+class AboutState(AppState):
+    sample: bool = True
+    person: str = ""
+    tagline: str = ""
+    chips: list[Chip] = []
+    identity: list[KeyValue] = []
+    languages: list[Language] = []
+    now: list[NowItem] = []
+    directions: list[Direction] = []
+    current: Direction = Direction()
+    priorities_total: int = 0
+    horizons: list[Horizon] = []
+    groups: list[PriorityGroup] = []
+    months: list[str] = []
+    limits: list[Limit] = []
+    preferences: list[Preference] = []
+    rules: list[Rule] = []
+    missing_pages: list[str] = []
+    _picked: str = ""
+
+    @rx.event
+    def load(self):
+        saved = live.load_cache("about") if live.configured() else None
+        view = about_data.analyze(saved) if saved else {"has_data": False}
+        self.sample = not view.get("has_data")
+        if self.sample:
+            view = about_data.analyze(sample.about_bundle())
+        prof = view["profile"]
+        self.person, self.tagline = prof["name"], prof["tagline"]
+        self.chips = [Chip(**c) for c in prof["chips"]]
+        self.identity = [KeyValue(**i) for i in prof["identity"]]
+        self.languages = [Language(**lang) for lang in prof["languages"]]
+        self.now = [NowItem(**n) for n in prof["now"]]
+        self.directions = [_direction(d) for d in view["directions"]]
+        self.priorities_total = view["priorities_total"]
+        self.horizons = [Horizon(**h) for h in view["horizons"]]
+        self.groups = [PriorityGroup(group=g["group"], colour=g["colour"], count=g["count"], top=g["top"],
+                                     bullets=[PriorityItem(**i) for i in g["bullets"]],
+                                     cells=[[PriorityCell(**c) for c in col] for col in g["cells"]])
+                       for g in view["groups"]]
+        self.months = view["months"]
+        self.limits = [Limit(**{**lim, "cells": [MonthCell(**c) for c in lim["cells"]]}) for lim in view["limits"]]
+        self.preferences = [Preference(**p) for p in view["preferences"]]
+        self.rules = [Rule(**r) for r in view["rules"]]
+        self.missing_pages = [m for m in view.get("missing", []) if m.endswith("Direction") or m == "Profile"]
+        if self._picked:
+            self._pick(self._picked)
+
+    def _pick(self, key: str):
+        self._picked = key
+        self.current = next((d for d in self.directions if d.key == key), Direction(name=key.title()))
+
+    @rx.event
+    def pick(self, key: str):
+        self._pick(key)

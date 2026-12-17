@@ -67,3 +67,117 @@ def bundle(today: dt.date | None = None) -> dict:
                                             "Sleep hours": round(rng.uniform(6, 8), 1)}})
     return {"fetched_at": 0, "sample": True, "missing": [], "problems": [],
             "rows": {"Habits": habits, "Habits Log": logs, "Daily Check-In": checkins}}
+
+
+# ── About me ───────────────────────────────────────────────────────────────
+
+def _row(i: int, title: str, **props) -> dict:
+    return {"id": f"S-{i}", "page_id": f"sample-about-{i}", "title": title, "last_edited": "",
+            "properties": {"Status": "ACTIVE", **props}}
+
+
+def _page(title: str, content: str) -> dict:
+    return {"id": title, "page_id": f"sample-{title}", "title": title, "database": None, "properties": {},
+            "content": content.strip(), "truncated": False}
+
+
+def about_bundle(today: dt.date | None = None) -> dict:
+    """An invented person, in the server's format."""
+    today = today or dt.date.today()
+    soon = dt.date(today.year + (today.month >= 11), (today.month + 1) % 12 + 1, 1)
+    later = dt.date(soon.year + (soon.month > 8), (soon.month + 3) % 12 + 1, 28)
+    prios = [
+        ("Health and energy", "HEALTH", "LONG-TERM", 1, "Sleep, movement and food come before extra work."),
+        ("Close friendships", "PERSONAL", "LONG-TERM", 1, "Keep seeing the people who matter, even in busy months."),
+        ("Travel", "PERSONAL", "MEDIUM-TERM", 2, "One new country a year; weigh new places over familiar ones."),
+        ("Grow fast at work", "PROFESSIONAL", "MEDIUM-TERM", 1, "Pick roles that teach the most, not the safest."),
+        ("Ship the portfolio", "PROFESSIONAL", "SHORT-TERM", 2, "Three finished projects anyone can try."),
+        ("Finish the degree", "ACADEMIC", "SHORT-TERM", 1, "Thesis submitted by summer."),
+        ("Statistics basics", "ACADEMIC", "MEDIUM-TERM", 2, "Enough to read papers without guessing."),
+        ("Emergency fund", "FINANCE", "SHORT-TERM", 1, "Six months of expenses before anything else."),
+        ("Invest monthly", "FINANCE", "LONG-TERM", 2, "A fixed amount into index funds, automatically."),
+    ]
+    rows = {
+        "Priorities": [_row(i, t, Group=g, Horizon=h, Rank=r, Description=d) for i, (t, g, h, r, d) in enumerate(prios)],
+        "Constraints": [
+            _row(20, "Exchange semester", Description="Abroad for the semester: plans must work from there",
+                 Hardness="HARD", Period={"start": soon.isoformat(), "end": later.isoformat()},
+                 **{"Applies to": "Travel, work, anything in person"}),
+            _row(21, "Finish a degree", Description="Complete the MSc before starting anything full-time",
+                 Hardness="HARD", **{"Applies to": "Job offers, moves", "Break Condition": "A role worth pausing for"}),
+            _row(22, "Budget", Description="Spend at most what comes in each month", Hardness="SOFT",
+                 **{"Applies to": "Trips, purchases"}),
+        ],
+        "Preferences": [
+            _row(30, "Big cities", Description="Prefers living in large, international cities",
+                 Strength="STRONG", **{"Applies to": "Where to live, job locations"}),
+            _row(31, "Mornings for deep work", Description="Hard thinking before noon; meetings after",
+                 Strength="MEDIUM", **{"Applies to": "Scheduling"}),
+            _row(32, "Trains over planes", Description="When the trip is under six hours",
+                 Strength="LIGHT", **{"Applies to": "Travel plans"}),
+        ],
+        "Operating Rules": [
+            _row(40, "Propose, don't apply", Description="Changes go to the review queue; nothing is changed without approval."),
+            _row(41, "Be direct", Description="Say what you think, with reasons, and flag risks plainly."),
+        ],
+    }
+    pages = {
+        "Profile": _page("Profile", """
+A short general introduction of who I am.
+## Identity
+- Alex Rivera, Spanish, born 1999-05-12
+- From Valencia; home base in Madrid
+- Languages: Spanish (native), English (C1), French (B1)
+- Life stage: MSc student, moving toward research work
+## Currently
+- Living in Lisbon until June
+- Thesis on data visualisation: interactive charts for health data
+- MSc Computer Science (data focus)
+## Direction
+### Personal direction
+A curious, social life with time for travel and the people close to me.
+### Professional direction
+Building tools people use every day, with growing ownership.
+### Academic direction
+Strong enough foundations to read and write research comfortably.
+### Financial direction
+Independence through earning power, not clever investing.
+"""),
+        "Personal Direction": _page("Personal Direction", """
+What a good life looks like for me.
+Life goals:
+- a happy, healthy life with close friends
+- live in at least three countries
+- keep learning languages
+Values:
+- curiosity over comfort
+- honesty, also when it's awkward
+- show up for people
+"""),
+        "Professional Direction": _page("Professional Direction", """
+Building tools people use every day, with growing ownership of what gets built.
+## Next steps
+- finish the portfolio
+- a first role in a small product team
+## Later
+- lead a product area
+- mentor others
+"""),
+        "Academic Direction": _page("Academic Direction", """
+Strong foundations, so research papers are a tool rather than a struggle.
+Gaps:
+- statistics and experiment design
+- linear algebra, properly
+Plan:
+- one course per semester outside the core
+  - starting with statistics
+"""),
+        "Financial Direction": _page("Financial Direction", """
+Independence through earning power rather than squeezing returns.
+Rules:
+- emergency fund first
+- invest a fixed amount monthly
+- no debt for things that lose value
+"""),
+    }
+    return {"fetched_at": 0, "sample": True, "missing": [], "problems": [], "rows": rows, "pages": pages}
