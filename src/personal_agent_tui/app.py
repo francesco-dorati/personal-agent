@@ -11,7 +11,10 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import ContentSwitcher, ListItem, ListView, Static
 
-from . import mock
+import time
+
+from . import live, mock
+from .about import AboutPanel
 from .panels import PANELS, HomePanel
 from .theme import C, TABS, TAB_BY_ID, THEME, Tab
 
@@ -87,6 +90,7 @@ class PersonalAgentApp(App):
     BINDINGS = [
         Binding("q", "quit", "Quit"),
         Binding("ctrl+q", "quit", "Quit", show=False),
+        Binding("r", "refresh_data", "Refresh", show=False),
         Binding("escape", "focus_sidebar", "Back", show=False),
         Binding("left", "focus_sidebar", "Back", show=False),
         *[Binding(str(i + 1), f"jump('{t.id}')", t.label, show=False) for i, t in enumerate(TABS)],
@@ -97,7 +101,7 @@ class PersonalAgentApp(App):
             with Vertical(id="side"):
                 yield Static(f"[b {C['text']}]Personal Agent[/]", id="brand")
                 yield Sidebar(*[NavItem(t) for t in TABS], id="sidebar")
-                yield Static(f"[{C['amber']}]●[/] [{C['muted']}]Sample data[/]", id="conn")
+                yield Static(id="conn")
             with Vertical(id="main"):
                 yield Static(id="title")
                 with ContentSwitcher(initial="home", id="switcher"):
@@ -115,6 +119,62 @@ class PersonalAgentApp(App):
         self.query_one(Sidebar).focus()
         self.watch(self.screen, "focused", lambda _: self.repaint(), init=False)
         self.refresh_badges()
+        self.set_status()
+        if live.configured():
+            self.action_refresh_data()
+
+    # live data
+    _live_at: float = 0.0
+    _status: str = ""
+
+    def set_status(self, state: str = "") -> None:
+        """Sidebar line saying where the data comes from."""
+        self._status = state or self._status
+        conn = self.query_one("#conn", Static)
+        dot = lambda col, text: f"[{col}]●[/] [{C['muted']}]{text}[/]"  # noqa: E731
+        cached = live.load_cache("about")
+        saved = time.strftime("%H:%M", time.localtime(cached["fetched_at"])) if cached else ""
+        if not live.configured():
+            conn.update(dot(C["amber"], "Sample data"))
+        elif self._status == "updating":
+            conn.update(dot(C["amber"], f"Updating…{'  saved ' + saved if saved else ''}"))
+        elif self._status == "live":
+            conn.update(dot(C["green"], f"Live · {saved}"))
+        elif self._status == "offline":
+            conn.update(dot(C["red"], f"Offline{' · saved ' + saved if saved else ''}"))
+        else:
+            conn.update(dot(C["muted"], f"Saved · {saved}" if saved else "Not loaded yet"))
+
+    def action_refresh_data(self) -> None:
+        if not live.configured():
+            self.notify("Add PA_SERVER_URL and PA_SERVER_TOKEN to the .env file in the app's folder.",
+                        title="Not connected", severity="warning")
+            return
+        self.run_worker(self._refresh(), exclusive=True, group="live")
+
+    async def _refresh(self) -> None:
+        self.set_status("updating")
+        try:
+            payload = await live.fetch_about()
+        except live.ServerError as err:
+            self.set_status("offline")
+            self.notify(str(err), title="Couldn't update", severity="warning", timeout=8)
+            return
+        live.save_cache("about", payload)
+        self.set_status("live")
+        await self.rebuild_about()
+        if payload.get("missing"):
+            self.notify("Not found in your workspace: " + ", ".join(payload["missing"]),
+                        title="Updated, with gaps", timeout=8)
+
+    async def rebuild_about(self) -> None:
+        """Rebuild the About me page from the new data, keeping where you were."""
+        panel = self.query_one("#about", AboutPanel)
+        was_inside = self.current() == "about" and not self.sidebar_lit()
+        panel._return = None          # the old cards are gone after the rebuild
+        await panel.recompose()
+        if was_inside:
+            panel.focus_target().focus()
 
     # helpers
     def current(self) -> str:
@@ -155,6 +215,8 @@ class PersonalAgentApp(App):
         if lit:
             mode = f"[b {C['ink']} on {tab.color}]  Tabs  [/]"
             parts = [key("↑↓", "Switch tab"), key("→", "Open"), key(f"1-{len(TABS)}", "Jump")]
+            if live.configured():
+                parts.append(key("R", "Refresh"))
         else:
             mode = f"[b {C['ink']} on {tab.color}]  {tab.label}  [/]"
             panel = self.query_one(f"#{tab.id}")

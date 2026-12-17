@@ -1,0 +1,177 @@
+"""Live data from the personal-agent MCP server.
+
+Connection settings, in this order (the first that has them wins):
+  1. environment variables PA_SERVER_URL and PA_SERVER_TOKEN
+  2. a `.env` file in this repo's folder (git-ignored)
+  3. ~/.config/personal-agent-tui/.env
+
+PA_SERVER_URL is the server's MCP address, e.g. https://jetson.example.ts.net/mcp
+PA_SERVER_TOKEN is the server's PERSONAL_AGENT_TOKEN (sent as a bearer token).
+
+What the app fetched last is kept in ~/.cache/personal-agent-tui/, so it opens
+instantly and still shows your data when the server can't be reached.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+
+# What the About me page needs. Direction pages are found by these titles.
+ABOUT_ROWS = ["Priorities", "Constraints", "Preferences", "Operating Rules"]
+ABOUT_PAGES = ["Profile", "Personal Direction", "Professional Direction",
+               "Academic Direction", "Financial Direction"]
+
+
+# ── settings ────────────────────────────────────────────────────────────────
+
+def _read_env(path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    try:
+        for line in path.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            out[key.strip()] = value.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return out
+
+
+def settings() -> tuple[str, str]:
+    """(url, token); empty strings when not configured."""
+    files = [REPO / ".env", Path.cwd() / ".env",
+             Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "personal-agent-tui" / ".env"]
+    merged: dict[str, str] = {}
+    for f in reversed(files):            # earlier files win
+        merged.update(_read_env(f))
+    url = os.environ.get("PA_SERVER_URL") or merged.get("PA_SERVER_URL", "")
+    token = os.environ.get("PA_SERVER_TOKEN") or merged.get("PA_SERVER_TOKEN", "")
+    return url.strip(), token.strip()
+
+
+def configured() -> bool:
+    url, token = settings()
+    return bool(url and token and "example" not in url)
+
+
+# ── cache ───────────────────────────────────────────────────────────────────
+
+def cache_file(name: str) -> Path:
+    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "personal-agent-tui"
+    return base / f"{name}.json"
+
+
+def load_cache(name: str) -> dict | None:
+    try:
+        return json.loads(cache_file(name).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def save_cache(name: str, payload: dict) -> None:
+    path = cache_file(name)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False))
+        tmp.replace(path)
+    except OSError:
+        pass
+
+
+# ── fetching ────────────────────────────────────────────────────────────────
+
+class ServerError(Exception):
+    """The server answered with an error, or could not be reached."""
+
+
+async def fetch_about() -> dict:
+    """Everything the About me page shows, in one connection. Raises ServerError."""
+    from mcp.client.client import Client
+    from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+
+    url, token = settings()
+    if not url or not token:
+        raise ServerError("Not set up: add PA_SERVER_URL and PA_SERVER_TOKEN to .env")
+    result: dict = {"fetched_at": time.time(), "rows": {}, "pages": {}, "missing": []}
+    try:
+        async with create_mcp_http_client(headers={"Authorization": f"Bearer {token}"}) as http:
+            async with Client(streamable_http_client(url, http_client=http)) as client:
+                for name in ABOUT_ROWS:
+                    data = await _call(client, {"database": name, "limit": 200})
+                    if data is None:
+                        result["missing"].append(name)
+                    else:
+                        result["rows"][name] = data.get("rows", [])
+                for title in ABOUT_PAGES:
+                    data = await _call(client, {"item": title})
+                    if data is None:
+                        result["missing"].append(title)
+                    else:
+                        result["pages"][title] = data
+    except BaseException as err:        # network, auth, protocol: say what happened, briefly
+        if isinstance(err, (KeyboardInterrupt, SystemExit)):
+            raise
+        leaf = _leaf(err)
+        if isinstance(leaf, ServerError):
+            raise ServerError(str(leaf)) from None
+        hint = await _probe(url, token) if getattr(leaf, "code", None) in (-32603, -32601) else ""
+        raise ServerError(hint or _short(leaf)) from None
+    return result
+
+
+async def _probe(url: str, token: str) -> str:
+    """The MCP library hides HTTP status codes: ask once ourselves to explain the failure."""
+    try:
+        import httpx2
+        async with httpx2.AsyncClient(timeout=10) as http:
+            r = await http.post(url, json={}, headers={"Authorization": f"Bearer {token}",
+                                                         "Accept": "application/json, text/event-stream"})
+        return {401: "The server refused the token (401): check PA_SERVER_TOKEN",
+                403: "The server refused this request (403): check the token and address",
+                404: "Nothing at that address (404): PA_SERVER_URL should end in /mcp",
+                421: "The server doesn't accept this host name: add it to PERSONAL_AGENT_ALLOWED_HOSTS"
+                }.get(r.status_code, "")
+    except Exception:
+        return ""
+
+
+def _leaf(err: BaseException) -> BaseException:
+    """The connection library wraps errors in exception groups: find the one that matters."""
+    while isinstance(err, BaseExceptionGroup) and err.exceptions:
+        ours = [e for e in err.exceptions if isinstance(e, ServerError)]
+        err = ours[0] if ours else err.exceptions[0]
+    return err
+
+
+async def _call(client, args: dict) -> dict | None:
+    """One `data` call. None when that database/page doesn't exist; ServerError otherwise."""
+    res = await client.call_tool("data", args)
+    text = "".join(getattr(c, "text", "") for c in res.content)
+    if res.is_error:
+        if "Unknown tool" in text or "not found" in text.lower() and "tool" in text.lower():
+            raise ServerError("The server has no `data` tool yet: update it (git pull on main) and restart it")
+        if "Nothing called" in text or "No database" in text or "Unknown database" in text:
+            return None
+        raise ServerError(text.strip().splitlines()[0][:160] if text.strip() else "Server error")
+    try:
+        return json.loads(text)
+    except ValueError:
+        raise ServerError("The server's answer was not JSON") from None
+
+
+def _short(err: BaseException) -> str:
+    text = str(err) or type(err).__name__
+    if "401" in text or "Unauthorized" in text:
+        return "The server refused the token (401): check PA_SERVER_TOKEN"
+    if "404" in text:
+        return "Nothing at that address (404): check PA_SERVER_URL ends in /mcp"
+    for hint in ("ConnectError", "Name or service", "nodename", "timed out", "Timeout"):
+        if hint in text or hint in type(err).__name__:
+            return "Can't reach the server: is it running, and is the address right?"
+    return text.splitlines()[0][:160]

@@ -20,13 +20,24 @@ from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.widget import Widget
 from textual.widgets import ContentSwitcher, Static
 
-from . import mock
+from . import data, mock
 from .theme import C, icon
 
 T = Text.from_markup
+S = mock      # the data source: set to data.about() each time the page is built
 
 GROUPS = {"Health": "green", "Personal": "rose", "Professional": "teal",
           "Academic": "azure", "Finance": "amber"}
+SPARE = ["peach", "sand", "orange", "red"]
+
+
+def groups() -> dict[str, str]:
+    """Known groups first, in a fixed order, then any others the data has."""
+    out = {g: c for g, c in GROUPS.items() if any(p[0] == g for p in S.PRIORITIES)}
+    for p in S.PRIORITIES:
+        if p[0] not in out:
+            out[p[0]] = SPARE[len(out) % len(SPARE)]
+    return out
 HORIZONS = [("short", "Short term", "amber"), ("medium", "Medium term", "teal"),
             ("long", "Long term", "azure")]
 LEVEL = {"native": 5, "C2": 5, "C1": 4, "B2": 3, "B1": 2, "A2": 1, "A1": 1}
@@ -58,10 +69,19 @@ def grid(*widths: int | None, gap: int = 2) -> Table:
     return g
 
 
-def bullets(items: list[str], color: str) -> Table:
-    g = grid(1, None, gap=1)
+def bullets(items: list, color: str) -> Table:
+    """Bullet list. Items are strings, or (kind, text) from a live page:
+    "b" bullet, "s" sub-bullet, "p" a plain paragraph."""
+    g = grid(3, None, gap=0)
     for item in items:
-        g.add_row(T(f"[{color}]•[/]"), T(item))
+        kind, text = ("b", item) if isinstance(item, str) else item
+        text = Text(text)          # page text is shown as written, never as markup
+        if kind == "p":
+            g.add_row(Text(""), text)
+        elif kind == "s":
+            g.add_row(T(f"  [{C['faint']}]◦[/]"), text)
+        else:
+            g.add_row(T(f"[{color}]•[/]"), text)
     return g
 
 
@@ -110,7 +130,7 @@ def timeline(constraints: list[dict], n: int, label: int, compact: bool = False)
 
 
 def horizon_bar(width: int) -> Group:
-    counts = {h: sum(1 for p in mock.PRIORITIES if p[3] == h) for h, _, _ in HORIZONS}
+    counts = {h: sum(1 for p in S.PRIORITIES if p[3] == h) for h, _, _ in HORIZONS}
     total = sum(counts.values()) or 1
     bar, legend = "", []
     for h, name, col in HORIZONS:
@@ -122,8 +142,8 @@ def horizon_bar(width: int) -> Group:
 
 def group_bars(show_top: bool = True) -> Table:
     g = grid(12, 5, None, gap=1)
-    for group, colkey in GROUPS.items():
-        rows = sorted((p for p in mock.PRIORITIES if p[0] == group), key=lambda p: p[1])
+    for group, colkey in groups().items():
+        rows = sorted((p for p in S.PRIORITIES if p[0] == group), key=lambda p: p[1])
         if not rows:
             continue
         col = C[colkey]
@@ -227,27 +247,27 @@ def crumb(*parts: tuple[str, str]) -> Static:
 
 
 def page_who() -> list[Widget]:
-    p = mock.PROFILE
+    p = S.PROFILE
     chips = "   ".join(f"[{C['sand']}]{icon(k)}[/] {t}" for k, t in p["chips"])
-    ident = grid(max(len(k) for k, _ in p["identity"]), None)
+    ident = grid(max([len(k) for k, _ in p["identity"]] or [4]), None)
     for k, v in p["identity"]:
         ident.add_row(T(f"[{C['muted']}]{k}[/]"), T(v))
-    langs = grid(max(len(n) for n, _ in p["languages"]), 5, None, gap=2)
+    langs = grid(max([len(n) for n, _ in p["languages"]] or [4]), 5, None, gap=2)
     for name, level in p["languages"]:
         langs.add_row(T(name), T(meter(LEVEL.get(level, 3), 5, C["sand"])), T(f"[{C['muted']}]{level}[/]"))
-    now = [pcard(T(f"[b]{title}[/]\n[{C['muted']}]{sub}[/]"), f"{icon(k)}  Right now", "sand", "third")
+    now = [pcard(T(f"[b]{title}[/]" + (f"\n[{C['muted']}]{sub}[/]" if sub else "")), f"{icon(k)}  Right now", "sand")
            for k, title, sub in p["now"]]
     return [
         crumb(("About me", "sand"), ("Who I am", "sand")),
         Static(T(f"[b {C['text']}]{p['name']}[/]\n[{C['muted']}]{p['tagline']}[/]\n\n{chips}"), classes="lead"),
         row(pcard(ident, f"{icon('user')}  Identity", "sand"),
-            pcard(langs, f"{icon('lang')}  Languages", "sand")),
-        row(*now),
+            *([pcard(langs, f"{icon('lang')}  Languages", "sand")] if p["languages"] else [])),
+        *([row(*now)] if now else []),
     ]
 
 
 def page_direction(name: str) -> list[Widget]:
-    d = next(x for x in mock.DIRECTIONS if x["name"] == name)
+    d = next(x for x in S.DIRECTIONS if x["name"] == name)
     col = d["color"]
     cards = [pcard(bullets(items, C[col]), heading, col, "half") for heading, items in d["sections"]]
     return [
@@ -262,11 +282,11 @@ def page_priorities() -> list[Widget]:
     m.add_column("", width=13, no_wrap=True)
     for _, name, col in HORIZONS:
         m.add_column(T(f"[b {C[col]}]{name}[/]"), ratio=1)
-    for group, colkey in GROUPS.items():
+    for group, colkey in groups().items():
         col = C[colkey]
         cells = []
         for h, _, _ in HORIZONS:
-            items = sorted((p for p in mock.PRIORITIES if p[0] == group and p[3] == h), key=lambda p: p[1])
+            items = sorted((p for p in S.PRIORITIES if p[0] == group and p[3] == h), key=lambda p: p[1])
             if items:
                 cell = grid(1, None, gap=1)
                 for it in items:
@@ -277,8 +297,8 @@ def page_priorities() -> list[Widget]:
         m.add_row(T(f"[b {col}]{group}[/]"), *cells)
         m.add_row("", "", "", "")
     cards = []
-    for group, colkey in GROUPS.items():
-        rows = sorted((p for p in mock.PRIORITIES if p[0] == group), key=lambda p: p[1])
+    for group, colkey in groups().items():
+        rows = sorted((p for p in S.PRIORITIES if p[0] == group), key=lambda p: p[1])
         if not rows:
             continue
         g = grid(1, None, gap=1)
@@ -287,7 +307,7 @@ def page_priorities() -> list[Widget]:
         cards.append(pcard(g, group, colkey, "half"))
     return [
         crumb(("About me", "sand"), ("What matters", "teal")),
-        Static(T(f"[b {C['text']}]{len(mock.PRIORITIES)} priorities[/] [{C['muted']}]guide choices when things "
+        Static(T(f"[b {C['text']}]{len(S.PRIORITIES)} priorities[/] [{C['muted']}]guide choices when things "
                  f"compete for time. Ranked within each group.[/]"), classes="lead"),
         pcard(Group(horizon_bar(60), T(""), m), f"{icon('star')}  By group and time horizon", "teal"),
         *pairs(cards),
@@ -296,7 +316,7 @@ def page_priorities() -> list[Widget]:
 
 def page_limits() -> list[Widget]:
     cards = []
-    for c in mock.CONSTRAINTS:
+    for c in S.CONSTRAINTS:
         g = grid(10, None)
         g.add_row(T(f"[{C['muted']}]When[/]"), T(period_text(c)))
         g.add_row(T(f"[{C['muted']}]Applies to[/]"), T(c["applies"]))
@@ -307,14 +327,14 @@ def page_limits() -> list[Widget]:
     return [
         crumb(("About me", "sand"), ("Limits", "red")),
         Static(T(f"[b {C['text']}]Hard limits[/] [{C['muted']}]that every plan has to respect.[/]"), classes="lead"),
-        pcard(timeline(mock.CONSTRAINTS, 12, 16), f"{icon('lock')}  Next 12 months", "red"),
+        pcard(timeline(S.CONSTRAINTS, 12, 16), f"{icon('lock')}  Next 12 months", "red"),
         *pairs(cards),
     ]
 
 
 def page_preferences() -> list[Widget]:
     cards = []
-    for title, desc, strength, applies in mock.PREFERENCES:
+    for title, desc, strength, applies in S.PREFERENCES:
         body = Group(T(f"{meter(STRENGTH.get(strength, 2), 3, C['peach'])}  [{C['muted']}]{strength}[/]"),
                      T(""), T(desc), T(""), T(f"[{C['muted']}]Applies to[/]  {applies}"))
         cards.append(pcard(body, title, "peach", "half"))
@@ -327,7 +347,7 @@ def page_preferences() -> list[Widget]:
 
 
 def page_rules() -> list[Widget]:
-    cards = [pcard(T(desc), f"❯ {title}", "orange", "half") for title, desc in mock.RULES]
+    cards = [pcard(T(desc), f"❯ {title}", "orange", "half") for title, desc in S.RULES]
     return [
         crumb(("About me", "sand"), ("Assistant", "orange")),
         Static(T(f"[b {C['text']}]How the assistant should behave[/] [{C['muted']}]with you.[/]"), classes="lead"),
@@ -343,7 +363,9 @@ class AboutPanel(Vertical):
         self._return: Tile | None = None
 
     def compose(self) -> ComposeResult:
-        p = mock.PROFILE
+        global S
+        S = data.about()
+        p = S.PROFILE
         with ContentSwitcher(initial="about-overview", id="about-views"):
             with VerticalScroll(id="about-overview"):
                 chips = "   ".join(f"[{C['sand']}]{icon(k)}[/] {t}" for k, t in p["chips"])
@@ -352,8 +374,8 @@ class AboutPanel(Vertical):
                                title=f"{icon('user')}  Who I am", color=C["sand"], target="who", row=0,
                                classes="hero")
                 yield Static(f"[b {C['muted']}]Direction[/]", classes="about-h")
-                with empty_row(4, "1fr 1fr 1fr 1fr"):
-                    for d in mock.DIRECTIONS:
+                with empty_row(max(1, len(S.DIRECTIONS)), " ".join(["1fr"] * max(1, len(S.DIRECTIONS)))):
+                    for d in S.DIRECTIONS:
                         yield Tile(T(clamp(d["summary"], 72)),
                                    title=f"{icon(d['icon'])}  {d['name']}", color=C[d["color"]],
                                    target=f"dir:{d['name']}", row=1, classes="dir")
@@ -361,17 +383,17 @@ class AboutPanel(Vertical):
                     yield Tile(Group(group_bars(), T(""), horizon_bar(34)),
                                title=f"{icon('star')}  What matters", color=C["teal"], target="priorities",
                                row=2, classes="wide")
-                    yield Tile(Group(timeline(mock.CONSTRAINTS, 8, 10, compact=True), T(""),
+                    yield Tile(Group(timeline(S.CONSTRAINTS, 8, 10, compact=True), T(""),
                                      T(f"[{C['red']}]██[/] [{C['muted']}]applies[/]   "
                                        f"[{C['red']}]━━[/] [{C['muted']}]ongoing[/]")),
                                title=f"{icon('lock')}  Limits", color=C["red"], target="limits", row=2,
                                classes="narrow")
                 with empty_row(2, "1fr 1fr"):
                     prefs = "\n".join(f"[b]{t}[/]  {meter(STRENGTH.get(s, 2), 3, C['peach'])}\n"
-                                      f"[{C['muted']}]{clamp(d, 60)}[/]" for t, d, s, _ in mock.PREFERENCES)
+                                      f"[{C['muted']}]{clamp(d, 60)}[/]" for t, d, s, _ in S.PREFERENCES)
                     yield Tile(T(prefs), title=f"{icon('sliders')}  Preferences", color=C["peach"],
                                target="preferences", row=3, classes="half")
-                    rules = "\n".join(f"[{C['orange']}]❯[/] {t}" for t, _ in mock.RULES)
+                    rules = "\n".join(f"[{C['orange']}]❯[/] {t}" for t, _ in S.RULES)
                     yield Tile(T(rules), title=f"{icon('cog')}  Assistant", color=C["orange"],
                                target="rules", row=3, classes="half")
                 yield Static(f"[{C['faint']}]From the Context section in Notion. Change it there, "

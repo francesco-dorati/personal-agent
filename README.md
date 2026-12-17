@@ -37,6 +37,22 @@ names the page you are in. ← or Esc takes you back.
 | Space      | Habits: done today                   |
 | Q          | Quit                                 |
 
+## Connect to your server
+
+The app reads your real data from the personal-agent MCP server (its `data`
+tool, on `main` since December 2026). Until it's connected it shows sample data.
+
+1. Copy `.env.example` to `.env` in this folder (it's git-ignored).
+2. Fill in `PA_SERVER_URL` (the server's address, ending in `/mcp`) and
+   `PA_SERVER_TOKEN` (the server's `PERSONAL_AGENT_TOKEN`).
+3. Run `uv sync` once, then start the app.
+
+The sidebar shows where the data comes from: **Live** (fetched now), **Saved**
+(the last fetch, kept in `~/.cache/personal-agent-tui/`), **Offline** (the
+server couldn't be reached; you still see the saved data) or **Sample data**.
+Press **R** on the tabs to fetch again. So far the **About me** page uses live
+data; the other pages still show samples.
+
 ## Platforms
 
 The TUI runs in any terminal on macOS, Linux and Windows, and `agent-tui-serve`
@@ -69,7 +85,9 @@ with bundled fonts, and a small Swift window (`macos/app/main.swift`) shows it.
 - `panels.py`: one page per tab
 - `app.py`: sidebar, layout, moving between tabs
 - `app.tcss`: spacing and neutral colours
-- `mock.py`: sample data, to be replaced by the MCP client
+- `live.py`: connection to the MCP server (settings, fetch, cache)
+- `data.py`: turns server data into what the pages show (falls back to samples)
+- `mock.py`: sample data
 
 ## Next
 
