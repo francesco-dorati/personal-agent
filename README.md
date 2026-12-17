@@ -32,6 +32,8 @@ terminal version is on `tui`.
 | Esc, ⌘[ | back |
 | ? | the list of shortcuts |
 
+Hold ⌘ to see each tab's key in the sidebar.
+
 ## Set up
 
 ```sh
