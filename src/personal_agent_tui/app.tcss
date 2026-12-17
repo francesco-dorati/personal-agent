@@ -105,16 +105,29 @@ Toast { background: #30302e; }
     scrollbar-background-active: #262624;
 }
 
-/* about me */
-#about { layout: grid; grid-size: 2 2; grid-columns: 34 1fr; grid-rows: 1fr 2; }
-#about-list { width: 34; row-span: 1; }
-#about-list:focus > ListItem.-highlight { border-left: thick #d6c08f; }
-#about-detail {
-    height: 1fr;
-    margin-left: 2;
-    padding: 1 3;
+/* about me: overview of cards + detail pages */
+#about-views, #about-overview, #about-page { height: 1fr; background: #262624; }
+#about-overview, #about-page { padding: 0 1 0 0; }
+.about-row { height: auto; margin-bottom: 1; grid-rows: auto; grid-gutter: 0 1; }
+.about-h { height: 1; margin: 0 0 0 1; }
+.tile {
+    height: auto;
+    padding: 1 2;
     border-title-align: left;
-    background: #262624;
+    border-subtitle-align: right;
 }
-#about-detail:focus { background: #2a2a28; }
-#about-source { column-span: 2; height: 2; padding: 1 0 0 0; }
+.hero-row { height: auto; margin-bottom: 1; }
+.hero { width: 1fr; }
+.about-row > .tile { width: 100%; height: 100%; }
+.dir { min-height: 8; }
+.about-source { height: 2; margin-left: 1; }
+.crumb { height: 2; }
+.lead { height: auto; margin-bottom: 1; }
+.prow { height: auto; grid-rows: auto; grid-gutter: 0 1; margin-bottom: 1; }
+.prow > .pcard { width: 100%; height: 100%; margin: 0; }
+.pcard {
+    height: auto;
+    padding: 1 2;
+    margin: 0 1 1 0;
+    border-title-align: left;
+}

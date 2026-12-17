@@ -111,68 +111,98 @@ AGENT_CHAT = [
 PROFILE = {
     "name": "Alex Rivera",
     "tagline": "MSc student moving toward research work",
+    "chips": [  # icon key, text: the "right now" facts shown as chips
+        ("location", "Zurich until June"),
+        ("lab", "Research intern, robotics lab"),
+        ("study", "MSc Computer Science (AI)"),
+    ],
     "identity": [
-        ("From", "Porto, Portugal · home base in Lisbon"),
-        ("Languages", "Portuguese (native) · English (C1) · Spanish (B2)"),
+        ("From", "Porto, Portugal"),
+        ("Home base", "Lisbon"),
+        ("Born", "2002"),
         ("Life stage", "Finishing an MSc, starting to do research"),
     ],
+    "languages": [("Portuguese", "native"), ("English", "C1"), ("Spanish", "B2")],
     "now": [
-        "Living in Zurich until June",
-        "Research intern at a robotics lab: legged robots and learning",
-        "MSc in Computer Science (AI track)",
+        ("location", "Living in Zurich", "until June"),
+        ("lab", "Research intern at a robotics lab", "legged robots and learning"),
+        ("study", "MSc in Computer Science", "AI track, second year"),
     ],
 }
 
 DIRECTIONS = [
-    ("Personal", "rose",
-     "A happy, curious and independent life: travel, new people, staying close to "
-     "family and friends, and not taking it all too seriously."),
-    ("Professional", "teal",
-     "Deep technical skill in AI for real-world problems, owning more of the "
-     "research direction over time. Robotics for now, open to better directions."),
-    ("Academic", "azure",
-     "Close the gaps in statistics and ML basics. Next step after the internship: "
-     "a research master's or PhD abroad, start in September."),
-    ("Financial", "green",
-     "Independence built on earning power, not on squeezing a small portfolio. "
-     "Part of the savings is kept for experiences that matter."),
+    {"name": "Personal", "color": "rose", "icon": "heart",
+     "summary": "A happy, curious and independent life: travel, new people, family "
+                "and friends close, and not taking it all too seriously.",
+     "sections": [
+         ("Life goals", ["A happy, fulfilling life", "A career that feeds curiosity and ambition",
+                         "Enough money to be free and independent", "Travel, explore, meet people"]),
+         ("Values", ["Try things, even if they might hurt", "Stay humble, never settle",
+                     "People matter: friends, family", "Take care of body and mind", "Have fun"]),
+     ]},
+    {"name": "Professional", "color": "teal", "icon": "work",
+     "summary": "Deep technical skill in AI for real-world problems, owning more of the "
+                "research direction over time.",
+     "sections": [
+         ("Focus now", ["Robotics and embodied AI", "Open to better directions"]),
+         ("Prefers", ["Research-heavy roles in strong labs", "Technical depth over management"]),
+         ("Long term", ["Build technology that improves people's lives"]),
+     ]},
+    {"name": "Academic", "color": "azure", "icon": "study",
+     "summary": "Close the gaps in statistics and ML basics, then a research master's "
+                "or PhD abroad.",
+     "sections": [
+         ("Gaps to close", ["Statistics for ML", "Loss functions and the basics"]),
+         ("Next step", ["Research master's, September start", "Big city, outside Europe",
+                        "PhD and industry both kept open"]),
+     ]},
+    {"name": "Financial", "color": "green", "icon": "money",
+     "summary": "Independence built on earning power, not on squeezing a small portfolio.",
+     "sections": [
+         ("Direction", ["Cover my own living costs", "Keep part of savings for experiences"]),
+         ("Rules", ["Contributions beat stock picking", "No timing, no leverage",
+                    "Check quarterly, not daily"]),
+     ]},
 ]
 
 PRIORITIES = [
     # group, rank, title, horizon, description
-    ("Health", 1, "Health and energy", "long-term",
+    ("Health", 1, "Health and energy", "long",
      "Protect exercise and mental health when planning workload."),
-    ("Personal", 1, "Travel and living abroad", "long-term",
+    ("Personal", 1, "Travel and living abroad", "long",
      "Give real weight to new places when choosing what to do next."),
-    ("Personal", 2, "People", "long-term",
+    ("Personal", 2, "People", "long",
      "Meet people from other countries; stay close to family and friends."),
-    ("Professional", 1, "Maximize growth", "medium-term",
+    ("Professional", 1, "Maximize growth", "medium",
      "For the next few years, pick what grows the career most."),
-    ("Professional", 2, "Deep technical skill", "long-term",
+    ("Professional", 2, "Deep technical skill", "long",
      "Depth in ML, RL and perception, applied to robots for now."),
-    ("Professional", 3, "Research ownership", "medium-term",
+    ("Professional", 3, "Research ownership", "medium",
      "Prefer roles where I shape the research, not only run it."),
-    ("Academic", 1, "Strong foundations", "long-term",
+    ("Academic", 1, "Strong foundations", "long",
      "Real understanding of maths and ML over just passing exams."),
-    ("Academic", 2, "Research output", "short-term",
+    ("Academic", 2, "Research output", "short",
      "First-author papers at main venues."),
-    ("Finance", 1, "Financial independence", "long-term",
+    ("Finance", 1, "Financial independence", "long",
      "Weigh lasting independence when choosing jobs, spending and saving."),
-    ("Finance", 2, "Skills over pay", "medium-term",
+    ("Finance", 2, "Skills over pay", "medium",
      "Prefer higher future earning power over higher pay now."),
 ]
 
 CONSTRAINTS = [
-    # title, description, hardness, period, unless
-    ("Internship", "Be in Zurich and at the lab for the whole internship",
-     "Hard", "Jan → Jun", ""),
-    ("Finish a degree", "Complete a master's or a PhD",
-     "Hard", "", "Something else opens as many doors (a startup that works, a top lab job)"),
+    {"title": "Internship", "text": "Be in Zurich and at the lab for the whole internship",
+     "hardness": "Hard", "start": "2027-01-01", "end": "2027-06-30", "unless": "",
+     "applies": "Any plan that needs my time or presence"},
+    {"title": "Finish a degree", "text": "Complete a master's or a PhD",
+     "hardness": "Hard", "start": "", "end": "",
+     "unless": "Something else opens as many doors (a startup that works, a top lab job)",
+     "applies": "Opportunities and life direction"},
 ]
 
 PREFERENCES = [
-    # title, description, strength
-    ("Big international cities", "Favour living in large, well-connected cities, ideally in Asia.", "Strong"),
+    # title, description, strength, applies to
+    ("Big international cities", "Favour living in large, well-connected cities, ideally in Asia.",
+     "Strong", "Study, work and moving choices"),
 ]
 
 RULES = [
