@@ -1,15 +1,17 @@
 """App-wide state: where the data comes from, refreshing it, checking the server."""
 from __future__ import annotations
 
+import dataclasses
 import getpass
 import os
 import subprocess
 import sys
 import time
+from typing import Any
 
 import reflex as rx
 
-from . import live
+from . import habits_data, live, sample
 
 
 def _clock(ts: float) -> str:
@@ -66,6 +68,7 @@ class AppState(rx.State):
     # what was fetched, for the Connection page
     data_rows: list[list[str]] = []
     missing: list[str] = []
+    problems: list[str] = []
     pages_found: int = 0
 
     # settings, for the Connection page
@@ -85,13 +88,20 @@ class AppState(rx.State):
         self.token_masked = live.masked(token)
         self.settings_path = str(live.REPO / ".env")
         self.cache_path = str(live.cache_file("about").parent)
-        saved = live.load_cache("about")
-        if saved:
-            self.fetched_at = saved.get("fetched_at", 0.0)
-            self.data_rows = [[name, f"{len(rows)} item{'s' if len(rows) != 1 else ''}"]
-                              for name, rows in saved.get("rows", {}).items()]
-            self.pages_found = len(saved.get("pages", {}))
-            self.missing = list(saved.get("missing", []))
+        rows, missing, problems, fetched = [], [], [], 0.0
+        self.pages_found = 0
+        for bundle in live.BUNDLES:
+            saved = live.load_cache(bundle)
+            if not saved:
+                continue
+            fetched = max(fetched, saved.get("fetched_at", 0.0))
+            rows += [[name, f"{len(items)} item{'s' if len(items) != 1 else ''}"]
+                     for name, items in saved.get("rows", {}).items()]
+            self.pages_found += len(saved.get("pages", {}))
+            missing += saved.get("missing", [])
+            problems += saved.get("problems", [])
+        self.fetched_at, self.data_rows, self.missing, self.problems = fetched, rows, missing, problems
+        saved = fetched > 0
         if self.status in ("sample", "saved") or not self.loaded_once:
             self.status = "saved" if (saved and self.configured) else "sample"
 
@@ -135,6 +145,7 @@ class AppState(rx.State):
             self._read_saved()
             self.status = "live"
             missing = list(self.missing)
+        yield HabitsState.load
         if missing:
             yield rx.toast.info(", ".join(missing), title="Not found in your workspace")
 
@@ -211,3 +222,91 @@ class AppState(rx.State):
         if not self.server_name:
             return "—"
         return f"{self.server_name} {self.server_version}".strip()
+
+
+# ── Habits ─────────────────────────────────────────────────────────────────
+
+@dataclasses.dataclass
+class Bar:
+    height: str = ""
+    colour: str = ""
+    tip: str = ""
+
+
+@dataclasses.dataclass
+class HabitRow:
+    name: str = ""
+    colour: str = ""
+    meta: str = ""
+    bars: list[Bar] = dataclasses.field(default_factory=list)
+    month: int = 0
+    month_text: str = ""
+    quarter: int = 0
+    quarter_text: str = ""
+    trend_icon: str = ""
+    trend_colour: str = ""
+    state: str = ""
+    scheme: str = ""
+    note: str = ""
+
+
+@dataclasses.dataclass
+class Hint:
+    title: str = ""
+    lead: str = ""
+    body: str = ""
+    colour: str = ""
+
+
+@dataclasses.dataclass
+class Cell:
+    colour: str = ""
+    tip: str = ""
+
+
+@dataclasses.dataclass
+class Week:
+    label: str = ""
+    cells: list[Cell] = dataclasses.field(default_factory=list)
+
+
+class HabitsState(AppState):
+    sample: bool = True
+    since: str = ""
+    subtitle: str = ""
+    hints: list[Hint] = []
+    rows: list[HabitRow] = []
+    weeks: list[Week] = []
+    weekdays: list[dict[str, Any]] = []
+    compare_ok: bool = False
+    compare_title: str = ""
+    compare_note: str = ""
+    compare_empty: str = ""
+    compare_with: str = ""
+    compare_data: list[dict[str, Any]] = []
+
+    @rx.event
+    def load(self):
+        saved = live.load_cache("habits") if live.configured() else None
+        view = habits_data.analyze(saved) if saved else {"has_data": False}
+        self.sample = not view.get("has_data")
+        if self.sample:
+            view = habits_data.analyze(sample.bundle())
+        self.since = view["since"]
+        self.subtitle = view["subtitle"]
+        self.hints = [Hint(**h) for h in view["hints"]]
+        self.rows = [HabitRow(**{**r, "bars": [Bar(**b) for b in r["bars"]]}) for r in view["habits"]]
+        self.weeks = [Week(label=w["label"], cells=[Cell(**c) for c in w["cells"]]) for w in view["calendar"]]
+        self.weekdays = view["weekdays"]
+        cmp = view["compare"]
+        self.compare_ok = cmp["ok"]
+        self.compare_title = cmp["title"]
+        self.compare_note = cmp["note"]
+        self.compare_empty = cmp["empty"]
+        if cmp["ok"]:
+            with_key, without_key = cmp["keys"]
+            self.compare_with = with_key
+            self.compare_data = [{"label": d["label"], "with": d[with_key], "without": d[without_key]}
+                                 for d in cmp["data"]]
+        else:
+            self.compare_with, self.compare_data = "", []

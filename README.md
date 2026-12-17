@@ -10,9 +10,11 @@ terminal version is on `tui`.
 ## What's in it so far
 
 - **Home**: a greeting, where your data comes from, what has moved over.
-- **Habits**: hints from your logs, a calendar since April, every habit with
-  its last 12 weeks, your best weekdays, and exercise days against others.
-  Sample data for now.
+- **Habits**: from your Habits, Habits Log and Daily Check-In. Hints worked
+  out from the logs (habits that went quiet together and whether that happened
+  before, your anchor habit, limits, your steadiest habit), a calendar of every
+  day, each habit's last 12 weeks and state, your best weekdays, and how your
+  check-ins compare on anchor days. Invented sample data until yours is fetched.
 - **Connection** (the status line at the bottom of the sidebar): whether the
   server answers, what was fetched, and where the settings live.
 - The other tabs say what they will show; they move over one at a time.
@@ -68,9 +70,11 @@ personal_agent_app/
   state.py                   status, refresh, connection check
   live.py                    settings, saved data, talking to the server
   theme.py                   colours and tabs
-  sample.py                  invented habit data (until Habits uses yours)
+  habits_data.py             the habit analysis (pure Python, tested)
+  sample.py                  invented habits, in the server's format
   launch.py                  what the Mac app runs
   pages/                     home, habits, connection, placeholders
+tests/                       python -m unittest discover tests
 macos/                       the Mac window (Swift), its build script, the icon
                              (make_logo.py draws it; icon-pixel.png is the original)
 ```
