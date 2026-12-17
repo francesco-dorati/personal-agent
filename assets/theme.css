@@ -16,6 +16,6 @@ html, body { background: #262624; }
 /* Quiet scrollbars. */
 * { scrollbar-width: thin; scrollbar-color: #4a4945 transparent; }
 
-/* Keycap hints in the sidebar: only while hovering it, so the list stays calm. */
-.pa-nav .pa-key { opacity: 0; transition: opacity 120ms; }
-.pa-sidebar:hover .pa-nav .pa-key { opacity: 1; }
+/* Keycap hints in the sidebar: only while ⌘ (or Ctrl) is held (keys.js sets .pa-mod). */
+.pa-key { opacity: 0; transition: opacity 100ms; }
+html.pa-mod .pa-key { opacity: 1; }

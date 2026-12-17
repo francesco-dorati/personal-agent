@@ -6,6 +6,7 @@
 //   ⌘R        refresh your data                 (⇧⌘R reloads the page)
 //   Esc       back, on a detail page
 //   ?         the list of shortcuts
+// Holding ⌘ (Ctrl) shows the keys next to the tabs.
 (function () {
   const TABS = ["home", "review", "work", "hobbies", "people", "habits", "chat", "about"];
 
@@ -18,6 +19,20 @@
     return click(n === 9 ? "nav-connection" : "nav-" + TABS[n - 1]);
   };
   window.personalAgentRefresh = function () { return click("pa-refresh"); };
+
+  // Holding ⌘ (or Ctrl) shows each tab's key in the sidebar; letting go hides them.
+  const root = document.documentElement;
+  function showKeys(on) { root.classList.toggle("pa-mod", on); }
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Meta" || e.key === "Control") showKeys(true);
+  }, true);
+  document.addEventListener("keyup", function (e) {
+    if (e.key === "Meta" || e.key === "Control" || !(e.metaKey || e.ctrlKey)) showKeys(false);
+  }, true);
+  // a missed key-up (⌘-Tab to another app, a menu taking the key) must not leave them showing
+  window.addEventListener("blur", function () { showKeys(false); });
+  document.addEventListener("visibilitychange", function () { showKeys(false); });
+  document.addEventListener("mousemove", function (e) { if (!(e.metaKey || e.ctrlKey)) showKeys(false); });
 
   document.addEventListener("keydown", function (e) {
     const t = e.target;

@@ -51,6 +51,7 @@ def status_line(active: bool) -> rx.Component:
             rx.text(AppState.status_label, size="1", color="var(--gray-12)" if active else "var(--gray-11)",
                     trim="both"),
             rx.spacer(),
+            rx.box(keycap("⌘9"), class_name="pa-key"),
             rx.icon("chevron-right", size=14, color="var(--gray-9)"),
             align="center", spacing="2", padding="10px 12px", width="100%",
             border_radius="var(--radius-3)",
@@ -101,6 +102,7 @@ def page_header(tab_id: str, subtitle, *right) -> rx.Component:
 SHORTCUTS = [("⌘1 … ⌘8", "Go to a tab, in sidebar order"), ("⌘9", "Connection"),
              ("⌘R", "Refresh your data"), ("⇧⌘R", "Reload the page"),
              ("Esc", "Back, on a detail page"), ("?", "This list")]
+# (holding ⌘ shows each tab's key in the sidebar)
 
 
 def shortcuts_dialog() -> rx.Component:
