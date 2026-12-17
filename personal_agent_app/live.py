@@ -23,13 +23,18 @@ from urllib.parse import urlparse
 
 REPO = Path(__file__).resolve().parents[1]
 
-# What each part of the app fetches: databases (rows) and pages (by title).
+# What each part of the app fetches: databases (rows), databases read in full by
+# date (more rows than one request returns), and pages (by title).
 # Each bundle is saved on its own, so one missing database never hides the rest.
-BUNDLES: dict[str, tuple[list[str], list[str]]] = {
-    "about": (["Priorities", "Constraints", "Preferences", "Operating Rules"],
-              ["Profile", "Personal Direction", "Professional Direction",
-               "Academic Direction", "Financial Direction"]),
+BUNDLES: dict[str, dict] = {
+    "about": {"rows": ["Priorities", "Constraints", "Preferences", "Operating Rules"],
+              "pages": ["Profile", "Personal Direction", "Professional Direction",
+                        "Academic Direction", "Financial Direction"]},
+    "habits": {"rows": ["Habits"],
+               "dated": {"Habits Log": "Date", "Daily Check-In": "Date"}},
 }
+PAGE_ROWS = 200          # the server's most per request
+MAX_PAGES = 40
 
 
 # ── settings ────────────────────────────────────────────────────────────────
@@ -118,15 +123,18 @@ async def fetch_all() -> dict[str, dict]:
     try:
         async with create_mcp_http_client(headers={"Authorization": f"Bearer {token}"}) as http:
             async with Client(streamable_http_client(url, http_client=http)) as client:
-                for bundle, (rows, pages) in BUNDLES.items():
-                    result: dict = {"fetched_at": time.time(), "rows": {}, "pages": {}, "missing": []}
-                    for name in rows:
-                        data = await _call(client, {"database": name, "limit": 200})
-                        if data is None:
-                            result["missing"].append(name)
-                        else:
+                for bundle, spec in BUNDLES.items():
+                    result: dict = {"fetched_at": time.time(), "rows": {}, "pages": {}, "missing": [],
+                                    "problems": []}
+                    for name in spec.get("rows", []):
+                        data = await _guarded(result, name, _call(client, {"database": name, "limit": PAGE_ROWS}))
+                        if data is not None:
                             result["rows"][name] = data.get("rows", [])
-                    for title in pages:
+                    for name, date_prop in spec.get("dated", {}).items():
+                        rows = await _guarded(result, name, _all_by_date(client, name, date_prop))
+                        if rows is not None:
+                            result["rows"][name] = rows
+                    for title in spec.get("pages", []):
                         data = await _call(client, {"item": title})
                         if data is None:
                             result["missing"].append(title)
@@ -142,6 +150,49 @@ async def fetch_all() -> dict[str, dict]:
         hint = await _probe(url, token) if getattr(leaf, "code", None) in (-32603, -32601) else ""
         raise ServerError(hint or _short(leaf)) from None
     return out
+
+
+async def _guarded(result: dict, name: str, call):
+    """Run one database's request: a missing database or a problem with it (say, a renamed
+    property) is noted in the bundle instead of failing the whole refresh."""
+    try:
+        data = await call
+    except ServerError as err:
+        if "no `data` tool" in str(err):
+            raise
+        result["problems"].append(f"{name}: {err}")
+        return None
+    if data is None:
+        result["missing"].append(name)
+    return data
+
+
+async def _all_by_date(client, database: str, date_prop: str) -> list[dict] | None:
+    """Every row of a database that may hold more than one request's worth: read in date
+    order, each request starting on the last day the previous one reached. None if missing."""
+    rows: list[dict] = []
+    seen: set[str] = set()
+    start = ""
+    for _ in range(MAX_PAGES):
+        args: dict = {"database": database, "sort": date_prop, "limit": PAGE_ROWS}
+        if start:
+            args["where"] = {date_prop: f">={start}"}
+        data = await _call(client, args)
+        if data is None:
+            return None
+        batch = data.get("rows", [])
+        fresh = [r for r in batch if r.get("page_id") not in seen]
+        for r in fresh:
+            seen.add(r.get("page_id"))
+            rows.append(r)
+        if not data.get("more") or not fresh:
+            break
+        days = [((r.get("properties", {}).get(date_prop) or {}).get("start") or "")[:10] for r in batch]
+        last = max((d for d in days if d), default="")
+        if not last or last == start:        # a single day with more rows than one request: stop here
+            break
+        start = last
+    return rows
 
 
 async def _probe(url: str, token: str) -> str:

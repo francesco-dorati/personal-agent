@@ -1,0 +1,83 @@
+"""The habit analysis, on small hand-made bundles.   python -m unittest discover tests"""
+import datetime as dt
+import unittest
+
+from personal_agent_app import habits_data, sample
+
+TODAY = dt.date(2026, 12, 17)
+
+
+def habit(name, target=1, per="WEEK", kind="POSITIVE", cat="Health", status="ACTIVE"):
+    return {"title": name, "properties": {"Status": status, "Measure": "CHECK", "Target": target, "Target per": per,
+                                          "Type": kind, "Category": [cat], "Started": {"start": "2026-06-01"}}}
+
+
+def log(name, day, link=True, time="10:00"):
+    props = {"Date": {"start": f"{day.isoformat()}T{time}:00.000+01:00"}}
+    if link:
+        props["Habit"] = [name]
+    return {"title": name, "page_id": f"{name}-{day}-{time}-{link}", "properties": props}
+
+
+def days_back(*ns):
+    return [TODAY - dt.timedelta(days=n) for n in ns]
+
+
+class Analysis(unittest.TestCase):
+    def test_no_habits_means_no_data(self):
+        self.assertFalse(habits_data.analyze({"rows": {}}, TODAY)["has_data"])
+        self.assertFalse(habits_data.analyze(None, TODAY)["has_data"])
+
+    def test_states_follow_the_habits_own_rhythm(self):
+        rows = {"Habits": [habit("Weekly"), habit("Gone", per="DAY")],
+                "Habits Log": [log("Weekly", d) for d in days_back(2, 9, 16)]
+                + [log("Gone", d) for d in days_back(*range(40, 90))]}
+        view = habits_data.analyze({"rows": rows}, TODAY)
+        state = {r["name"]: r["state"] for r in view["habits"]}
+        self.assertEqual(state["Weekly"], "On track")
+        self.assertEqual(state["Gone"], "Quiet 40d")
+        self.assertEqual(view["habits"][0]["name"], "Gone")          # the most urgent first
+
+    def test_an_unlinked_duplicate_counts_once(self):
+        d = TODAY - dt.timedelta(days=1)
+        rows = {"Habits": [habit("Run", target=2)],
+                "Habits Log": [log("Run", d), log("Run", d, link=False)]}
+        view = habits_data.analyze({"rows": rows}, TODAY)
+        self.assertEqual(view["counts"]["logs"], 1)
+        rows["Habits Log"].append(log("Run", d, link=False, time="18:00"))   # a second, real one
+        self.assertEqual(habits_data.analyze({"rows": rows}, TODAY)["counts"]["logs"], 2)
+
+    def test_limits(self):
+        rows = {"Habits": [habit("Takeaway", target=2, kind="NEGATIVE", cat="Bad")],
+                "Habits Log": [log("Takeaway", d) for d in days_back(0, 1, 3)]}
+        view = habits_data.analyze({"rows": rows}, TODAY)
+        self.assertEqual(view["habits"][0]["state"], "Over limit")
+        self.assertEqual(view["hints"][0]["title"], "Over a limit")
+
+    def test_quiet_together_and_stalled_before(self):
+        names = ["A", "B", "C"]
+        rows = {"Habits": [habit(n, per="DAY") for n in names], "Habits Log": []}
+        for i, n in enumerate(names):
+            active = [d for d in days_back(*range(30 + i, 200)) if not (120 <= (TODAY - d).days <= 140 + i)]
+            rows["Habits Log"] += [log(n, d) for d in active]
+        hint = habits_data.analyze({"rows": rows}, TODAY)["hints"][0]
+        self.assertEqual(hint["title"], "Three went quiet together")
+        self.assertIn("stalled together", hint["body"])
+
+    def test_checkins_need_days_on_both_sides(self):
+        rows = {"Habits": [habit("Gym", target=3)],
+                "Habits Log": [log("Gym", d) for d in days_back(*range(1, 60, 2))],
+                "Daily Check-In": [{"title": "x", "properties": {"Date": {"start": d.isoformat()}, "Satisfaction": 60}}
+                                   for d in days_back(1, 3)]}
+        cmp = habits_data.analyze({"rows": rows}, TODAY)["compare"]
+        self.assertFalse(cmp["ok"])
+
+    def test_sample_bundle_is_complete(self):
+        view = habits_data.analyze(sample.bundle(TODAY), TODAY)
+        self.assertEqual(len(view["hints"]), 3)
+        self.assertTrue(view["compare"]["ok"])
+        self.assertTrue(all(len(r["bars"]) == 12 for r in view["habits"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

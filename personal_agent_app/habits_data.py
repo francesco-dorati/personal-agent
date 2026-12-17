@@ -1,0 +1,537 @@
+"""Habits: from the raw rows (Habits, Habits Log, Daily Check-In) to what the page shows.
+
+Pure Python, no Reflex: `analyze(bundle)` takes the saved "habits" bundle (rows as the
+server's `data` tool returns them) and returns plain dicts with ready-to-show text.
+
+How a habit is judged follows the server's habits_status, so the app and the assistant
+agree: a habit is compared against its own rhythm (a daily habit missed once is a blip;
+one that usually happens every few days and has been dark for weeks has lapsed).
+"""
+from __future__ import annotations
+
+import datetime as dt
+import re
+from collections import defaultdict
+from statistics import mean
+
+from .theme import C
+
+PERIOD_DAYS = {"DAY": 1, "WEEK": 7, "MONTH": 30}
+INACTIVE = {"paused", "archived", "inactive", "dropped", "closed", "abandoned"}
+WEEKS_SHOWN = 12
+CAL_MAX_WEEKS = 53
+GREENS = [C["line"], "#3f5a3a", "#5b8a4f", "#7bb469", C["green"]]
+METRICS = [("Satisfaction", ("Satisfaction",)), ("Evening energy", ("Evening Energy",)),
+           ("Morning energy", ("Morning Energy",))]
+LEVEL = {0: ("Quiet", "red"), 1: ("Slipping", "amber"), 2: ("Due", "blue"), 3: ("On track", "grass")}
+
+# Category name → colour; anything else takes the next free colour.
+CATEGORY_COLOURS = [
+    (("health", "fitness", "body", "sport"), C["green"]),
+    (("learn", "study", "academic", "research", "work", "career"), C["azure"]),
+    (("social", "people", "friends", "family"), C["rose"]),
+    (("hobby", "hobbies", "fun", "creative", "outdoor"), C["peach"]),
+    (("mind", "self", "reflection", "wellbeing", "spirit"), C["sand"]),
+    (("bad", "limit", "vice"), C["red"]),
+]
+SPARE = [C["teal"], C["amber"], C["orange"], C["sand"], C["azure"], C["rose"]]
+
+
+# ── reading rows ───────────────────────────────────────────────────────────
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(text).lower())
+
+
+def _get(props: dict, *names: str):
+    """A property by loose name (case, spaces, dashes)."""
+    wanted = {_norm(n) for n in names}
+    for key, value in props.items():
+        if _norm(key) in wanted:
+            return value
+    return None
+
+
+def _date_of(value) -> dt.date | None:
+    """A date property ({start: ...}) as a local calendar day."""
+    stamp = value.get("start") if isinstance(value, dict) else value
+    if not stamp or not isinstance(stamp, str):
+        return None
+    try:
+        if len(stamp) <= 10:
+            return dt.date.fromisoformat(stamp)
+        moment = dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        return (moment.astimezone() if moment.tzinfo else moment).date()
+    except ValueError:
+        return None
+
+
+def _names(value) -> list[str]:
+    if isinstance(value, list):
+        return [str(v) for v in value if v]
+    return [str(value)] if value else []
+
+
+def _number(value) -> float | None:
+    try:
+        return None if value is None or value == "" else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _short(day: dt.date) -> str:
+    return f"{day.day} {day:%b}"
+
+
+def _num(x: float) -> str:
+    return str(int(x)) if float(x).is_integer() else f"{x:.1f}"
+
+
+def _join(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+# ── the server's assessment, ported ────────────────────────────────────────
+
+def _count(logs, start, end, measure) -> float:
+    inside = [(d, v) for d, v in logs if start <= d <= end]
+    return sum(v for _, v in inside) if measure == "COUNT" else float(len({d for d, _ in inside}))
+
+
+def _window(per: str, today: dt.date):
+    if per == "DAY":
+        return today, today
+    if per == "WEEK":
+        return today - dt.timedelta(days=6), today
+    if per == "MONTH":
+        first = today.replace(day=1)
+        return first, (first.replace(day=28) + dt.timedelta(days=4)).replace(day=1) - dt.timedelta(days=1)
+    return None
+
+
+def _adherence(logs, per, target, measure, today, days, age):
+    days = min(days, age) if age is not None else days
+    if days < 1:
+        return None
+    start = today - dt.timedelta(days=days - 1)
+    expected = target / PERIOD_DAYS[per] * days
+    return min(1.0, _count(logs, start, today, measure) / expected) if expected > 0 else None
+
+
+def _assess(logs, per, target, measure, today, met, started):
+    age = (today - started).days + 1 if started and started <= today else None
+    gap = max(PERIOD_DAYS[per] / target, 1.0)
+    last = max((d for d, v in logs if v > 0), default=None)
+    since = (today - last).days if last else None
+    a28 = _adherence(logs, per, target, measure, today, 28, age)
+    a84 = _adherence(logs, per, target, measure, today, 84, age)
+    dark = since if since is not None else (age if age is not None else 999)
+    if met:
+        level = 3
+    elif dark > max(14, 3 * gap):
+        level = 0
+    elif (a28 is not None and a28 < 0.5 and dark >= 3) or dark >= 2 * gap + 2:
+        level = 1
+    else:
+        level = 2
+    return level, gap, since, a28, a84
+
+
+def _streak(logs, per, target, today, measure) -> tuple[int, str]:
+    if per == "DAY":
+        done = {d for d, _ in logs}
+        day = today if today in done else today - dt.timedelta(days=1)
+        n = 0
+        while day in done:
+            n, day = n + 1, day - dt.timedelta(days=1)
+        return n, "day"
+    if per == "WEEK":
+        start = today - dt.timedelta(days=6)
+        n = 1 if _count(logs, start, today, measure) >= target else 0
+        week = start - dt.timedelta(days=7)
+        while _count(logs, week, week + dt.timedelta(days=6), measure) >= target:
+            n, week = n + 1, week - dt.timedelta(days=7)
+            if n > 520:
+                break
+        return n, "week"
+    return 0, ""
+
+
+# ── analysis ───────────────────────────────────────────────────────────────
+
+def _colours(habits: list[dict]) -> dict[str, str]:
+    out, spare = {}, list(SPARE)
+    for h in habits:
+        cat = h["category"]
+        if cat in out:
+            continue
+        key = _norm(cat)
+        colour = next((c for words, c in CATEGORY_COLOURS if any(w in key for w in words)), None)
+        if colour is None:
+            colour = spare.pop(0) if spare else C["muted"]
+        out[cat] = colour
+    return out
+
+
+def _parse(bundle: dict, today: dt.date):
+    rows = bundle.get("rows", {})
+    habit_rows = rows.get("Habits", []) or []
+    log_rows = rows.get("Habits Log", []) or []
+    check_rows = rows.get("Daily Check-In", []) or []
+
+    habits = []
+    for r in habit_rows:
+        p = r.get("properties", {}) or {}
+        status = str(_get(p, "Status") or "")
+        habits.append({
+            "name": r.get("title") or "Untitled",
+            "id": r.get("id", ""),
+            "status": status,
+            "active": status.lower() not in INACTIVE,
+            "measure": str(_get(p, "Measure") or "CHECK").upper(),
+            "target": _number(_get(p, "Target")),
+            "per": str(_get(p, "Target per") or "").upper(),
+            "kind": str(_get(p, "Type") or "POSITIVE").upper(),
+            "category": (_names(_get(p, "Category")) or ["Other"])[0],
+            "started": _date_of(_get(p, "Started")),
+        })
+    by_name = {_norm(h["name"]): h for h in habits}
+
+    # One log per (habit, moment): a log without its habit link counts by its title,
+    # unless it duplicates one that has the link.
+    logs: dict[str, list[tuple[dt.date, float]]] = defaultdict(list)
+    seen: set[tuple[str, str]] = set()
+    unlinked = []
+    for r in log_rows:
+        p = r.get("properties", {}) or {}
+        raw = _get(p, "Date")
+        day = _date_of(raw)
+        if day is None or day > today:
+            continue
+        stamp = raw.get("start") if isinstance(raw, dict) else str(raw)
+        value = _number(_get(p, "Value"))
+        value = 1.0 if value is None else value
+        linked = [n for n in _names(_get(p, "Habit")) if _norm(n) in by_name]
+        if not linked:
+            unlinked.append((r.get("title") or "", stamp, day, value))
+            continue
+        for n in linked:
+            key = by_name[_norm(n)]["name"]
+            if (key, stamp) not in seen:
+                seen.add((key, stamp))
+                logs[key].append((day, value))
+    for title, stamp, day, value in unlinked:
+        h = by_name.get(_norm(title))
+        if h and (h["name"], stamp) not in seen:
+            seen.add((h["name"], stamp))
+            logs[h["name"]].append((day, value))
+
+    checkins = {}
+    for r in check_rows:
+        p = r.get("properties", {}) or {}
+        day = _date_of(_get(p, "Date")) or _date_of(r.get("title"))
+        if day is None:
+            continue
+        checkins[day] = {label: _number(_get(p, *names)) for label, names in METRICS}
+    return habits, logs, checkins
+
+
+def analyze(bundle: dict | None, today: dt.date | None = None) -> dict:
+    today = today or dt.date.today()
+    if not bundle or not (bundle.get("rows", {}) or {}).get("Habits"):
+        return {"has_data": False}
+    habits, logs, checkins = _parse(bundle, today)
+    active = [h for h in habits if h["active"]]
+    colour = _colours(active)
+    all_days = [d for entries in logs.values() for d, _ in entries]
+    first = min(all_days, default=today)
+
+    # judge every active habit
+    for h in active:
+        L = logs.get(h["name"], [])
+        h["logs"] = L
+        h["colour"] = colour[h["category"]]
+        h["last"] = max((d for d, v in L if v > 0), default=None)
+        per, target, measure = h["per"], h["target"], h["measure"]
+        h["ok"] = per in PERIOD_DAYS and target is not None and target > 0
+        started = h["started"] or first
+        if not h["ok"]:
+            h.update(level=None, gap=None, since=None, a28=None, a84=None, streak=(0, ""), count=0)
+            continue
+        count = _count(L, *_window(per, today), measure)
+        h["count"] = count
+        if h["kind"] == "NEGATIVE":
+            avg = _count(L, today - dt.timedelta(days=27), today, measure) / 28 * PERIOD_DAYS[per]
+            h.update(level=None, over=count > target, avg=avg, since=(today - h["last"]).days if h["last"] else None,
+                     gap=None, a28=None, a84=None, streak=(0, ""))
+            continue
+        level, gap, since, a28, a84 = _assess(L, per, target, measure, today, count >= target, started)
+        h.update(level=level, gap=gap, since=since, a28=a28, a84=a84,
+                 streak=_streak(L, per, target, today, measure))
+
+    positives = [h for h in active if h["kind"] != "NEGATIVE"]
+    good_names = {h["name"] for h in habits if h["kind"] != "NEGATIVE"}
+    done_on: dict[dt.date, set[str]] = defaultdict(set)
+    for name, entries in logs.items():
+        if name in good_names:
+            for d, v in entries:
+                if v > 0:
+                    done_on[d].add(name)
+
+    view = {
+        "has_data": True,
+        "since": _short(first) if all_days else "",
+        "habits": _rows(active, today),
+        "calendar": _calendar(done_on, first, today),
+        "weekdays": _weekdays(done_on, first, today),
+    }
+    anchor = _anchor(positives, done_on, first, today)
+    view["compare"] = _compare(anchor, checkins, today)
+    view["hints"] = _hints(active, positives, anchor, view["compare"], done_on, first, today)
+    tracked = [h for h in positives if h["ok"]]
+    on_track = sum(1 for h in tracked if h["level"] == 3)
+    quiet = sum(1 for h in tracked if h["level"] == 0)
+    view["subtitle"] = (f"{quiet} gone quiet" if quiet >= max(1, len(tracked) // 3)
+                        else f"{on_track} of {len(tracked)} on track")
+    view["counts"] = {"habits": len(habits), "logs": sum(len(v) for v in logs.values()), "checkins": len(checkins)}
+    return view
+
+
+def _rows(active: list[dict], today: dt.date) -> list[dict]:
+    order = sorted(active, key=lambda h: (h["kind"] == "NEGATIVE", not h["ok"],
+                                          h["level"] if h["level"] is not None else 9,
+                                          -(h["since"] or 0) / (h["gap"] or 1), h["name"].lower()))
+    out = []
+    for h in order:
+        per, target, measure, L = h["per"], h["target"], h["measure"], h["logs"]
+        bars = []
+        for w in range(WEEKS_SHOWN - 1, -1, -1):
+            end = today - dt.timedelta(days=7 * w)
+            n = _count(L, end - dt.timedelta(days=6), end, measure)
+            if not h["ok"]:
+                share = min(1.0, n / 7)
+            else:
+                share = min(1.0, n / (target * 7 / PERIOD_DAYS[per]))
+            bars.append({"height": f"{max(3, round(share * 22))}px",
+                         "colour": h["colour"] if n else "var(--gray-5)",
+                         "tip": f"week to {_short(end)}: {_num(n)}"})
+        target_text = ("" if not h["ok"] else "daily" if per == "DAY" and target == 1
+                       else f"{_num(target)}× {per.lower()}")
+        if h["kind"] == "NEGATIVE":
+            target_text = f"at most {target_text}" if target_text else "limit"
+        row = {"name": h["name"], "colour": h["colour"],
+               "meta": " · ".join(x for x in [h["category"], target_text] if x), "bars": bars,
+               "month": 0, "month_text": "—", "quarter": 0, "quarter_text": "—",
+               "trend_icon": "minus", "trend_colour": "var(--gray-9)", "state": "", "scheme": "gray", "note": ""}
+        if not h["ok"]:
+            row.update(state="No target", note="add a target to track it")
+        elif h["kind"] == "NEGATIVE":
+            limit_week = target * 7 / PERIOD_DAYS[per]
+            avg_week = h["avg"] * 7 / PERIOD_DAYS[per]
+            row.update(month=min(100, round(avg_week / limit_week * 100)) if limit_week else 0,
+                       month_text=f"{_num(round(avg_week, 1))}/wk",
+                       state="Over limit" if h["over"] else "Within limit",
+                       scheme="red" if h["over"] else "gray",
+                       note=f"{_num(h['count'])} in the current {'week' if per == 'WEEK' else per.lower()}")
+            q = _count(L, today - dt.timedelta(days=83), today, measure) / 12
+            row.update(quarter=min(100, round(q / limit_week * 100)) if limit_week else 0,
+                       quarter_text=f"{_num(round(q, 1))}/wk")
+        else:
+            a28, a84 = h["a28"] or 0.0, h["a84"] or 0.0
+            label, scheme = LEVEL[h["level"]]
+            if h["level"] == 0 and h["since"] is not None:
+                label = f"Quiet {h['since']}d"
+            if a28 > a84 + 0.1:
+                icon, col = "arrow-up-right", "var(--grass-11)"
+            elif a28 < a84 - 0.1:
+                icon, col = "arrow-down-right", "var(--red-11)"
+            else:
+                icon, col = "arrow-right", "var(--gray-10)"
+            n, unit = h["streak"]
+            note = (f"{n} {unit}{'s' if n != 1 else ''} in a row" if n >= 2
+                    else f"usually every {_num(round(h['gap'], 1))}d" if h["gap"] and h["gap"] > 1 else "daily")
+            row.update(month=round(a28 * 100), month_text=f"{round(a28 * 100)}%",
+                       quarter=round(a84 * 100), quarter_text=f"{round(a84 * 100)}%",
+                       trend_icon=icon, trend_colour=col, state=label, scheme=scheme, note=note)
+        out.append(row)
+    return out
+
+
+def _calendar(done_on, first: dt.date, today: dt.date) -> list[dict]:
+    start = max(first, today - dt.timedelta(weeks=CAL_MAX_WEEKS - 1))
+    monday = start - dt.timedelta(days=start.weekday())
+    weeks = []
+    d = monday
+    while d <= today:
+        cells = []
+        for i in range(7):
+            day = d + dt.timedelta(days=i)
+            if day < start or day > today:
+                cells.append({"colour": "transparent", "tip": ""})
+                continue
+            n = len(done_on.get(day, ()))
+            cells.append({"colour": GREENS[min(4, (n + 1) // 2)],
+                          "tip": f"{day:%a} {_short(day)} · {n} good habit{'s' if n != 1 else ''}"})
+        weeks.append({"label": d.strftime("%b") if d.day <= 7 or not weeks else "", "cells": cells})
+        d += dt.timedelta(days=7)
+    if weeks and len(weeks) > 1 and weeks[0]["label"] and weeks[1]["label"]:
+        weeks[0]["label"] = ""                 # two month names side by side: keep the second
+    return weeks
+
+
+def _weekdays(done_on, first: dt.date, today: dt.date) -> list[dict]:
+    out = []
+    span = (today - first).days + 1
+    for wd, label in enumerate("Mon Tue Wed Thu Fri Sat Sun".split()):
+        days = [first + dt.timedelta(days=i) for i in range(span) if (first + dt.timedelta(days=i)).weekday() == wd]
+        avg = mean(len(done_on.get(d, ())) for d in days) if days else 0.0
+        out.append({"day": label, "habits": round(avg, 1)})
+    return out
+
+
+def _anchor(positives, done_on, first, today):
+    """The habit that comes with the most other good habits on the same day."""
+    span = [first + dt.timedelta(days=i) for i in range((today - first).days + 1)]
+    best = None
+    for h in positives:
+        days = {d for d, v in h.get("logs", []) if v > 0}
+        if len(days) < 10 or len(days) > len(span) - 10:
+            continue
+        with_ = mean(len(done_on.get(d, set()) - {h["name"]}) for d in days)
+        without = mean(len(done_on.get(d, set())) for d in span if d not in days)
+        lift = with_ - without
+        if best is None or lift > best["lift"]:
+            best = {"habit": h, "days": days, "with": with_, "without": without, "lift": lift}
+    return best if best and best["lift"] >= 0.5 else None
+
+
+def _compare(anchor, checkins, today) -> dict:
+    n = len(checkins)
+    last = max(checkins, default=None)
+    base = {"ok": False, "title": "Check-ins", "data": [], "note": "",
+            "empty": "No daily check-ins yet. Once you log a few, this compares how you feel on different days."}
+    if anchor is None:
+        if n:
+            base["empty"] = f"{n} check-in{'s' if n != 1 else ''} so far (last on {_short(last)})."
+        return base
+    name = anchor["habit"]["name"]
+    with_ = [c for d, c in checkins.items() if d in anchor["days"]]
+    without = [c for d, c in checkins.items() if d not in anchor["days"]]
+    base["title"] = f"{name} days vs others"
+    if len(with_) < 3 or len(without) < 3:
+        base["empty"] = (f"{n} check-in{'s' if n != 1 else ''} so far"
+                         + (f" (last on {_short(last)})" if last else "")
+                         + f". This fills in once a few fall on days with and without {name.lower()}.")
+        return base
+    data = []
+    for label, _ in METRICS:
+        a = [c[label] for c in with_ if c.get(label) is not None]
+        b = [c[label] for c in without if c.get(label) is not None]
+        if len(a) >= 3 and len(b) >= 3:
+            data.append({"label": label, f"{name} days": round(mean(a)), "Other days": round(mean(b))})
+    if not data:
+        return base
+    stale = (today - last).days if last else 0
+    base.update(ok=True, data=data, keys=[f"{name} days", "Other days"],
+                note=f"From {n} check-ins: {len(with_)} on {name} days, {len(without)} without"
+                     + (f". The last was {stale} days ago." if stale > 7 else "."))
+    return base
+
+
+def _hints(active, positives, anchor, compare, done_on, first, today) -> list[dict]:
+    hints: list[dict] = []
+    tracked = [h for h in positives if h["ok"]]
+
+    # 1. habits that went quiet, together if several stopped close to each other
+    lapsed = sorted([h for h in tracked if h["level"] == 0 and h["last"]], key=lambda h: h["last"])
+    group: list[dict] = []
+    for i in range(len(lapsed)):
+        window = [h for h in lapsed[i:] if (h["last"] - lapsed[i]["last"]).days <= 14]
+        if len(window) > len(group):
+            group = window
+    if len(group) >= 2:
+        names = [h["name"] for h in sorted(group, key=lambda h: -(h["a84"] or 0))]
+        a, b = min(h["last"] for h in group), max(h["last"] for h in group)
+        body = (f"all stopped between {_short(a)} and {_short(b)}." if a != b
+                else f"all stopped on {_short(a)}.")
+        before = _stalled_before(group, first, a)
+        if before:
+            body += " " + before
+        word = {2: "Two", 3: "Three", 4: "Four", 5: "Five"}.get(len(group), str(len(group)))
+        hints.append({"title": f"{word} went quiet together", "lead": _join(names), "body": body, "colour": C["red"]})
+    elif lapsed:
+        h = max(lapsed, key=lambda h: (h["since"] or 0) / (h["gap"] or 1))
+        rhythm = f"usually every {_num(round(h['gap'], 1))} days" if h["gap"] > 1 else "a daily habit"
+        hints.append({"title": f"{h['name']} went quiet", "lead": f"{h['since']} days without a log",
+                      "body": f"It's {rhythm}; the last one was on {_short(h['last'])}.", "colour": C["red"]})
+
+    # 2. the anchor habit
+    if anchor:
+        h = anchor["habit"]
+        body = f"against {anchor['without']:.1f} on days without."
+        if compare.get("ok"):
+            sat = next((r for r in compare["data"] if r["label"] == "Satisfaction"), None)
+            if sat:
+                diff = sat[f"{h['name']} days"] - sat["Other days"]
+                if abs(diff) >= 5:
+                    body += f" Satisfaction is {abs(diff)} points {'higher' if diff > 0 else 'lower'} on those days."
+        if h["level"] is not None and h["level"] <= 1:
+            body += " It's slipping right now."
+        hints.append({"title": f"{h['name']} is your anchor",
+                      "lead": f"{anchor['with']:.1f} other habits on {h['name']} days",
+                      "body": body, "colour": C["green"]})
+
+    # 3. a limit that's over, otherwise the steadiest habit
+    over = [h for h in active if h["kind"] == "NEGATIVE" and h.get("over")]
+    if over:
+        h = over[0]
+        per = "week" if h["per"] == "WEEK" else h["per"].lower()
+        hints.append({"title": "Over a limit", "lead": f"{h['name']}: {_num(h['count'])} this {per}",
+                      "body": f"The limit is {_num(h['target'])}; the 4-week average is {h['avg']:.1f}.",
+                      "colour": C["amber"]})
+    else:
+        steady = [h for h in tracked if h["streak"][0] >= 2]
+        if steady:
+            h = max(steady, key=lambda h: h["streak"][0] * (7 if h["streak"][1] == "week" else 1))
+            n, unit = h["streak"]
+            others = [x["name"] for x in tracked if x["level"] == 3 and x is not h]
+            due = [x["name"] for x in tracked if x["level"] == 2]
+            body = (f"Also on track: {_join(others[:3])}." if others
+                    else f"Due soon: {_join(due[:3])}." if due else "Nothing else is on track right now.")
+            hints.append({"title": "Your steadiest habit", "lead": f"{h['name']}: {n} {unit}s in a row",
+                          "body": body, "colour": C["rose"]})
+
+    if not hints:
+        hints.append({"title": "Not much to say yet", "lead": "Keep logging",
+                      "body": "Hints appear once there are a few weeks of logs.", "colour": C["muted"]})
+    return hints[:3]
+
+
+def _stalled_before(group, first, current_start) -> str:
+    """Did the same habits all go dark together before? Then how they came back."""
+    names = [h["name"] for h in group]
+    days = {h["name"]: sorted({d for d, v in h["logs"] if v > 0}) for h in group}
+
+    def dark(name, day):
+        return not any(day - dt.timedelta(days=13) <= d <= day for d in days[name])
+
+    begin = max(ds[0] for ds in days.values() if ds) + dt.timedelta(days=14)   # all of them under way
+    day = current_start - dt.timedelta(days=1)
+    while day > max(begin, first + dt.timedelta(days=14)):
+        if all(dark(n, day) for n in names):
+            # the end of that stretch: when each came back
+            back = {}
+            for n in names:
+                later = [d for d in days[n] if d > day]
+                if later:
+                    back[n] = later[0]
+            if len(back) == len(names) and max(back.values()) < current_start:
+                lead = min(back, key=back.get)
+                spread = (max(back.values()) - min(back.values())).days
+                when = min(back.values())
+                return (f"They stalled together in {when:%B} too; {lead} came back first"
+                        + (f" and the rest followed within {spread} days." if spread > 1
+                           else " and the rest followed the next day." if spread == 1 else ", the rest the same day."))
+            return ""
+        day -= dt.timedelta(days=1)
+    return ""

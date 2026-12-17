@@ -1,84 +1,69 @@
-"""Invented habit data shaped like the real Habits database: what Habits shows until it uses your data."""
+"""Invented habits, shaped exactly like what the server returns: what the Habits page
+shows until your own data has been fetched. Generic on purpose (this repo is public)."""
+from __future__ import annotations
+
+import datetime as dt
 import random
-from datetime import date, timedelta
 
-TODAY = date(2026, 12, 17)
-START = date(2026, 4, 14)
-random.seed(7)
-
-# name, colour, group, kind, target per week, daily chance, last day logged
-_SPEC = [
-    ("Exercise",             "#8fcf7f", "Health",   "pos", 7, 0.45, date(2026, 12, 12)),
-    ("Learn Mandarin",       "#5ec4b6", "Learning", "pos", 7, 0.45, date(2026, 11, 17)),
-    ("Read papers",          "#6cb4ee", "Learning", "pos", 2, 0.30, date(2026, 11, 16)),
-    ("Independent research", "#6cb4ee", "Learning", "pos", 1, 0.16, date(2026, 11, 15)),
-    ("Read book",            "#d6c08f", "Learning", "pos", 4, 0.30, date(2026, 11, 26)),
-    ("Journaling",           "#d6c08f", "Self",     "pos", 2, 0.12, date(2026, 12, 1)),
-    ("Out with friends",     "#e48ba3", "Social",   "pos", 2, 0.33, TODAY),
-    ("Meet new people",      "#e48ba3", "Social",   "pos", 1, 0.20, TODAY),
-    ("Outdoor exploration",  "#f0a37a", "Hobbies",  "pos", 1, 0.14, TODAY),
-    ("Watch a new movie",    "#e5b85c", "Hobbies",  "pos", 1, 0.17, TODAY),
-    ("Drink alcohol",        "#e8776f", "Limits",   "neg", 2, 0.22, TODAY),
-    ("Eat out",              "#e8776f", "Limits",   "neg", 2, 0.20, TODAY),
+# name, category, type, target, per, daily chance, (stalls: list of (from, to) day offsets back from today)
+_HABITS = [
+    ("Exercise",            "Health",   "POSITIVE", 4, "WEEK", 0.55, [(5, 0)]),
+    ("Learn Spanish",       "Learning", "POSITIVE", 1, "DAY",  0.50, [(34, 0), (150, 132)]),
+    ("Read",                "Learning", "POSITIVE", 4, "WEEK", 0.45, [(29, 0), (148, 135)]),
+    ("Side project",        "Learning", "POSITIVE", 1, "WEEK", 0.20, [(31, 0), (151, 136)]),
+    ("Journaling",          "Mind",     "POSITIVE", 2, "WEEK", 0.18, [(17, 0)]),
+    ("Call family",         "Social",   "POSITIVE", 1, "WEEK", 0.22, []),
+    ("See friends",         "Social",   "POSITIVE", 2, "WEEK", 0.35, []),
+    ("Hike",                "Hobbies",  "POSITIVE", 1, "WEEK", 0.16, [(8, 0)]),
+    ("Cook something new",  "Hobbies",  "POSITIVE", 1, "WEEK", 0.18, []),
+    ("Takeaway",            "Limits",   "NEGATIVE", 2, "WEEK", 0.22, []),
+    ("Late screens",        "Limits",   "NEGATIVE", 3, "WEEK", 0.40, []),
 ]
-
-DAYS = [START + timedelta(d) for d in range((TODAY - START).days + 1)]
-LOG = {}
-for name, _, _, kind, per, p, stop in _SPEC:
-    LOG[name] = {d for d in DAYS if d < stop and random.random() < p}
-LOG["Exercise"] |= {date(2026, 12, 10), date(2026, 12, 11), date(2026, 12, 12)}
+START_DAYS = 245
 
 
-def good_count(d):
-    return sum(d in LOG[s[0]] for s in _SPEC if s[3] == "pos")
+def _date(day: dt.date, hour: int, minute: int) -> dict:
+    return {"start": f"{day.isoformat()}T{hour:02d}:{minute:02d}:00.000+01:00", "end": None}
 
 
-def _share(name, per, days):
-    n = sum((TODAY - timedelta(i)) in LOG[name] for i in range(days))
-    return n / (per * days / 7)
-
-
-HABITS = []
-for name, color, group, kind, per, _, _ in _SPEC:
-    weeks = []
-    for w in range(11, -1, -1):
-        end = TODAY - timedelta(7 * w)
-        n = sum((end - timedelta(i)) in LOG[name] for i in range(7))
-        weeks.append(round(min(1.0, n / per), 2))
-    month, quarter = _share(name, per, 28), _share(name, per, 84)
-    quiet = (TODAY - max(LOG[name])).days if LOG[name] else 999
-    if kind == "neg":
-        state = "Within limit" if month <= 1 else "Over limit"
-    elif quiet > 14:
-        state = f"Quiet {quiet}d"
-    elif month < 0.5:
-        state = "Slipping"
-    else:
-        state = "On track"
-    HABITS.append(dict(name=name, color=color, group=group, kind=kind,
-                       target=f"{per}× week" if per < 7 else "daily",
-                       weeks=weeks, month=round(min(month, 1.5), 2), quarter=round(min(quarter, 1.5), 2),
-                       quiet=quiet, state=state,
-                       trend="up" if month > quarter + .1 else "down" if month < quarter - .1 else "flat"))
-
-CALENDAR = [(d.isoformat(), good_count(d)) for d in DAYS]
-
-WEEKDAYS = []
-for wd, label in enumerate("Mon Tue Wed Thu Fri Sat Sun".split()):
-    ds = [d for d in DAYS if d.weekday() == wd]
-    WEEKDAYS.append((label, round(sum(good_count(d) for d in ds) / len(ds), 1)))
-
-EXERCISE_VS = [("Satisfaction", 68, 51), ("Evening energy", 64, 47), ("Morning energy", 71, 63)]
-
-HINTS = [
-    dict(tone="red", title="Four went quiet together",
-         lead="Mandarin, papers, research and reading",
-         body="all stopped between 15 and 26 Nov. In July the same group stalled, and restarting one brought the others back within 10 days."),
-    dict(tone="green", title="Exercise is your anchor",
-         lead="2.4 other habits on exercise days",
-         body="against 0.9 on days without, and satisfaction is 17 points higher. It is the one to protect this week."),
-    dict(tone="pink", title="Social is solid",
-         lead="Meet new people: 11 weeks in a row",
-         body="Out with friends hit its target 4 weeks of 4. Both are due this weekend."),
-]
-
+def bundle(today: dt.date | None = None) -> dict:
+    today = today or dt.date.today()
+    rng = random.Random(7)
+    start = today - dt.timedelta(days=START_DAYS)
+    habits, logs, checkins = [], [], []
+    exercise: set[dt.date] = set()
+    for i, (name, cat, kind, target, per, chance, stalls) in enumerate(_HABITS, 1):
+        habits.append({"id": f"HAB-{i}", "page_id": f"sample-hab-{i}", "title": name, "last_edited": "",
+                       "properties": {"Status": "ACTIVE", "Measure": "CHECK", "Target": target, "Target per": per,
+                                      "Type": kind, "Category": [cat], "Started": {"start": start.isoformat(), "end": None}}})
+        for k in range(START_DAYS + 1):
+            day = start + dt.timedelta(days=k)
+            back = (today - day).days
+            if any(lo <= back <= hi for hi, lo in stalls):
+                continue
+            boost = 1.0
+            if name != "Exercise" and kind == "POSITIVE":
+                boost = 1.7 if day in exercise else 0.6       # the anchor: other habits come with exercise
+            if kind == "NEGATIVE" and day.weekday() >= 4:
+                boost = 1.5
+            if rng.random() < chance * boost:
+                if name == "Exercise":
+                    exercise.add(day)
+                logs.append({"id": f"HLOG-{len(logs) + 1}", "page_id": f"sample-log-{len(logs) + 1}", "title": name,
+                             "last_edited": "", "properties": {"Date": _date(day, rng.randint(7, 22), rng.randint(0, 59)),
+                                                               "Habit": [name], "Category": [cat], "Value": None}})
+    logs.sort(key=lambda r: r["properties"]["Date"]["start"])
+    exercise_days = {r["properties"]["Date"]["start"][:10] for r in logs if r["title"] == "Exercise"}
+    for k in range(60, 20, -1):                               # check-ins on some days, a while ago
+        day = today - dt.timedelta(days=k)
+        if rng.random() < 0.55:
+            ex = day.isoformat() in exercise_days
+            checkins.append({"id": f"DAY-{len(checkins) + 1}", "page_id": f"sample-day-{len(checkins) + 1}",
+                             "title": day.isoformat(), "last_edited": "",
+                             "properties": {"Date": {"start": day.isoformat(), "end": None},
+                                            "Satisfaction": rng.randint(55, 80) if ex else rng.randint(40, 65),
+                                            "Morning Energy": rng.randint(55, 85) if ex else rng.randint(45, 75),
+                                            "Evening Energy": rng.randint(50, 80) if ex else rng.randint(35, 60),
+                                            "Sleep hours": round(rng.uniform(6, 8), 1)}})
+    return {"fetched_at": 0, "sample": True, "missing": [], "problems": [],
+            "rows": {"Habits": habits, "Habits Log": logs, "Daily Check-In": checkins}}

@@ -47,7 +47,7 @@ def home() -> rx.Component:
         ),
         rx.text("Ready in the new app", size="2", weight="bold", color="var(--gray-10)"),
         rx.grid(
-            shortcut("habits", "Hints, a calendar since April and every habit (sample data for now)"),
+            shortcut("habits", "Hints from your logs, a calendar, and every habit"),
             shortcut(CONNECTION.id, "Your server, what was fetched, and settings"),
             columns=rx.breakpoints(initial="1", md="2"), spacing="4", width="100%"),
         rx.text("Moving over from the terminal app", size="2", weight="bold", color="var(--gray-10)",

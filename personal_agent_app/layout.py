@@ -1,8 +1,7 @@
 """The frame every page sits in: sidebar on the left, the page on the right."""
 import reflex as rx
 
-from . import sample
-from .state import AppState
+from .state import AppState, HabitsState
 from .theme import C, CONNECTION, TAB, TABS, soft
 
 # One short line under each tab name (sample numbers until each tab uses your data).
@@ -12,7 +11,7 @@ SUBTITLE = {
     "work": "4 areas",
     "hobbies": "4 hobbies",
     "people": "5 people",
-    "habits": f"{sum(1 for h in sample.HABITS if h['state'] == 'On track')} on track",
+    "habits": HabitsState.subtitle,
     "chat": "Ask anything",
     "about": "Your profile",
 }
