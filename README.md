@@ -1,0 +1,74 @@
+# Personal Agent: the app
+
+An app for your personal-agent workspace: your habits, profile, people and work,
+read from your own personal-agent MCP server. Built with [Reflex](https://reflex.dev)
+(Python, compiled to a web page) and shown in its own Mac window.
+
+This branch (`app`) holds only the app. The server is on `main`; the earlier
+terminal version is on `tui`.
+
+## What's in it so far
+
+- **Home**: a greeting, where your data comes from, what has moved over.
+- **Habits**: hints from your logs, a calendar since April, every habit with
+  its last 12 weeks, your best weekdays, and exercise days against others.
+  Sample data for now.
+- **Connection** (the status line at the bottom of the sidebar): whether the
+  server answers, what was fetched, and where the settings live.
+- The other tabs say what they will show; they move over one at a time.
+
+## Set up
+
+```sh
+git clone -b app <this repo> personal-agent-app
+cd personal-agent-app
+cp .env.example .env        # then fill in the server address and token
+uv sync
+```
+
+`.env` is git-ignored. It needs:
+
+- `PA_SERVER_URL`: your server's address ending in `/mcp`
+- `PA_SERVER_TOKEN`: the server's `PERSONAL_AGENT_TOKEN`
+
+The server's own names (`PERSONAL_AGENT_PUBLIC_URL`, `PERSONAL_AGENT_TOKEN`) work too.
+The server needs its `data` tool (on `main` since "Add `data` tool").
+
+## Run it
+
+**As a Mac app** (own window and Dock icon):
+
+```sh
+zsh macos/make-app.sh
+```
+
+This builds "Personal Agent (new)" in `~/Applications`. The first run builds
+the page and downloads its packages, so it takes a few minutes; after that the
+app opens in about five seconds. Re-run it after pulling changes.
+
+**In a browser, while working on it:**
+
+```sh
+uv run reflex run           # http://localhost:3000, reloads on every save
+```
+
+The app only listens on this computer (127.0.0.1), never on your network.
+What it fetched last is saved in `~/.cache/personal-agent-app/`, so it opens
+with your data even when the server can't be reached.
+
+## Layout
+
+```
+rxconfig.py                  Reflex settings (theme, this computer only)
+assets/theme.css             the warm dark gray on top of Radix Themes
+personal_agent_app/
+  personal_agent_app.py      the pages and their addresses
+  layout.py                  sidebar, page frame, cards
+  state.py                   status, refresh, connection check
+  live.py                    settings, saved data, talking to the server
+  theme.py                   colours and tabs
+  sample.py                  invented habit data (until Habits uses yours)
+  launch.py                  what the Mac app runs
+  pages/                     home, habits, connection, placeholders
+macos/                       the Mac window (Swift) and its build script
+```

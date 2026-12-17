@@ -1,0 +1,246 @@
+"""Live data from the personal-agent MCP server.
+
+Connection settings, in this order (the first that has them wins):
+  1. environment variables PA_SERVER_URL and PA_SERVER_TOKEN
+  2. a `.env` file in this repo's folder (git-ignored)
+  3. ~/.config/personal-agent/.env
+
+PA_SERVER_URL is the server's MCP address, e.g. https://jetson.example.ts.net/mcp
+PA_SERVER_TOKEN is the server's PERSONAL_AGENT_TOKEN (sent as a bearer token).
+The server's own names (PERSONAL_AGENT_PUBLIC_URL, PERSONAL_AGENT_TOKEN) work too;
+an address without a path gets /mcp added.
+
+What the app fetched last is kept in ~/.cache/personal-agent-app/, so it opens
+instantly and still shows your data when the server can't be reached.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+from urllib.parse import urlparse
+
+REPO = Path(__file__).resolve().parents[1]
+
+# What each part of the app fetches: databases (rows) and pages (by title).
+# Each bundle is saved on its own, so one missing database never hides the rest.
+BUNDLES: dict[str, tuple[list[str], list[str]]] = {
+    "about": (["Priorities", "Constraints", "Preferences", "Operating Rules"],
+              ["Profile", "Personal Direction", "Professional Direction",
+               "Academic Direction", "Financial Direction"]),
+}
+
+
+# ── settings ────────────────────────────────────────────────────────────────
+
+def _read_env(path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    try:
+        for line in path.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            out[key.strip()] = value.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return out
+
+
+def settings() -> tuple[str, str]:
+    """(url, token); empty strings when not configured."""
+    files = [REPO / ".env", Path.cwd() / ".env",
+             Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "personal-agent" / ".env"]
+    merged: dict[str, str] = {}
+    for f in reversed(files):            # earlier files win
+        merged.update(_read_env(f))
+    def pick(*names: str) -> str:
+        for name in names:
+            value = os.environ.get(name) or merged.get(name, "")
+            if value.strip():
+                return value.strip()
+        return ""
+
+    # The server's own names work too, so its .env lines can be pasted as they are.
+    url = pick("PA_SERVER_URL", "PERSONAL_AGENT_PUBLIC_URL")
+    token = pick("PA_SERVER_TOKEN", "PERSONAL_AGENT_TOKEN")
+    if url and not urlparse(url).path.strip("/"):
+        url = url.rstrip("/") + "/mcp"      # the bare server address: the endpoint is /mcp
+    return url, token
+
+
+def configured() -> bool:
+    url, token = settings()
+    return bool(url and token and "example" not in url)
+
+
+# ── cache ───────────────────────────────────────────────────────────────────
+
+def cache_file(name: str) -> Path:
+    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "personal-agent-app"
+    return base / f"{name}.json"
+
+
+def load_cache(name: str) -> dict | None:
+    try:
+        return json.loads(cache_file(name).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def save_cache(name: str, payload: dict) -> None:
+    path = cache_file(name)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False))
+        tmp.replace(path)
+    except OSError:
+        pass
+
+
+# ── fetching ────────────────────────────────────────────────────────────────
+
+class ServerError(Exception):
+    """The server answered with an error, or could not be reached."""
+
+
+async def fetch_all() -> dict[str, dict]:
+    """Every bundle, in one connection: {bundle: {fetched_at, rows, pages, missing}}. Raises ServerError."""
+    from mcp.client.client import Client
+    from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+
+    url, token = settings()
+    if not url or not token:
+        raise ServerError("Not set up: add the server address and token to .env")
+    out: dict[str, dict] = {}
+    try:
+        async with create_mcp_http_client(headers={"Authorization": f"Bearer {token}"}) as http:
+            async with Client(streamable_http_client(url, http_client=http)) as client:
+                for bundle, (rows, pages) in BUNDLES.items():
+                    result: dict = {"fetched_at": time.time(), "rows": {}, "pages": {}, "missing": []}
+                    for name in rows:
+                        data = await _call(client, {"database": name, "limit": 200})
+                        if data is None:
+                            result["missing"].append(name)
+                        else:
+                            result["rows"][name] = data.get("rows", [])
+                    for title in pages:
+                        data = await _call(client, {"item": title})
+                        if data is None:
+                            result["missing"].append(title)
+                        else:
+                            result["pages"][title] = data
+                    out[bundle] = result
+    except BaseException as err:        # network, auth, protocol: say what happened, briefly
+        if isinstance(err, (KeyboardInterrupt, SystemExit)):
+            raise
+        leaf = _leaf(err)
+        if isinstance(leaf, ServerError):
+            raise ServerError(str(leaf)) from None
+        hint = await _probe(url, token) if getattr(leaf, "code", None) in (-32603, -32601) else ""
+        raise ServerError(hint or _short(leaf)) from None
+    return out
+
+
+async def _probe(url: str, token: str) -> str:
+    """The MCP library hides HTTP status codes: ask once ourselves to explain the failure."""
+    try:
+        import httpx2
+        async with httpx2.AsyncClient(timeout=10) as http:
+            r = await http.post(url, json={}, headers={"Authorization": f"Bearer {token}",
+                                                         "Accept": "application/json, text/event-stream"})
+        return {401: "The server refused the token (401): check the token in .env",
+                403: "The server refused this request (403): check the token and address",
+                404: "Nothing at that address (404): the address in .env should end in /mcp",
+                421: "The server doesn't accept this host name: add it to PERSONAL_AGENT_ALLOWED_HOSTS"
+                }.get(r.status_code, "")
+    except Exception:
+        return ""
+
+
+def _leaf(err: BaseException) -> BaseException:
+    """The connection library wraps errors in exception groups: find the one that matters."""
+    while isinstance(err, BaseExceptionGroup) and err.exceptions:
+        ours = [e for e in err.exceptions if isinstance(e, ServerError)]
+        err = ours[0] if ours else err.exceptions[0]
+    return err
+
+
+async def _call(client, args: dict) -> dict | None:
+    """One `data` call. None when that database/page doesn't exist; ServerError otherwise."""
+    res = await client.call_tool("data", args)
+    text = "".join(getattr(c, "text", "") for c in res.content)
+    if res.is_error:
+        if "Unknown tool" in text or "not found" in text.lower() and "tool" in text.lower():
+            raise ServerError("The server has no `data` tool yet: update it (git pull on main) and restart it")
+        if "Nothing called" in text or "No database" in text or "Unknown database" in text:
+            return None
+        raise ServerError(text.strip().splitlines()[0][:160] if text.strip() else "Server error")
+    try:
+        return json.loads(text)
+    except ValueError:
+        raise ServerError("The server's answer was not JSON") from None
+
+
+def _short(err: BaseException) -> str:
+    text = str(err) or type(err).__name__
+    if "401" in text or "Unauthorized" in text:
+        return "The server refused the token (401): check the token in .env"
+    if "404" in text:
+        return "Nothing at that address (404): the address in .env should end in /mcp"
+    for hint in ("ConnectError", "Name or service", "nodename", "timed out", "Timeout"):
+        if hint in text or hint in type(err).__name__:
+            return "Can't reach the server: is it running, and is the address right?"
+    return text.splitlines()[0][:160]
+
+
+async def check() -> dict:
+    """Connect once and report: response time, server name/version, its tools.
+    Never raises: problems come back in "error"."""
+    from mcp.client.client import Client
+    from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+
+    url, token = settings()
+    out: dict = {"at": time.time(), "ok": False, "error": "", "ms": None, "server": "", "version": "",
+                 "tools": [], "has_data": False}
+    if not url or not token:
+        out["error"] = "Not set up: add the server address and token to .env"
+        return out
+    started = time.perf_counter()
+    try:
+        async with create_mcp_http_client(headers={"Authorization": f"Bearer {token}"}) as http:
+            async with Client(streamable_http_client(url, http_client=http)) as client:
+                tools = await client.list_tools()
+                out["ms"] = round((time.perf_counter() - started) * 1000)
+                info = getattr(client, "server_info", None)
+                out["server"] = getattr(info, "name", "") or ""
+                out["version"] = getattr(info, "version", "") or ""
+                out["tools"] = sorted(t.name for t in tools.tools)
+                out["has_data"] = "data" in out["tools"]
+                out["ok"] = True
+    except BaseException as err:
+        if isinstance(err, (KeyboardInterrupt, SystemExit)):
+            raise
+        leaf = _leaf(err)
+        hint = await _probe(url, token) if getattr(leaf, "code", None) in (-32603, -32601) else ""
+        out["error"] = hint or _short(leaf)
+    return out
+
+
+def masked(token: str) -> str:
+    return "not set" if not token else ("•" * 8 + token[-4:] if len(token) > 8 else "•" * len(token))
+
+
+def settings_file() -> Path:
+    """Where the settings are read from (the repo's .env), creating it from the template if missing."""
+    path = REPO / ".env"
+    if not path.exists():
+        example = REPO / ".env.example"
+        try:
+            path.write_text(example.read_text() if example.exists() else "PA_SERVER_URL=\nPA_SERVER_TOKEN=\n")
+            path.chmod(0o600)
+        except OSError:
+            pass
+    return path
