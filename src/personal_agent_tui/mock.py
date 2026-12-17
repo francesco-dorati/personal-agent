@@ -103,3 +103,79 @@ AGENT_CHAT = [
     ("me", "not yet, going tomorrow morning"),
     ("agent", "Noted. I'll ask again tomorrow at 12:00. Want me to queue a reminder?"),
 ]
+
+# ── About me ────────────────────────────────────────────────────────────────
+# Same shape as the Notion "Context" section: Profile page, the four Direction
+# pages, and the Priorities, Constraints, Preferences and Operating Rules
+# databases. Made-up person.
+PROFILE = {
+    "name": "Alex Rivera",
+    "tagline": "MSc student moving toward research work",
+    "identity": [
+        ("From", "Porto, Portugal · home base in Lisbon"),
+        ("Languages", "Portuguese (native) · English (C1) · Spanish (B2)"),
+        ("Life stage", "Finishing an MSc, starting to do research"),
+    ],
+    "now": [
+        "Living in Zurich until June",
+        "Research intern at a robotics lab: legged robots and learning",
+        "MSc in Computer Science (AI track)",
+    ],
+}
+
+DIRECTIONS = [
+    ("Personal", "rose",
+     "A happy, curious and independent life: travel, new people, staying close to "
+     "family and friends, and not taking it all too seriously."),
+    ("Professional", "teal",
+     "Deep technical skill in AI for real-world problems, owning more of the "
+     "research direction over time. Robotics for now, open to better directions."),
+    ("Academic", "azure",
+     "Close the gaps in statistics and ML basics. Next step after the internship: "
+     "a research master's or PhD abroad, start in September."),
+    ("Financial", "green",
+     "Independence built on earning power, not on squeezing a small portfolio. "
+     "Part of the savings is kept for experiences that matter."),
+]
+
+PRIORITIES = [
+    # group, rank, title, horizon, description
+    ("Health", 1, "Health and energy", "long-term",
+     "Protect exercise and mental health when planning workload."),
+    ("Personal", 1, "Travel and living abroad", "long-term",
+     "Give real weight to new places when choosing what to do next."),
+    ("Personal", 2, "People", "long-term",
+     "Meet people from other countries; stay close to family and friends."),
+    ("Professional", 1, "Maximize growth", "medium-term",
+     "For the next few years, pick what grows the career most."),
+    ("Professional", 2, "Deep technical skill", "long-term",
+     "Depth in ML, RL and perception, applied to robots for now."),
+    ("Professional", 3, "Research ownership", "medium-term",
+     "Prefer roles where I shape the research, not only run it."),
+    ("Academic", 1, "Strong foundations", "long-term",
+     "Real understanding of maths and ML over just passing exams."),
+    ("Academic", 2, "Research output", "short-term",
+     "First-author papers at main venues."),
+    ("Finance", 1, "Financial independence", "long-term",
+     "Weigh lasting independence when choosing jobs, spending and saving."),
+    ("Finance", 2, "Skills over pay", "medium-term",
+     "Prefer higher future earning power over higher pay now."),
+]
+
+CONSTRAINTS = [
+    # title, description, hardness, period, unless
+    ("Internship", "Be in Zurich and at the lab for the whole internship",
+     "Hard", "Jan → Jun", ""),
+    ("Finish a degree", "Complete a master's or a PhD",
+     "Hard", "", "Something else opens as many doors (a startup that works, a top lab job)"),
+]
+
+PREFERENCES = [
+    # title, description, strength
+    ("Big international cities", "Favour living in large, well-connected cities, ideally in Asia.", "Strong"),
+]
+
+RULES = [
+    ("Be proactive", "Check in on habits, people and deadlines without waiting to be asked."),
+    ("Monthly cleanup", "Once a month, merge things that repeat and split pages that got too long."),
+]

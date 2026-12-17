@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import datetime as dt
 
+from rich.console import Group
+from rich.table import Table
+from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
@@ -310,6 +313,166 @@ class ChatPanel(Vertical, Panel):
         chat.scroll_end(animate=False)
 
 
+# ── about me ────────────────────────────────────────────────────────────────
+# What the agent knows about you: the Notion "Context" section, read-only.
+# Left: the sections. Right: a scrollable card. → reads the card, ← goes back.
+
+GROUP_COLOR = {"Health": "green", "Personal": "rose", "Professional": "teal",
+               "Academic": "azure", "Finance": "amber"}
+ABOUT_SECTIONS = [
+    # id, label, colour key
+    ("who", "Who I am", "sand"),
+    ("direction", "Direction", "azure"),
+    ("priorities", "Priorities", "teal"),
+    ("limits", "Limits", "red"),
+    ("preferences", "Preferences", "peach"),
+    ("rules", "How the assistant works", "orange"),
+]
+
+
+def pill(text: str, color: str) -> str:
+    return f"[b {C['ink']} on {color}] {text} [/]"
+
+
+def about_count(section: str) -> str:
+    return {
+        "who": "",
+        "direction": f"{len(mock.DIRECTIONS)} areas",
+        "priorities": f"{len(mock.PRIORITIES)} active",
+        "limits": f"{len(mock.CONSTRAINTS)} hard limits",
+        "preferences": f"{len(mock.PREFERENCES)}",
+        "rules": f"{len(mock.RULES)} rules",
+    }[section]
+
+
+def about_body(section: str):
+    """The card's content as Rich renderables, so long lines wrap under their
+    own text (hanging indent) instead of back at the left edge."""
+    muted = C["muted"]
+    T = Text.from_markup
+
+    def h(text: str, col: str) -> Text:
+        return T(f"[b {C[col]}]{text}[/]")
+
+    def grid(*widths: int | None) -> Table:
+        g = Table.grid(padding=(0, 2))
+        for w in widths:
+            if w is None:
+                g.add_column(ratio=1)
+            else:
+                g.add_column(width=w, no_wrap=True)
+        return g
+
+    gap = Text("")
+    parts: list = []
+    if section == "who":
+        p = mock.PROFILE
+        parts += [T(f"[b {C['text']}]{p['name']}[/]\n[{muted}]{p['tagline']}[/]"), gap, h("Identity", "sand")]
+        g = grid(max(len(k) for k, _ in p["identity"]), None)
+        for k, v in p["identity"]:
+            g.add_row(T(f"[{muted}]{k}[/]"), T(v))
+        parts += [g, gap, h("Right now", "sand")]
+        g = grid(1, None)
+        for line in p["now"]:
+            g.add_row(T(f"[{C['sand']}]•[/]"), T(line))
+        parts.append(g)
+    elif section == "direction":
+        for i, (name, col, text) in enumerate(mock.DIRECTIONS):
+            parts += ([gap] if i else []) + [h(name, col), T(text)]
+    elif section == "priorities":
+        first = True
+        for group, colkey in GROUP_COLOR.items():
+            rows = sorted((r for r in mock.PRIORITIES if r[0] == group), key=lambda r: r[1])
+            if not rows:
+                continue
+            col = C[colkey]
+            parts += ([] if first else [gap]) + [T(f"[b {col}]{group}[/]")]
+            first = False
+            g = grid(1, None)
+            for _, rank, title, horizon, desc in rows:
+                g.add_row(T(f"[b {col}]{rank}[/]"),
+                          T(f"[b]{title}[/]  [{C['faint']}]· {horizon}[/]\n[{muted}]{desc}[/]"))
+            parts.append(g)
+    elif section == "limits":
+        for i, (title, desc, hard, period, unless) in enumerate(mock.CONSTRAINTS):
+            head = f"[b]{title}[/]  {pill(hard.upper(), C['red'])}"
+            if period:
+                head += f"  [{muted}]{period}[/]"
+            parts += ([gap] if i else []) + [T(head), T(desc)]
+            if unless:
+                g = grid(len("Unless"), None)
+                g.add_row(T(f"[{muted}]Unless[/]"), T(unless))
+                parts.append(g)
+    elif section == "preferences":
+        for i, (title, desc, strength) in enumerate(mock.PREFERENCES):
+            parts += ([gap] if i else []) + [T(f"[b]{title}[/]  {pill(strength.upper(), C['peach'])}"), T(desc)]
+    elif section == "rules":
+        g = grid(1, None)
+        for i, (title, desc) in enumerate(mock.RULES):
+            g.add_row(T(f"[b {C['orange']}]❯[/]"), T(f"[b]{title}[/]\n[{muted}]{desc}[/]"))
+            if i < len(mock.RULES) - 1:
+                g.add_row(Text(""), Text(""))
+        parts.append(g)
+    return Group(*parts)
+
+
+class AboutList(ListView):
+    BINDINGS = [Binding("right", "read", "Read", show=False)]
+
+    def action_read(self) -> None:
+        self.app.query_one("#about-detail").focus()
+
+
+class AboutDetail(VerticalScroll):
+    BINDINGS = [Binding("left", "back", "Back", show=False)]
+
+    def action_back(self) -> None:
+        self.app.query_one("#about-list").focus()
+
+
+class AboutPanel(Horizontal, Panel):
+    def compose(self) -> ComposeResult:
+        items = []
+        for sid, label, col in ABOUT_SECTIONS:
+            count = about_count(sid)
+            sub = f"\n[{C['muted']}]{count}[/]" if count else f"\n[{C['muted']}]Profile[/]"
+            items.append(ListItem(Static(f"[{C[col]}]●[/] [b]{label}[/]{sub}")))
+        yield AboutList(*items, id="about-list", classes="pick")
+        with AboutDetail(id="about-detail"):
+            yield Static(id="about-body")
+        yield Static(f"[{C['faint']}]From the Context section in Notion. "
+                     f"Change it there, or ask the assistant.[/]", id="about-source")
+
+    def on_mount(self) -> None:
+        self.show(0)
+
+    def focus_target(self) -> Widget:
+        return self.query_one("#about-list")
+
+    def show(self, i: int | None) -> None:
+        if i is None:
+            return
+        sid, label, col = ABOUT_SECTIONS[i]
+        detail = self.query_one("#about-detail", AboutDetail)
+        detail.styles.border = ("round", C[col])
+        detail.border_title = f"[b {C[col]}] {label} [/]"
+        detail.scroll_home(animate=False)
+        self.query_one("#about-body", Static).update(about_body(sid))
+
+    def hints(self, focused: Widget | None) -> list[tuple[str, str]] | None:
+        if isinstance(focused, AboutDetail):
+            return [("↑↓", "Scroll"), ("←", "Back to list")]
+        return [("↑↓", "Move"), ("→", "Read"), ("←", "Back to tabs")]
+
+    def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
+        event.stop()
+        self.show(event.list_view.index)
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        event.stop()
+        self.query_one("#about-detail").focus()
+
+
 PANELS = {
     "home": HomePanel,
     "review": ReviewPanel,
@@ -318,4 +481,5 @@ PANELS = {
     "people": PeoplePanel,
     "habits": HabitsPanel,
     "chat": ChatPanel,
+    "about": AboutPanel,
 }
