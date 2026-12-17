@@ -81,6 +81,7 @@ Tests: `uv run python -m unittest discover -s tests -v` (offline, fake Notion).
 | `find` | Items of one database filtered by property, links shown as names | `find("Interactions", {"Date": "yesterday"})` |
 | `search` | Items by title or ID across all databases, best match first | `search("Acar")` |
 | `get` | One item with all properties, links (with IDs) and page content | `get("INT-14")`, `get("Profile")` |
+| `data` | For apps (the terminal app): the same reads as `find` / `get`, as JSON | `data(database="Priorities")`, `data(item="Profile")` |
 | `person` | A person by name, tolerating typos; asks when ambiguous | `person("Francss")` → Francesco |
 | `agenda` | Everything dated in a period, by day, plus overdue items | `agenda("today", "+7d")` |
 | `guide` | The agent guide (`AGENT.md`) with this installation's settings | `guide()` |

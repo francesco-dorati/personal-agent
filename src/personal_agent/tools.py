@@ -6,6 +6,8 @@ receives.
 """
 from __future__ import annotations
 
+import json
+
 import threading
 
 import difflib
@@ -128,9 +130,9 @@ def format_row(db: Database, page_id: str, values: dict) -> str:
     return "\n".join(lines)
 
 
-def find(ws: Workspace, database: str, where: dict[str, str] | None = None, search: str | None = None,
-         sort: str | None = None, limit: int = 20) -> str:
-    """Rows of one database, filtered. Links are shown as names."""
+def _query(ws: Workspace, database: str, where: dict[str, str] | None, search: str | None,
+           sort: str | None, limit: int, max_limit: int | None = None):
+    """Shared by find and data: resolve the database, build the filter, fetch one page of rows."""
     reg = ws.registry()
     db = resolve_database(reg, database)
     conditions = dict(where or {})
@@ -140,10 +142,17 @@ def find(ws: Workspace, database: str, where: dict[str, str] | None = None, sear
     notes: list[str] = []
     notion_filter = build_filter(reg, db, conditions, ws.names, ws.settings.timezone, notes)
     sorts = build_sort(db, sort)
-    limit = max(1, min(limit, MAX_LIMIT))
+    limit = max(1, min(limit, max_limit or MAX_LIMIT))
     rows = ws.api.query(db.data_source_id, filter=notion_filter, sorts=sorts, limit=limit + 1)
     more = len(rows) > limit
-    rows = rows[:limit]
+    return db, rows[:limit], more, notes, conditions, limit
+
+
+def find(ws: Workspace, database: str, where: dict[str, str] | None = None, search: str | None = None,
+         sort: str | None = None, limit: int = 20) -> str:
+    """Rows of one database, filtered. Links are shown as names."""
+    reg = ws.registry()
+    db, rows, more, notes, conditions, limit = _query(ws, database, where, search, sort, limit)
 
     described = " and ".join(f"{k} {v}" if str(v)[:1] in "<>!~=" else f"{k} = {v}" for k, v in conditions.items())
     head = f"{db.name}: {len(rows)}{'+' if more else ''} result{'s' if len(rows) != 1 else ''}"
@@ -293,6 +302,62 @@ def get(ws: Workspace, item: str | list[str], database: str | None = None, offse
         except QueryError as err:          # one bad ID must not hide the others
             parts.append(f"{one}: {err}")
     return ("\n\n" + "=" * 40 + "\n\n").join(parts)
+
+
+# --------------------------------------------------------------------------
+# data: the same reads as find / get, as JSON for apps (the terminal app)
+
+DATA_MAX_ROWS = 200
+DATA_MAX_CHARS = 60000
+
+
+def _row_json(db: Database, page: dict, values: dict) -> dict:
+    title_prop = next((p for p in db.properties if p.type == "title"), None)
+    label = next((values[p.name] for p in db.properties if p.type == "unique_id" and values.get(p.name)), None)
+    return {
+        "id": label or norm_id(page["id"]),
+        "page_id": norm_id(page["id"]),
+        "title": (values.get(title_prop.name) if title_prop else None) or "Untitled",
+        "last_edited": page.get("last_edited_time", ""),
+        "properties": {p.name: values.get(p.name) for p in db.properties if p.type not in ("title", "unique_id")},
+    }
+
+
+def data(ws: Workspace, database: str | None = None, item: str | None = None,
+         where: dict[str, str] | None = None, search: str | None = None, sort: str | None = None,
+         limit: int = 50) -> str:
+    """Rows of one database (database=...) or one item/page with its content (item=...), as JSON.
+    Links are names. Dates are {start, end}. Same filters as find."""
+    if bool(database) == bool(item):
+        raise QueryError("Give exactly one of `database` (rows) or `item` (one page).")
+    reg = ws.registry()
+    if database:
+        db, rows, more, notes, _, _ = _query(ws, database, where, search, sort, limit, DATA_MAX_ROWS)
+        out = []
+        for row in rows:
+            values = {name: decode(prop) for name, prop in row["properties"].items()}
+            out.append(_row_json(db, row, _resolve_relations(ws, reg, db, values)))
+        return json.dumps({"database": db.name, "rows": out, "more": more, "notes": notes}, ensure_ascii=False)
+
+    located = _locate(ws, item, None)
+    if isinstance(located, str):
+        raise QueryError(located)
+    page_id, db = located
+    page = _load_row(ws, page_id)
+    if page is None:
+        raise QueryError(f"No page with ID {page_id}, or the integration can't see it.")
+    db = db or _row_database(reg, page)
+    values = {name: decode(prop) for name, prop in page.get("properties", {}).items()}
+    if db is None:
+        result = {"id": page_id, "page_id": page_id, "database": None,
+                  "title": next((v for v in values.values() if isinstance(v, str)), "Untitled"),
+                  "last_edited": page.get("last_edited_time", ""), "properties": {}}
+    else:
+        result = {**_row_json(db, page, _resolve_relations(ws, reg, db, values)), "database": db.name}
+    text = render_text(ws.api, page_id)
+    result["content"] = text[:DATA_MAX_CHARS]
+    result["truncated"] = len(text) > DATA_MAX_CHARS
+    return json.dumps(result, ensure_ascii=False)
 
 
 MAX_SEARCH = 50

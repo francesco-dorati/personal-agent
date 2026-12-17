@@ -4,6 +4,8 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- New read-only tool `data`: the same reads as `find` (`database=`) and `get` (`item=`),
+  returned as JSON for apps such as the terminal app. No structure change.
 - Proposals can carry a page **body** (Markdown) on CREATE and UPDATE (`propose`, and
   `log_interaction` / `log_conversation` via `body`). It is written as the content of the
   new page when the row is applied.
