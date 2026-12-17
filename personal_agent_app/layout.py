@@ -127,7 +127,7 @@ def frame(current: str, *content) -> rx.Component:
         rx.box(
             rx.vstack(*content, spacing="5", width="100%", max_width="1180px",
                       padding="36px 40px 56px 40px", margin_x="auto"),
-            flex="1", min_width="0", height="100vh", overflow_y="auto",
+            flex="1", min_width="0", height="100vh", overflow_y="auto", class_name="pa-main",
         ),
         spacing="0", align="start", width="100%", background=C["bg"],
     )

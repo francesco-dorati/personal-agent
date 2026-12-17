@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<!-- Shown by the Mac app while Personal Agent starts. The star is the app icon's
+     outline (macos/make_logo.py, traced_path); {{MESSAGE}} is replaced for errors. -->
+<html><head><meta charset="utf-8"><style>
+  html, body { margin: 0; height: 100%; background: #262624; overflow: hidden;
+               font: 15px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; color: #a9a49c; }
+  .wrap { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
+  .glow { position: absolute; width: 340px; height: 340px; border-radius: 50%;
+          background: radial-gradient(circle, rgba(229,184,92,0.16), rgba(229,184,92,0) 65%);
+          animation: breathe 2.4s ease-in-out 0.9s infinite; opacity: 0; }
+  svg { width: 104px; height: 104px; position: relative;
+        animation: arrive 0.9s cubic-bezier(.2,.9,.25,1.15) both, float 2.4s ease-in-out 0.9s infinite; }
+  .star { fill: url(#amber); }
+  .hole { fill: #1c1b1a; }
+  .name { color: #ece9e4; font-weight: 600; font-size: 19px; letter-spacing: .2px;
+          animation: rise .7s ease-out .35s both; }
+  .bar { width: 120px; height: 2px; border-radius: 2px; background: #3a3936; overflow: hidden;
+         animation: rise .6s ease-out .55s both; }
+  .bar::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 2px; background: #e5b85c;
+                animation: slide 1.3s ease-in-out .6s infinite; }
+  .msg { max-width: 460px; text-align: center; line-height: 1.6; animation: rise .5s ease-out both; }
+  @keyframes arrive { from { opacity: 0; transform: scale(.55) rotate(-45deg); } to { opacity: 1; transform: none; } }
+  @keyframes float  { 50% { transform: scale(1.04); } }
+  @keyframes breathe { 0%, 100% { opacity: .55; transform: scale(.92); } 50% { opacity: 1; transform: scale(1.06); } }
+  @keyframes rise   { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes slide  { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+  @media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; opacity: 1 !important; } }
+  body.error .bar, body.error .glow { display: none; }
+  .msg:empty { display: none; }
+</style></head>
+<body class="{{CLASS}}"><div class="wrap">
+  <div class="glow"></div>
+  <svg viewBox="-300 -260 600 520" aria-hidden="true">
+    <defs><linearGradient id="amber" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f0cd7e"/><stop offset="1" stop-color="#e5b85c"/></linearGradient></defs>
+    <path class="star" transform="scale(1.12)" d="M51.4 -212.2 L53.6 -207.8 L55.8 -203.5 L58.2 -199.3 L60.6 -195.1 L63.0 -191.0 L65.5 -186.9 L68.1 -183.0 L70.8 -179.0 L73.5 -175.2 L76.3 -171.4 L79.1 -167.7 L82.0 -164.1 L85.0 -160.5 L88.1 -157.0 L91.2 -153.5 L94.4 -150.2 L97.6 -146.8 L101.0 -143.5 L104.5 -140.2 L108.2 -136.9 L112.0 -133.6 L116.0 -130.3 L120.1 -127.1 L124.3 -123.8 L128.7 -120.5 L133.2 -117.2 L137.9 -113.9 L142.7 -110.7 L147.6 -107.4 L152.7 -104.1 L157.9 -100.9 L163.2 -97.6 L168.8 -94.4 L174.2 -91.2 L179.5 -88.1 L184.8 -85.0 L190.0 -82.0 L195.2 -79.1 L200.3 -76.3 L205.3 -73.5 L210.2 -70.8 L215.1 -68.1 L219.9 -65.5 L224.6 -63.0 L229.3 -60.6 L233.9 -58.2 L238.4 -55.8 L242.8 -53.6 L247.2 -51.4 L251.3 -49.1 L255.1 -46.6 L258.7 -44.0 L262.0 -41.3 L265.0 -38.4 L267.7 -35.4 L270.2 -32.3 L272.3 -29.0 L274.3 -25.6 L275.9 -22.0 L277.3 -18.3 L278.4 -14.5 L279.2 -10.5 L279.7 -6.4 L280.0 -2.2 L280.0 2.2 L279.7 6.4 L279.2 10.5 L278.4 14.5 L277.3 18.3 L275.9 22.0 L274.3 25.6 L272.3 29.0 L270.2 32.3 L267.7 35.4 L265.0 38.4 L262.0 41.3 L258.7 44.0 L255.1 46.6 L251.3 49.1 L247.2 51.4 L242.8 53.6 L238.4 55.8 L233.9 58.2 L229.3 60.6 L224.6 63.0 L219.9 65.5 L215.1 68.1 L210.2 70.8 L205.3 73.5 L200.3 76.3 L195.2 79.1 L190.0 82.0 L184.8 85.0 L179.5 88.1 L174.2 91.2 L168.8 94.4 L163.2 97.6 L157.9 100.9 L152.7 104.1 L147.6 107.4 L142.7 110.7 L137.9 113.9 L133.2 117.2 L128.7 120.5 L124.3 123.8 L120.1 127.1 L116.0 130.3 L112.0 133.6 L108.2 136.9 L104.5 140.2 L101.0 143.5 L97.6 146.8 L94.4 150.2 L91.2 153.5 L88.1 157.0 L85.0 160.5 L82.0 164.1 L79.1 167.7 L76.3 171.4 L73.5 175.2 L70.8 179.0 L68.1 183.0 L65.5 186.9 L63.0 191.0 L60.6 195.1 L58.2 199.3 L55.8 203.5 L53.6 207.8 L51.4 212.2 L49.1 216.3 L46.6 220.1 L44.0 223.7 L41.3 227.0 L38.4 230.0 L35.4 232.7 L32.3 235.2 L29.0 237.3 L25.6 239.3 L22.0 240.9 L18.3 242.3 L14.5 243.4 L10.5 244.2 L6.4 244.7 L2.2 245.0 L-2.2 245.0 L-6.4 244.7 L-10.5 244.2 L-14.5 243.4 L-18.3 242.3 L-22.0 240.9 L-25.6 239.3 L-29.0 237.3 L-32.3 235.2 L-35.4 232.7 L-38.4 230.0 L-41.3 227.0 L-44.0 223.7 L-46.6 220.1 L-49.1 216.3 L-51.4 212.2 L-53.6 207.8 L-55.8 203.5 L-58.2 199.3 L-60.6 195.1 L-63.0 191.0 L-65.5 186.9 L-68.1 183.0 L-70.8 179.0 L-73.5 175.2 L-76.3 171.4 L-79.1 167.7 L-82.0 164.1 L-85.0 160.5 L-88.1 157.0 L-91.2 153.5 L-94.4 150.2 L-97.6 146.8 L-101.0 143.5 L-104.5 140.2 L-108.2 136.9 L-112.0 133.6 L-116.0 130.3 L-120.1 127.1 L-124.3 123.8 L-128.7 120.5 L-133.2 117.2 L-137.9 113.9 L-142.7 110.7 L-147.6 107.4 L-152.7 104.1 L-157.9 100.9 L-163.2 97.6 L-168.8 94.4 L-174.2 91.2 L-179.5 88.1 L-184.8 85.0 L-190.0 82.0 L-195.2 79.1 L-200.3 76.3 L-205.3 73.5 L-210.2 70.8 L-215.1 68.1 L-219.9 65.5 L-224.6 63.0 L-229.3 60.6 L-233.9 58.2 L-238.4 55.8 L-242.8 53.6 L-247.2 51.4 L-251.3 49.1 L-255.1 46.6 L-258.7 44.0 L-262.0 41.3 L-265.0 38.4 L-267.7 35.4 L-270.2 32.3 L-272.3 29.0 L-274.3 25.6 L-275.9 22.0 L-277.3 18.3 L-278.4 14.5 L-279.2 10.5 L-279.7 6.4 L-280.0 2.2 L-280.0 -2.2 L-279.7 -6.4 L-279.2 -10.5 L-278.4 -14.5 L-277.3 -18.3 L-275.9 -22.0 L-274.3 -25.6 L-272.3 -29.0 L-270.2 -32.3 L-267.7 -35.4 L-265.0 -38.4 L-262.0 -41.3 L-258.7 -44.0 L-255.1 -46.6 L-251.3 -49.1 L-247.2 -51.4 L-242.8 -53.6 L-238.4 -55.8 L-233.9 -58.2 L-229.3 -60.6 L-224.6 -63.0 L-219.9 -65.5 L-215.1 -68.1 L-210.2 -70.8 L-205.3 -73.5 L-200.3 -76.3 L-195.2 -79.1 L-190.0 -82.0 L-184.8 -85.0 L-179.5 -88.1 L-174.2 -91.2 L-168.8 -94.4 L-163.2 -97.6 L-157.9 -100.9 L-152.7 -104.1 L-147.6 -107.4 L-142.7 -110.7 L-137.9 -113.9 L-133.2 -117.2 L-128.7 -120.5 L-124.3 -123.8 L-120.1 -127.1 L-116.0 -130.3 L-112.0 -133.6 L-108.2 -136.9 L-104.5 -140.2 L-101.0 -143.5 L-97.6 -146.8 L-94.4 -150.2 L-91.2 -153.5 L-88.1 -157.0 L-85.0 -160.5 L-82.0 -164.1 L-79.1 -167.7 L-76.3 -171.4 L-73.5 -175.2 L-70.8 -179.0 L-68.1 -183.0 L-65.5 -186.9 L-63.0 -191.0 L-60.6 -195.1 L-58.2 -199.3 L-55.8 -203.5 L-53.6 -207.8 L-51.4 -212.2 L-49.1 -216.3 L-46.6 -220.1 L-44.0 -223.7 L-41.3 -227.0 L-38.4 -230.0 L-35.4 -232.7 L-32.3 -235.2 L-29.0 -237.3 L-25.6 -239.3 L-22.0 -240.9 L-18.3 -242.3 L-14.5 -243.4 L-10.5 -244.2 L-6.4 -244.7 L-2.2 -245.0 L2.2 -245.0 L6.4 -244.7 L10.5 -244.2 L14.5 -243.4 L18.3 -242.3 L22.0 -240.9 L25.6 -239.3 L29.0 -237.3 L32.3 -235.2 L35.4 -232.7 L38.4 -230.0 L41.3 -227.0 L44.0 -223.7 L46.6 -220.1 L49.1 -216.3 Z"/>
+    <rect class="hole" x="-38" y="-38" width="76" height="76" rx="16"/>
+  </svg>
+  <div class="name">Personal Agent</div>
+  <div class="bar"></div>
+  <div class="msg">{{MESSAGE}}</div>
+</div></body></html>

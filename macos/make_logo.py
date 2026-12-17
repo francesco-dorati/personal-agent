@@ -3,7 +3,8 @@
     python macos/make_logo.py            # writes macos/icon.png, macos/PersonalAgent.icns, assets/favicon.ico
     python macos/make_logo.py --sheet    # also a preview of the variants
 
-Needs cairocffi and Pillow.
+Needs cairocffi and Pillow. The starting screen (macos/app/splash.html) draws the same
+outline as an SVG path; regenerate it from traced_path if the shape changes.
 """
 import math
 import sys

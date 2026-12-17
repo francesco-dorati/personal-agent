@@ -35,6 +35,7 @@ rm -rf "$APP"
 [[ "$NAME" == "Personal Agent" ]] && rm -rf "$HOME/Applications/Personal Agent (new).app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$ICON" "$APP/Contents/Resources/PersonalAgent.icns"
+cp "$REPO/macos/app/splash.html" "$APP/Contents/Resources/splash.html"
 
 # What the app runs: the page, on this computer only
 cat > "$APP/Contents/Resources/server.sh" <<SH

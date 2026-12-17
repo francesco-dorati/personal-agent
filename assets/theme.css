@@ -19,3 +19,9 @@ html, body { background: #262624; }
 /* Keycap hints in the sidebar: only while ⌘ (or Ctrl) is held (keys.js sets .pa-mod). */
 .pa-key { opacity: 0; transition: opacity 100ms; }
 html.pa-mod .pa-key { opacity: 1; }
+
+/* Opening: the app fades in after the starting screen. */
+@keyframes pa-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.pa-sidebar { animation: pa-in 360ms ease-out both; }
+.pa-main { animation: pa-in 420ms ease-out 60ms both; }
+@media (prefers-reduced-motion: reduce) { .pa-sidebar, .pa-main { animation: none; } }

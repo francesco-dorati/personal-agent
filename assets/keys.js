@@ -22,7 +22,8 @@
 
   // Holding ⌘ (or Ctrl) shows each tab's key in the sidebar; letting go hides them.
   const root = document.documentElement;
-  function showKeys(on) { root.classList.toggle("pa-mod", on); }
+  function showKeys(on) { root.classList.toggle("pa-mod", !!on); }
+  window.personalAgentKeys = showKeys;               // the Mac app reports ⌘/Ctrl itself (always right)
   document.addEventListener("keydown", function (e) {
     if (e.key === "Meta" || e.key === "Control") showKeys(true);
   }, true);
