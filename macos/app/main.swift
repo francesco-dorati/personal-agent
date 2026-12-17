@@ -135,6 +135,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     @objc func reloadPage() { loadPage() }
+    @objc func refreshData() { webView.evaluateJavaScript("window.personalAgentRefresh && window.personalAgentRefresh()", completionHandler: nil) }
+    @objc func goTab(_ sender: NSMenuItem) {
+        webView.evaluateJavaScript("window.personalAgentGo && window.personalAgentGo(\(sender.tag))", completionHandler: nil)
+    }
+    @objc func goBack() { if webView.canGoBack { webView.goBack() } }
 
     func showMessage(_ text: String) {
         let html = """
@@ -169,9 +174,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
         let viewItem = NSMenuItem()
         let viewMenu = NSMenu(title: "View")
-        viewMenu.addItem(withTitle: "Reload", action: #selector(reloadPage), keyEquivalent: "r").target = self
+        viewMenu.addItem(withTitle: "Refresh Data", action: #selector(refreshData), keyEquivalent: "r").target = self
+        let reload = viewMenu.addItem(withTitle: "Reload Page", action: #selector(reloadPage), keyEquivalent: "r")
+        reload.keyEquivalentModifierMask = [.command, .shift]
+        reload.target = self
         viewItem.submenu = viewMenu
         main.addItem(viewItem)
+
+        // Go: the same as the page's shortcuts (⌘1–8 tabs, ⌘9 Connection)
+        let goItem = NSMenuItem()
+        let goMenu = NSMenu(title: "Go")
+        let tabs = ["Home", "To Review", "Work", "Hobbies", "People", "Habits", "Chat", "About Me", "Connection"]
+        for (i, name) in tabs.enumerated() {
+            if i == 8 { goMenu.addItem(.separator()) }
+            let item = goMenu.addItem(withTitle: name, action: #selector(goTab(_:)), keyEquivalent: "\(i + 1)")
+            item.tag = i + 1
+            item.target = self
+        }
+        goMenu.addItem(.separator())
+        goMenu.addItem(withTitle: "Back", action: #selector(goBack), keyEquivalent: "[").target = self
+        goItem.submenu = goMenu
+        main.addItem(goItem)
 
         let windowItem = NSMenuItem()
         let windowMenu = NSMenu(title: "Window")

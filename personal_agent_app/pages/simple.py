@@ -11,7 +11,6 @@ NEXT = {
     "hobbies": "Your hobbies, books and movies.",
     "people": "The people in your life and when you last talked.",
     "chat": "Talking to the assistant.",
-    "about": "Your profile: who you are, direction, what matters, limits and preferences.",
 }
 
 
@@ -26,7 +25,8 @@ def shortcut(tab_id: str, text: str) -> rx.Component:
             rx.spacer(), rx.icon("chevron-right", size=16, color="var(--gray-9)"),
             align="center", spacing="3"),
             _hover={"border_color": tab.color}),
-        href=tab.route, underline="none", color="inherit",
+        href=tab.route, underline="none", color="var(--gray-12)", _hover={"color": "var(--gray-12)"},
+        _focus={"color": "var(--gray-12)"},
     )
 
 
@@ -48,8 +48,9 @@ def home() -> rx.Component:
         rx.text("Ready in the new app", size="2", weight="bold", color="var(--gray-10)"),
         rx.grid(
             shortcut("habits", "Hints from your logs, a calendar, and every habit"),
+            shortcut("about", "Who you are, direction, what matters, limits and preferences"),
             shortcut(CONNECTION.id, "Your server, what was fetched, and settings"),
-            columns=rx.breakpoints(initial="1", md="2"), spacing="4", width="100%"),
+            columns=rx.breakpoints(initial="1", md="3"), spacing="4", width="100%"),
         rx.text("Moving over from the terminal app", size="2", weight="bold", color="var(--gray-10)",
                 padding_top="8px"),
         card(rx.vstack(
