@@ -65,7 +65,7 @@ NERD = {
     "about": "\uf2bb",         # id card
     "location": "\uf041", "lab": "\uf0c3", "study": "\uf19d", "heart": "\uf004",
     "money": "\uf0d6", "star": "\uf005", "lock": "\uf023", "sliders": "\uf1de",
-    "cog": "\uf013", "user": "\uf007", "lang": "\uf1ab",
+    "cog": "\uf013", "user": "\uf007", "lang": "\uf1ab", "connection": "\uf1e6",
     "calendar": "\uf073",
     "todo": "\uf046",          # checked box
     "assistant": "\uf075",     # speech bubble
@@ -78,7 +78,7 @@ BASIC = {
     "home": "⌂", "review": "✉", "work": "⚒", "hobbies": "♥", "people": "☺",
     "habits": "↻", "chat": "❯", "about": "◎",
     "location": "⌖", "lab": "⚗", "study": "✎", "heart": "♥", "money": "¤", "star": "★",
-    "lock": "▣", "sliders": "≡", "cog": "⚙", "user": "☺", "lang": "✎", "calendar": "◷", "todo": "☑", "assistant": "❯",
+    "lock": "▣", "sliders": "≡", "cog": "⚙", "user": "☺", "lang": "✎", "connection": "↯", "calendar": "◷", "todo": "☑", "assistant": "❯",
     "Climbing": "▲", "Chinese": "✎", "Reading": "☰", "Photography": "◉",
 }
 
@@ -122,4 +122,7 @@ TABS: list[Tab] = [
     Tab("about", "About me", C["sand"], ""),
 ]
 
-TAB_BY_ID = {t.id: t for t in TABS}
+# Not a sidebar tab: opened from the status line under the tabs.
+CONNECTION = Tab("connection", "Connection", C["azure"], "")
+
+TAB_BY_ID = {t.id: t for t in [*TABS, CONNECTION]}

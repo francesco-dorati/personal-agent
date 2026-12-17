@@ -15,8 +15,9 @@ import time
 
 from . import live, mock
 from .about import AboutPanel
+from .connection import ConnectionPanel
 from .panels import PANELS, HomePanel
-from .theme import C, TABS, TAB_BY_ID, THEME, Tab
+from .theme import C, CONNECTION, TABS, TAB_BY_ID, THEME, Tab
 
 
 def user_name() -> str:
@@ -44,6 +45,7 @@ def subtitle(tab_id: str) -> str:
         "habits": f"{done_today} of {len(mock.HABITS)} today",
         "chat": "Ask anything",
         "about": "Your profile",
+        "connection": "Server and settings",
     }[tab_id]
 
 
@@ -78,10 +80,41 @@ class NavItem(ListItem):
 
 
 class Sidebar(ListView):
-    BINDINGS = [Binding("right", "open", "Open", show=False)]
+    BINDINGS = [Binding("right", "open", "Open", show=False),
+                Binding("down", "down", "Down", show=False)]
 
     def action_open(self) -> None:
         self.app.action_focus_content()
+
+    def action_down(self) -> None:
+        if self.index == len(self.children) - 1:
+            self.app.focus_conn_line()       # past the last tab: the status line
+        else:
+            self.action_cursor_down()
+
+
+class ConnLine(Static):
+    """The status line under the tabs. Selecting it opens the Connection page."""
+
+    can_focus = True
+    BINDINGS = [Binding("up", "up", "Tabs", show=False),
+                Binding("right", "open", "Open", show=False),
+                Binding("enter", "open", "Open", show=False),
+                Binding("c", "check", "Check", show=False)]
+
+    def on_focus(self) -> None:
+        self.app.switch_to("connection")
+        if live.configured() and not self.app._check:
+            self.app.action_check_connection()
+
+    def action_up(self) -> None:
+        self.app.focus_sidebar_last()
+
+    def action_open(self) -> None:
+        self.app.action_focus_content()
+
+    def action_check(self) -> None:
+        self.app.action_check_connection()
 
 
 class PersonalAgentApp(App):
@@ -91,6 +124,7 @@ class PersonalAgentApp(App):
         Binding("q", "quit", "Quit"),
         Binding("ctrl+q", "quit", "Quit", show=False),
         Binding("r", "refresh_data", "Refresh", show=False),
+        Binding("9", "jump_connection", "Connection", show=False),
         Binding("escape", "focus_sidebar", "Back", show=False),
         Binding("left", "focus_sidebar", "Back", show=False),
         *[Binding(str(i + 1), f"jump('{t.id}')", t.label, show=False) for i, t in enumerate(TABS)],
@@ -101,7 +135,7 @@ class PersonalAgentApp(App):
             with Vertical(id="side"):
                 yield Static(f"[b {C['text']}]Personal Agent[/]", id="brand")
                 yield Sidebar(*[NavItem(t) for t in TABS], id="sidebar")
-                yield Static(id="conn")
+                yield ConnLine(id="conn")
             with Vertical(id="main"):
                 yield Static(id="title")
                 with ContentSwitcher(initial="home", id="switcher"):
@@ -111,6 +145,7 @@ class PersonalAgentApp(App):
                             yield cls(user_name(), id=t.id, classes="panel")
                         else:
                             yield cls(id=t.id, classes="panel")
+                    yield ConnectionPanel(id="connection", classes="panel")
         yield Static(id="hints")
 
     def on_mount(self) -> None:
@@ -127,11 +162,58 @@ class PersonalAgentApp(App):
     _live_at: float = 0.0
     _status: str = ""
 
+    _check: dict | None = None
+    _last_error: str = ""
+
+    def paint_conn_line(self, active: bool, lit: bool) -> None:
+        conn = self.query_one("#conn", ConnLine)
+        bg = (C["azure"] if lit else C["box"]) if active else C["side"]
+        conn.styles.background = bg
+        conn.styles.color = C["ink"] if active and lit else C["muted"]
+        self._conn_fill = active and lit
+        self.set_status()
+
+    def focus_conn_line(self) -> None:
+        self.query_one("#conn", ConnLine).focus()
+
+    def focus_sidebar_last(self) -> None:
+        sidebar = self.query_one(Sidebar)
+        sidebar.focus()
+        self.switch_to(TABS[sidebar.index if sidebar.index is not None else -1].id)
+
+    def action_jump_connection(self) -> None:
+        self.focus_conn_line()
+
+    def action_check_connection(self) -> None:
+        self.run_worker(self._run_check(), exclusive=True, group="check")
+
+    async def _run_check(self) -> None:
+        self._check = {"at": 0, "ok": False, "error": "checking…"}
+        self._rebuild_connection()
+        self._check = await live.check()
+        self._rebuild_connection()
+        if self._check["ok"]:
+            note = "" if self._check["has_data"] else " · no data tool yet"
+            self.notify(f"{self._check['ms']} ms{note}", title="Server reachable",
+                        severity="information" if self._check["has_data"] else "warning")
+        else:
+            self.notify(self._check["error"], title="Server not reachable", severity="warning", timeout=8)
+
+    def _rebuild_connection(self) -> None:
+        try:
+            self.query_one("#connection", ConnectionPanel).rebuild()
+        except Exception:
+            pass
+
+    _conn_fill = False
+
     def set_status(self, state: str = "") -> None:
         """Sidebar line saying where the data comes from."""
         self._status = state or self._status
         conn = self.query_one("#conn", Static)
-        dot = lambda col, text: f"[{col}]●[/] [{C['muted']}]{text}[/]"  # noqa: E731
+        ink = C["ink"] if self._conn_fill else None
+        dot = lambda col, text: (f"[{ink}]●[/] [b {ink}]{text}[/]" if ink  # noqa: E731
+                                 else f"[{col}]●[/] [{C['muted']}]{text}[/]")
         cached = live.load_cache("about")
         saved = time.strftime("%H:%M", time.localtime(cached["fetched_at"])) if cached else ""
         if not live.configured():
@@ -144,6 +226,7 @@ class PersonalAgentApp(App):
             conn.update(dot(C["red"], f"Offline{' · saved ' + saved if saved else ''}"))
         else:
             conn.update(dot(C["muted"], f"Saved · {saved}" if saved else "Not loaded yet"))
+        self._rebuild_connection()
 
     def action_refresh_data(self) -> None:
         if not live.configured():
@@ -157,10 +240,12 @@ class PersonalAgentApp(App):
         try:
             payload = await live.fetch_about()
         except live.ServerError as err:
+            self._last_error = str(err)
             self.set_status("offline")
             self.notify(str(err), title="Couldn't update", severity="warning", timeout=8)
             return
         live.save_cache("about", payload)
+        self._last_error = ""
         self.set_status("live")
         await self.rebuild_about()
         if payload.get("missing"):
@@ -185,7 +270,7 @@ class PersonalAgentApp(App):
     def sidebar_lit(self) -> bool:
         # While the window itself is unfocused nothing has focus: keep the last state.
         if self.focused is not None:
-            self._lit = isinstance(self.focused, Sidebar)
+            self._lit = isinstance(self.focused, (Sidebar, ConnLine))
         return self._lit
 
     def repaint(self) -> None:
@@ -194,6 +279,7 @@ class PersonalAgentApp(App):
         lit = self.sidebar_lit()
         for item in self.query(NavItem):
             item.paint(item.tab.id == tab.id, lit)
+        self.paint_conn_line(tab.id == "connection", lit)
         self.query_one("#title", Static).update(
             f"[{tab.color}]{tab.icon}[/]   [b {tab.color}]{tab.label}[/]   [{C['muted']}]{subtitle(tab.id)}[/]")
         self.query_one("#title").styles.border_bottom = ("heavy", tab.color)
@@ -212,7 +298,10 @@ class PersonalAgentApp(App):
         def key(k: str, what: str) -> str:
             return f"[b {C['text']} on {C['line']}] {k} [/] [{C['muted']}]{what}[/]"
 
-        if lit:
+        if lit and tab.id == "connection":
+            mode = f"[b {C['ink']} on {tab.color}]  Tabs  [/]"
+            parts = [key("↑", "Back to tabs"), key("→", "Open"), key("R", "Refresh"), key("C", "Check")]
+        elif lit:
             mode = f"[b {C['ink']} on {tab.color}]  Tabs  [/]"
             parts = [key("↑↓", "Switch tab"), key("→", "Open"), key(f"1-{len(TABS)}", "Jump")]
             if live.configured():
