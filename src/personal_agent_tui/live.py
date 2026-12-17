@@ -7,6 +7,8 @@ Connection settings, in this order (the first that has them wins):
 
 PA_SERVER_URL is the server's MCP address, e.g. https://jetson.example.ts.net/mcp
 PA_SERVER_TOKEN is the server's PERSONAL_AGENT_TOKEN (sent as a bearer token).
+The server's own names (PERSONAL_AGENT_PUBLIC_URL, PERSONAL_AGENT_TOKEN) work too;
+an address without a path gets /mcp added.
 
 What the app fetched last is kept in ~/.cache/personal-agent-tui/, so it opens
 instantly and still shows your data when the server can't be reached.
@@ -17,6 +19,7 @@ import json
 import os
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -49,9 +52,19 @@ def settings() -> tuple[str, str]:
     merged: dict[str, str] = {}
     for f in reversed(files):            # earlier files win
         merged.update(_read_env(f))
-    url = os.environ.get("PA_SERVER_URL") or merged.get("PA_SERVER_URL", "")
-    token = os.environ.get("PA_SERVER_TOKEN") or merged.get("PA_SERVER_TOKEN", "")
-    return url.strip(), token.strip()
+    def pick(*names: str) -> str:
+        for name in names:
+            value = os.environ.get(name) or merged.get(name, "")
+            if value.strip():
+                return value.strip()
+        return ""
+
+    # The server's own names work too, so its .env lines can be pasted as they are.
+    url = pick("PA_SERVER_URL", "PERSONAL_AGENT_PUBLIC_URL")
+    token = pick("PA_SERVER_TOKEN", "PERSONAL_AGENT_TOKEN")
+    if url and not urlparse(url).path.strip("/"):
+        url = url.rstrip("/") + "/mcp"      # the bare server address: the endpoint is /mcp
+    return url, token
 
 
 def configured() -> bool:
