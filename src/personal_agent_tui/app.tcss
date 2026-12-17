@@ -11,7 +11,7 @@ Screen { background: #262624; color: #ece9e4; }
 #sidebar > ListItem { height: 2; padding: 0 1 0 2; margin-bottom: 1; background: #1f1e1d; }
 #sidebar > ListItem.-highlight,
 #sidebar:focus > ListItem.-highlight { color: #1a1918; }
-#conn { height: 2; padding: 0 2; }
+#conn { height: 3; padding: 1 2 0 2; margin: 0 1; }
 
 /* main */
 #main { width: 1fr; padding: 1 3 0 3; }
@@ -131,3 +131,8 @@ Toast { background: #30302e; }
     margin: 0 1 1 0;
     border-title-align: left;
 }
+
+/* connection page */
+#connection { padding: 0 1 0 0; }
+#conn-grid { grid-size: 2; grid-rows: auto; grid-gutter: 1 1; height: auto; }
+.ccard { height: 100%; padding: 1 2; border-title-align: left; }

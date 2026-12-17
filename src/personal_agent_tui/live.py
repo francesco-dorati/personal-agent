@@ -145,9 +145,9 @@ async def _probe(url: str, token: str) -> str:
         async with httpx2.AsyncClient(timeout=10) as http:
             r = await http.post(url, json={}, headers={"Authorization": f"Bearer {token}",
                                                          "Accept": "application/json, text/event-stream"})
-        return {401: "The server refused the token (401): check PA_SERVER_TOKEN",
+        return {401: "The server refused the token (401): check the token in .env",
                 403: "The server refused this request (403): check the token and address",
-                404: "Nothing at that address (404): PA_SERVER_URL should end in /mcp",
+                404: "Nothing at that address (404): the address in .env should end in /mcp",
                 421: "The server doesn't accept this host name: add it to PERSONAL_AGENT_ALLOWED_HOSTS"
                 }.get(r.status_code, "")
     except Exception:
@@ -181,10 +181,60 @@ async def _call(client, args: dict) -> dict | None:
 def _short(err: BaseException) -> str:
     text = str(err) or type(err).__name__
     if "401" in text or "Unauthorized" in text:
-        return "The server refused the token (401): check PA_SERVER_TOKEN"
+        return "The server refused the token (401): check the token in .env"
     if "404" in text:
-        return "Nothing at that address (404): check PA_SERVER_URL ends in /mcp"
+        return "Nothing at that address (404): the address in .env should end in /mcp"
     for hint in ("ConnectError", "Name or service", "nodename", "timed out", "Timeout"):
         if hint in text or hint in type(err).__name__:
             return "Can't reach the server: is it running, and is the address right?"
     return text.splitlines()[0][:160]
+
+
+async def check() -> dict:
+    """Connect once and report: response time, server name/version, its tools.
+    Never raises: problems come back in "error"."""
+    from mcp.client.client import Client
+    from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+
+    url, token = settings()
+    out: dict = {"at": time.time(), "ok": False, "error": "", "ms": None, "server": "", "version": "",
+                 "tools": [], "has_data": False}
+    if not url or not token:
+        out["error"] = "Not set up: add the server address and token to .env"
+        return out
+    started = time.perf_counter()
+    try:
+        async with create_mcp_http_client(headers={"Authorization": f"Bearer {token}"}) as http:
+            async with Client(streamable_http_client(url, http_client=http)) as client:
+                tools = await client.list_tools()
+                out["ms"] = round((time.perf_counter() - started) * 1000)
+                info = getattr(client, "server_info", None)
+                out["server"] = getattr(info, "name", "") or ""
+                out["version"] = getattr(info, "version", "") or ""
+                out["tools"] = sorted(t.name for t in tools.tools)
+                out["has_data"] = "data" in out["tools"]
+                out["ok"] = True
+    except BaseException as err:
+        if isinstance(err, (KeyboardInterrupt, SystemExit)):
+            raise
+        leaf = _leaf(err)
+        hint = await _probe(url, token) if getattr(leaf, "code", None) in (-32603, -32601) else ""
+        out["error"] = hint or _short(leaf)
+    return out
+
+
+def masked(token: str) -> str:
+    return "not set" if not token else ("•" * 8 + token[-4:] if len(token) > 8 else "•" * len(token))
+
+
+def settings_file() -> Path:
+    """Where the settings are read from (the repo's .env), creating it from the template if missing."""
+    path = REPO / ".env"
+    if not path.exists():
+        example = REPO / ".env.example"
+        try:
+            path.write_text(example.read_text() if example.exists() else "PA_SERVER_URL=\nPA_SERVER_TOKEN=\n")
+            path.chmod(0o600)
+        except OSError:
+            pass
+    return path

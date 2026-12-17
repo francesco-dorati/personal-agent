@@ -51,7 +51,9 @@ tool, on `main` since December 2026). Until it's connected it shows sample data.
 The sidebar shows where the data comes from: **Live** (fetched now), **Saved**
 (the last fetch, kept in `~/.cache/personal-agent-tui/`), **Offline** (the
 server couldn't be reached; you still see the saved data) or **Sample data**.
-Press **R** on the tabs to fetch again. So far the **About me** page uses live
+Press **R** on the tabs to fetch again. Press **↓** past the last tab (or **9**)
+to open **Connection**: the server's address and health, what was fetched, and
+where settings live (**C** checks the connection, **E** opens the settings file). So far the **About me** page uses live
 data; the other pages still show samples.
 
 ## Platforms
