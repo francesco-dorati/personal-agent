@@ -185,6 +185,23 @@ def get(
 @mcp.tool(annotations=READ_ONLY)
 @_safe
 @_logged
+def data(
+    database: Annotated[str | None, Field(description='Rows of this database, e.g. "Priorities".')] = None,
+    item: Annotated[str | None, Field(description='Or one item or text page, e.g. "PRI-24" or "Profile".')] = None,
+    where: Annotated[dict[str, str] | None, Field(description="Same filters as find.")] = None,
+    search: Annotated[str | None, Field(description="Text the title contains.")] = None,
+    sort: Annotated[str | None, Field(description='Property name, "-" prefix for descending.')] = None,
+    limit: Annotated[int, Field(description="Maximum rows (at most 200).")] = 50,
+) -> str:
+    """For apps, not for conversation: the same reads as `find` (database=...)
+    and `get` (item=...), returned as JSON. Prefer `find` and `get` when
+    talking with the user; their text is easier to read."""
+    return tools.data(_workspace(), database, item, where, search, sort, limit)
+
+
+@mcp.tool(annotations=READ_ONLY)
+@_safe
+@_logged
 def person(
     name: Annotated[str, Field(description="Name as heard or written; misspellings are fine.")],
 ) -> str:
