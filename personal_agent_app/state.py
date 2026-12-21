@@ -212,6 +212,7 @@ class AppState(rx.State):
         yield AboutState.load
         yield HobbiesState.load
         yield ReviewState.load
+        yield MoviesState.load
         yield HobbiesState.sync_letterboxd(False)
         if missing:
             yield rx.toast.info(", ".join(missing), title="Not found in your workspace")
@@ -1299,8 +1300,46 @@ class Film:
     comment: str = ""
 
 
+@dataclasses.dataclass
+class MovieCard:
+    id: str = ""
+    title: str = ""
+    url: str = ""
+    poster: str = ""
+    year_text: str = ""
+    directors: str = ""
+    countries: str = ""
+    genres: str = ""
+    language: str = ""
+    runtime_text: str = ""
+    stars: str = ""
+    last: str = ""
+    first: str = ""
+    times: int = 0
+    rewatched: bool = False
+    comment: str = ""
+    meta: str = ""
+
+
+@dataclasses.dataclass
+class Bar2:
+    name: str = ""
+    films: int = 0
+    avg: str = ""
+
+
+def _movies_bundle() -> dict:
+    saved = live.load_cache("hobbies") if live.configured() else None
+    return saved if saved and (saved.get("rows") or {}).get("Movies") else sample.hobbies_bundle()
+
+
+def _card(f: dict) -> "MovieCard":
+    return MovieCard(**{k: v for k, v in f.items() if k in MovieCard.__dataclass_fields__})
+
+
 class HobbiesState(AppState):
     sample: bool = True
+    posters: list[MovieCard] = []
     subtitle: str = ""
     groups: list[HobbyGroup] = []
     shelves: list[Shelf] = []
@@ -1336,6 +1375,8 @@ class HobbiesState(AppState):
         self.films = [Film(**{k: v for k, v in f.items() if k in Film.__dataclass_fields__}) for f in view["films"]]
         self.film_count, self.film_avg, self.film_month = view["film_count"], view["avg"], view["this_month"]
         self.per_month = view["per_month"]
+        from . import movies_data
+        self.posters = [_card(f) for f in movies_data.films(_movies_bundle()) if f["poster"]][:10]
         wanted = [h["icon"] for g in view["groups"] for h in g["hobbies"] if h["icon_kind"] == "notion"]
         if icons.missing(wanted) and not self._icons_tried:
             self._icons_tried = True
@@ -1551,3 +1592,77 @@ class ReviewState(AppState):
         except live.ServerError:
             return
         yield ReviewState.load
+
+
+# ── Movies (/hobbies/movies) ───────────────────────────────────────────────
+
+class MoviesState(AppState):
+    sample: bool = True
+    films: list[MovieCard] = []
+    count: int = 0
+    watches: int = 0
+    rewatched: int = 0
+    avg: str = ""
+    hours: str = ""
+    avg_runtime: str = ""
+    this_month: int = 0
+    per_month: list[dict[str, Any]] = []
+    ratings: list[dict[str, Any]] = []
+    genres: list[dict[str, Any]] = []
+    decades: list[dict[str, Any]] = []
+    languages: list[dict[str, Any]] = []
+    directors: list[Bar2] = []
+    favourites: str = ""
+    # the film window
+    film_open: bool = False
+    film: MovieCard = MovieCard()
+    film_notes: str = ""
+    film_notes_loading: bool = False
+    _notes: dict[str, str] = {}
+
+    @rx.event
+    def load(self):
+        from . import movies_data
+        saved = live.load_cache("hobbies") if live.configured() else None
+        view = movies_data.analyze(saved) if saved else {"has_data": False}
+        self.sample = not view.get("has_data")
+        if self.sample:
+            view = movies_data.analyze(sample.hobbies_bundle())
+        self.films = [_card(f) for f in view["films"]]
+        for key in ("count", "watches", "rewatched", "avg", "hours", "avg_runtime", "this_month", "per_month",
+                    "ratings", "genres", "decades", "languages"):
+            setattr(self, key, view[key])
+        self.directors = [Bar2(**d) for d in view["directors"]]
+        self.favourites = ", ".join(view["favourites"])
+        wanted = str(self.router.page.params.get("film", "") or "")
+        if wanted:
+            return MoviesState.open_film(wanted)
+
+    @rx.event
+    def open_film(self, film_id: str):
+        film = next((f for f in self.films if f.id == film_id), None)
+        if film is None:
+            return
+        self.film, self.film_open = film, True
+        self.film_notes = self._notes.get(film_id, "")
+        if film_id not in self._notes and live.configured() and not self.sample:
+            self.film_notes_loading = True
+            return MoviesState.load_notes(film_id)
+
+    @rx.event
+    def set_film_open(self, value: bool):
+        self.film_open = value
+
+    @rx.event(background=True)
+    async def load_notes(self, film_id: str):
+        """The film's page text in Notion (your notes), fetched when its window opens."""
+        try:
+            page = await live.fetch_item(film_id)
+            text = ((page or {}).get("content") or "").strip()
+        except live.ServerError:
+            text = ""
+        async with self:
+            self._notes = {**self._notes, film_id: text}
+            if self.film.id == film_id:
+                self.film_notes = text
+            self.film_notes_loading = False

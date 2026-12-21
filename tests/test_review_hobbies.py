@@ -68,3 +68,30 @@ class Hobbies(unittest.TestCase):
         self.assertEqual(hobbies_data.stars(3.5), "★★★½")
         self.assertEqual(hobbies_data.stars(5), "★★★★★")
         self.assertEqual(hobbies_data.stars(None), "")
+
+
+class Movies(unittest.TestCase):
+    def test_sample_films_and_numbers(self):
+        from personal_agent_app import movies_data
+        v = movies_data.analyze(sample.hobbies_bundle(TODAY), TODAY)
+        self.assertEqual(v["count"], 7)
+        self.assertEqual(v["films"][0]["title"], "Spirited Away")
+        self.assertEqual(v["films"][0]["meta"], "2001 · Hayao Miyazaki · 125 min")
+        self.assertEqual(v["avg"], "4.3")
+        self.assertEqual(v["hours"], "16")                                     # 952 minutes
+        self.assertEqual([d["name"] for d in v["decades"]], ["1990s", "2000s", "2010s", "2020s"])
+        self.assertEqual(sum(r["films"] for r in v["ratings"]), 7)
+
+    def test_rewatches_and_missing_details(self):
+        from personal_agent_app import movies_data
+        rows = {"Movies": [
+            {"title": "Paris, Texas", "page_id": "a" * 32, "properties": {
+                "Rating": 4.5, "Times Watched": 2, "First Watched": {"start": "2026-10-25"},
+                "Last Watched": {"start": "2026-12-15"}, "Genres": ["Drama"], "Director": ["Wim Wenders"],
+                "Poster": ["https://image.tmdb.org/t/p/w500/x.jpg"]}},
+            {"title": "No date", "properties": {}}]}
+        fs = movies_data.films({"rows": rows}, TODAY)
+        self.assertTrue(fs[0]["rewatched"])
+        self.assertEqual((fs[0]["first"], fs[0]["last"], fs[0]["stars"]), ("25 Oct", "15 Dec", "★★★★½"))
+        self.assertEqual(fs[1]["title"], "No date")                              # undated films at the end
+        self.assertEqual(movies_data.analyze({"rows": rows}, TODAY)["genres"], [{"name": "Drama", "films": 1}])

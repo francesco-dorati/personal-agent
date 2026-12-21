@@ -239,6 +239,26 @@ async def reject(ids: list[int], reason: str = "") -> str:
                         "The server refused to decline")
 
 
+async def fetch_item(item: str) -> dict | None:
+    """One page with its content (the `data` tool's item=...). Raises ServerError."""
+    from mcp.client.client import Client
+    from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+
+    url, token = settings()
+    if not url or not token:
+        raise ServerError("Not set up: add the server address and token to .env")
+    try:
+        async with create_mcp_http_client(headers={"Authorization": f"Bearer {token}"}) as http:
+            async with Client(streamable_http_client(url, http_client=http)) as client:
+                return await _call(client, {"item": item})
+    except ServerError:
+        raise
+    except BaseException as err:
+        if isinstance(err, (KeyboardInterrupt, SystemExit)):
+            raise
+        raise ServerError(_short(_leaf(err))) from None
+
+
 async def sync_letterboxd() -> str:
     """Ask the server to propose Movies changes from your Letterboxd diary (proposals only)."""
     return await _write("sync_letterboxd", {}, "The server couldn't read Letterboxd")

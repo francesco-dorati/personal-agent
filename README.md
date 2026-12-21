@@ -46,8 +46,13 @@ terminal version is on `tui`.
 - **Hobbies**: your Hobbies by status (active, want to try, paused), each with its
   linked habit and how long since you did it (click it to open the habit), and its
   goal; Reading, your Books by shelf (reading now, want to read, finished, abandoned)
-  with your verdicts; Movies, the films you watched with ratings and comments, your
-  average and films per month. "Sync from Letterboxd" (and, quietly, every refresh at
+  with your verdicts; Movies, your latest films as posters (click one, or See all, for
+  the Movies page).
+- **Movies** (Hobbies → See all): every film as a poster, latest first, with your average,
+  hours watched, average length, films this month and rewatches; charts by month, by your
+  rating, genre and decade, and your directors. Click a poster for the film's window: its
+  details, when you watched it (first watch or rewatch), your comment and the notes on its
+  Notion page. "Sync from Letterboxd" (and, quietly, every refresh at
   most every 6 hours) asks the server's `sync_letterboxd` for the Movies changes your
   Letterboxd diary implies: they arrive in To review, nothing is written until you
   approve. The server needs `LETTERBOXD_USER` in its .env; with `TMDB_API_KEY` too, the
