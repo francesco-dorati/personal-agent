@@ -24,8 +24,8 @@ def hint(h: Hint) -> rx.Component:
 def chip(label, colour, active) -> rx.Component:
     return rx.hstack(
         rx.cond(colour != "", rx.box(width="8px", height="8px", border_radius="50%", background=colour)),
-        rx.text(label, size="2", weight=rx.cond(active, "medium", "regular")),
-        align="center", spacing="2", padding="5px 12px", border_radius="999px", cursor="pointer",
+        rx.text(label, size="1", weight=rx.cond(active, "medium", "regular")),
+        align="center", spacing="2", padding="3px 10px", border_radius="999px", cursor="pointer",
         background=rx.cond(active, "var(--gray-a5)", "transparent"),
         border=rx.cond(active, "1px solid var(--gray-a7)", f"1px solid {C['line']}"),
         color=rx.cond(active, "var(--gray-12)", "var(--gray-11)"),
@@ -85,7 +85,8 @@ def calendar() -> rx.Component:
                  background=rx.cond(HabitsState.calendar_limits, r, g)) for g, r in zip(GREENS, REDS)],
         rx.text("More", size="1", color="var(--gray-10)"), spacing="1", align="center")
     return card(rx.vstack(
-        card_title("Every day", None, legend),
+        rx.hstack(rx.text("Every day", size="3", weight="bold"), rx.spacer(), legend, width="100%", align="center"),
+        filters(),
         rx.flex(rx.foreach(HabitsState.weeks, week), gap="3px", width="100%"),
         spacing="4"), width="100%")
 
@@ -183,7 +184,6 @@ def habits() -> rx.Component:
         page_header("habits", "Since " + HabitsState.since, rx.cond(HabitsState.sample, sample_badge())),
         rx.grid(rx.foreach(HabitsState.hints, hint), columns=rx.breakpoints(initial="1", md="3"),
                 spacing="4", width="100%"),
-        filters(),
         calendar(),
         habit_table(),
         rx.grid(weekday_chart(), compare_chart(), columns=rx.breakpoints(initial="1", md="2"),
