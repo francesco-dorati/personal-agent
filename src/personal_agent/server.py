@@ -422,17 +422,33 @@ def import_letterboxd(
 def movie_suggestions(
     mood: Annotated[str, Field(description="Optional: intense, light, mind-bending, romantic, scary or funny.")] = "",
     max_runtime: Annotated[int | None, Field(description="Optional: longest runtime in minutes.")] = None,
-    limit: Annotated[int, Field(description="Films per list (at most 30).")] = 12,
+    limit: Annotated[int, Field(description="Films per row (at most 30).")] = 12,
 ) -> str:
-    """What to watch next, as JSON: `watchlist` (from the user's Letterboxd watchlist) and `new`
-    (TMDB recommendations for their best-rated films and other films by their favourite
-    directors), each ranked by a score from their own ratings (genres, countries, directors,
-    language, decade, length) with the reasons (`why`), plus `taste`, what they rate highest.
-    Films already in Movies are left out. Use it to pick a film with the user ("something intense
-    tonight"): choose from these lists and say why; don't invent films or plots. Read-only. The
-    first call can take a minute (TMDB answers are then cached for a week). Data from TMDB."""
+    """What to watch next, as JSON `rows` (From your watchlist, Best matches, Because you loved
+    …, More from …, a genre, Hidden gems, Classics), each film with `score` (the rating the user
+    would likely give it) and `why` ("Like Happy Together (5★): Wong Kar-wai, Hong Kong"), plus
+    `model` (how many ratings it learned from, what it leans on, its typical error). A model of
+    the user's taste fitted on their Movies ratings: genres, themes (TMDB keywords), director,
+    writers, cast, cinematographer, composer, country, language, decade, length. Films already
+    in Movies or dismissed are left out. To pick a film with the user ("something intense
+    tonight"), choose from these and say why; don't invent films or plots. Read-only. The first
+    call can take a few minutes (TMDB answers are then cached for a week). Data from TMDB."""
     data = suggest.suggestions(_workspace(), mood, max_runtime, max(1, min(limit, 30)))
     return json.dumps(data, ensure_ascii=False)
+
+
+@mcp.tool(annotations=WRITES)
+@_safe
+@_logged
+def movie_feedback(
+    tmdb_id: Annotated[int, Field(description="The film's TMDB id (from movie_suggestions).")],
+    verdict: Annotated[str, Field(description='"not-for-me" (a dislike the suggestions learn from), '
+                                              '"seen" (left out) or "clear" (undo).')],
+    title: Annotated[str, Field(description="The film's title, for the record.")] = "",
+) -> str:
+    """For apps: the user's own verdict on a suggested film. Kept on the server (not in Notion):
+    the film leaves the suggestions, and "not-for-me" counts as a low rating for the model."""
+    return suggest.feedback(_workspace(), tmdb_id, verdict, title)
 
 
 @mcp.tool(annotations=READ_ONLY)

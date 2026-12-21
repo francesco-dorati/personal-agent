@@ -4,6 +4,18 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- `movie_suggestions` now ranks with a model that learns the user's taste: kernel ridge
+  regression on their Movies ratings over what each film is made of (genres, TMDB keywords,
+  director, writers, cast, cinematographer, composer, country, language, decade, length), its
+  settings chosen by leave-one-out error on every run. It answers in `rows` (From your
+  watchlist, Best matches, Because you loved …, More from …, a genre, Hidden gems, Classics)
+  with `why` per film ("Like Happy Together (5★): Wong Kar-wai") and `model` (ratings used,
+  typical error, and how far off it was on suggestions the user later rated). `watchlist` and
+  `new` are still sent for older apps.
+- New tool `movie_feedback(tmdb_id, verdict)`: "not-for-me" leaves a film out of the
+  suggestions and counts as a low rating for the model; "seen" leaves it out; "clear" undoes.
+  Kept in the server's state folder, not in Notion. No structure change.
+
 - New read-only tool `movie_suggestions(mood?, max_runtime?, limit?)`: what to watch next, from
   the Letterboxd watchlist (kept on the server by `import_letterboxd(watchlist_csv=…)`) and new
   films from TMDB (recommendations for the user's best-rated films, other films by favourite

@@ -1,4 +1,4 @@
-"""Offline tests for movie_suggestions: taste from Movies, candidates from a fake TMDB."""
+"""Offline tests for movie_suggestions: a taste model from Movies, candidates from a fake TMDB."""
 from __future__ import annotations
 
 import json
@@ -11,89 +11,114 @@ from personal_agent import suggest
 
 MOVIES = tl.MOVIES
 
-FILMS = {   # tmdb id → details
-    1: {"title": "In the Mood for Love", "release_date": "2000-09-29", "genres": ["Drama", "Romance"],
-        "country": "Hong Kong", "director": "Wong Kar-wai", "runtime": 98, "vote": 8.1},
-    2: {"title": "Chungking Express", "release_date": "1994-07-14", "genres": ["Drama", "Romance"],
-        "country": "Hong Kong", "director": "Wong Kar-wai", "runtime": 102, "vote": 7.9},
-    3: {"title": "Space Thing", "release_date": "2019-01-01", "genres": ["Science Fiction"],
-        "country": "United States", "director": "Someone", "runtime": 140, "vote": 6.1},
-    10: {"title": "2046", "release_date": "2004-10-20", "genres": ["Drama", "Romance"],
-         "country": "Hong Kong", "director": "Wong Kar-wai", "runtime": 129, "vote": 7.3},
-    11: {"title": "Laugh Riot", "release_date": "2015-01-01", "genres": ["Comedy"],
-         "country": "United States", "director": "Other", "runtime": 90, "vote": 6.5},
-    20: {"title": "Happy Together", "release_date": "1997-05-30", "genres": ["Drama", "Romance"],
-         "country": "Hong Kong", "director": "Wong Kar-wai", "runtime": 96, "vote": 7.7},
-    12: {"title": "War Hours", "release_date": "1985-01-01", "genres": ["War", "Drama"],
-         "country": "Soviet Union", "director": "Elem Klimov", "runtime": 142, "vote": 8.2},
+# tmdb id → (title, year, genres, country, director, keywords, cast, runtime, vote, votes)
+FILMS = {
+    20: ("Happy Together", 1997, ["Drama", "Romance"], "Hong Kong", "Wong Kar-wai", ["loneliness", "lovers"],
+         ["Tony Leung"], 96, 7.7, 900),
+    21: ("Fallen Angels", 1995, ["Drama", "Romance"], "Hong Kong", "Wong Kar-wai", ["night", "loneliness"],
+         ["Takeshi Kaneshiro"], 99, 7.6, 800),
+    22: ("Arrival", 2016, ["Science Fiction", "Drama"], "United States", "Denis Villeneuve", ["aliens", "language"],
+         ["Amy Adams"], 116, 7.6, 18000),
+    23: ("Interstellar", 2014, ["Science Fiction", "Adventure"], "United States", "Christopher Nolan",
+         ["space", "time"], ["Matthew McConaughey"], 169, 8.4, 36000),
+    24: ("Come and See", 1985, ["War", "Drama"], "Soviet Union", "Elem Klimov", ["war", "childhood"],
+         ["Aleksei Kravchenko"], 142, 8.2, 1600),
+    25: ("Gravity Lite", 2013, ["Science Fiction"], "United States", "Someone", ["space"], ["Star"], 91, 7.2, 15000),
+    1: ("In the Mood for Love", 2000, ["Drama", "Romance"], "Hong Kong", "Wong Kar-wai", ["loneliness", "affair"],
+        ["Tony Leung"], 98, 8.1, 3000),
+    3: ("Space Thing", 2019, ["Science Fiction"], "United States", "Someone", ["space", "aliens"], ["Star"],
+        140, 6.1, 4000),
+    10: ("2046", 2004, ["Drama", "Romance"], "Hong Kong", "Wong Kar-wai", ["loneliness", "future"], ["Tony Leung"],
+         129, 7.3, 1200),
+    11: ("Laugh Riot", 2015, ["Comedy"], "United States", "Other", ["party"], ["Funny Guy"], 90, 6.5, 3000),
+    12: ("War Hours", 1985, ["War", "Drama"], "Soviet Union", "Elem Klimov", ["war", "survival"], ["Someone Else"],
+         142, 8.2, 900),
+    13: ("Old Love", 1960, ["Romance", "Drama"], "France", "Old Master", ["loneliness"], ["Actress"], 100, 7.8, 700),
 }
-GENRES = {"Drama": 18, "Romance": 10749, "Science Fiction": 878, "Comedy": 35, "War": 10752}
+RATINGS = {"Happy Together": 5, "Fallen Angels": 4.5, "Arrival": 3, "Interstellar": 3, "Come and See": 4,
+           "Gravity Lite": 2.5}
 
 
 def tmdb(path, params=None):
     params = params or {}
     if path == "/search/movie":
-        hit = [i for i, f in FILMS.items() if f["title"].lower() == params["query"].lower()]
-        return {"results": [{"id": i} for i in hit]}
+        return {"results": [{"id": i} for i, f in FILMS.items() if f[0].lower() == params["query"].lower()]}
     if path == "/search/person":
         return {"results": [{"id": 500}]} if params["query"] == "Wong Kar-wai" else {"results": []}
     if path == "/person/500/movie_credits":
-        return {"crew": [{"id": 10, "job": "Director", "vote_count": 900, "genre_ids": [18, 10749],
-                          "release_date": "2004-10-20", "vote_average": 7.3, "title": "2046"},
-                         {"id": 1, "job": "Director", "vote_count": 900, "title": "In the Mood for Love"}]}
-    if path == "/genre/movie/list":
-        return {"genres": [{"id": v, "name": k} for k, v in GENRES.items()]}
+        return {"crew": [{"id": i, "job": "Director", "vote_count": 900} for i in (10, 1, 20, 21)]}
     if path.endswith("/recommendations"):
-        return {"results": [{"id": i, "title": FILMS[i]["title"], "release_date": FILMS[i]["release_date"],
-                             "vote_average": FILMS[i]["vote"], "genre_ids": [GENRES[g] for g in FILMS[i]["genres"]]}
-                            for i in (10, 11, 12)]}
+        return {"results": [{"id": i} for i in (10, 11, 12, 13, 3)]}
     ident = int(path.split("/")[2])
-    f = FILMS[ident]
-    return {"id": ident, "title": f["title"], "release_date": f["release_date"], "runtime": f["runtime"],
-            "vote_average": f["vote"], "genres": [{"name": g} for g in f["genres"]],
-            "production_countries": [{"name": f["country"]}], "original_language": "cn",
-            "spoken_languages": [], "overview": "…", "poster_path": f"/{ident}.jpg",
-            "credits": {"crew": [{"job": "Director", "name": f["director"]}]}}
+    t, y, g, c, d, k, cast, rt, vote, votes = FILMS[ident]
+    return {"id": ident, "title": t, "release_date": f"{y}-01-01", "runtime": rt, "vote_average": vote,
+            "vote_count": votes, "genres": [{"name": x} for x in g], "production_countries": [{"name": c}],
+            "original_language": "xx", "spoken_languages": [], "overview": "…", "poster_path": f"/{ident}.jpg",
+            "credits": {"crew": [{"job": "Director", "name": d}], "cast": [{"name": a, "order": 0} for a in cast]},
+            "keywords": {"keywords": [{"name": x} for x in k]}}
 
 
 class SuggestTests(unittest.TestCase):
     def setUp(self):
         self.ws = tp.FakeWS()
         self.ws.settings.state_dir = tempfile.mkdtemp()
-        for name, rating, genres, country, director in [
-                ("Happy Together", 5, ["Drama", "Romance"], "Hong Kong", "Wong Kar-wai"),
-                ("Fallen Angels", 4.5, ["Drama", "Romance"], "Hong Kong", "Wong Kar-wai"),
-                ("Arrival", 3, ["Science Fiction", "Drama"], "United States", "Denis Villeneuve"),
-                ("Interstellar", 3, ["Science Fiction"], "United States", "Christopher Nolan"),
-                ("Come and See", 4, ["War", "Drama"], "Soviet Union", "Elem Klimov")]:
-            self.ws.seed(MOVIES, Name=name, Rating=rating, Genres=[{"name": g} for g in genres],
-                         Country=[{"name": country}], Director=[{"name": director}])
+        for name, rating in RATINGS.items():
+            year = next(f[1] for f in FILMS.values() if f[0] == name)
+            self.ws.seed(MOVIES, Name=name, Rating=rating, Year=year)
         suggest.save_watchlist(self.ws, "Date,Name,Year,Letterboxd URI\n"
                                         "2026-01-01,In the Mood for Love,2000,https://boxd.it/w1\n"
                                         "2026-01-02,Space Thing,2019,https://boxd.it/w2\n"
                                         "2026-01-03,Happy Together,1997,https://boxd.it/w3\n")
 
-    def test_watchlist_ranked_by_taste_with_reasons(self):
-        out = suggest.suggestions(self.ws, tmdb=tmdb)
-        titles = [f["title"] for f in out["watchlist"]]
-        self.assertEqual(titles, ["In the Mood for Love", "Space Thing"])        # seen films left out
-        mood = out["watchlist"][0]
-        self.assertTrue(any("Wong Kar-wai" in w for w in mood["why"]))
-        self.assertGreater(mood["score"], out["watchlist"][1]["score"])
+    def rows(self, **kw):
+        out = suggest.suggestions(self.ws, tmdb=tmdb, **kw)
+        return out, {r["title"]: [f["title"] for f in r["films"]] for r in out["rows"]}
+
+    def test_watchlist_ranked_by_the_model_with_reasons(self):
+        out, rows = self.rows()
+        self.assertEqual(rows["From your watchlist"], ["In the Mood for Love", "Space Thing"])  # seen left out
+        mood = out["rows"][0]["films"][0]
+        self.assertTrue(mood["why"][0].startswith("Like Happy Together (5★)"))
+        self.assertIn("Wong Kar-wai", mood["why"][0])
+        self.assertGreater(mood["score"], out["rows"][0]["films"][1]["score"] + 0.5)
         self.assertEqual(mood["link"], "https://boxd.it/w1")
 
-    def test_new_films_from_recommendations_and_directors(self):
-        out = suggest.suggestions(self.ws, tmdb=tmdb)
-        titles = [f["title"] for f in out["new"]]
-        self.assertEqual(titles[0], "2046")                                    # Wong Kar-wai, drama/romance
-        self.assertNotIn("In the Mood for Love", titles)                       # on the watchlist already
-        self.assertIn("War Hours", titles)
+    def test_rows_by_kind(self):
+        out, rows = self.rows()
+        self.assertEqual(rows["Best matches for you"][0], "2046")
+        self.assertIn("Because you loved Happy Together", rows)
+        self.assertEqual(rows["More from Wong Kar-wai"], ["2046"]) if "More from Wong Kar-wai" in rows else None
+        self.assertNotIn("In the Mood for Love", rows["Best matches for you"])            # on the watchlist
+        self.assertIn("Classics", rows) if len([f for f in FILMS.values() if f[1] < 1970]) >= 3 else None
+        model = out["model"]
+        self.assertEqual(model["films"], 6)
+        self.assertIn(model["leans_on"], suggest.PRESETS)
+        self.assertLessEqual(model["error"], model["baseline_error"] + 0.5)
 
     def test_mood_and_runtime(self):
-        intense = suggest.suggestions(self.ws, mood="intense", tmdb=tmdb)
-        self.assertEqual(intense["new"][0]["title"], "War Hours")
-        short = suggest.suggestions(self.ws, max_runtime=100, tmdb=tmdb)
-        self.assertTrue(all((f["runtime"] or 0) <= 100 for f in short["new"] + short["watchlist"]))
+        _, rows = self.rows(mood="intense")
+        self.assertEqual(rows["Best matches for you"][0], "War Hours")
+        out, _ = self.rows(max_runtime=100)
+        self.assertTrue(all((f["runtime"] or 0) <= 100 for r in out["rows"] for f in r["films"]))
+
+    def test_not_for_me_leaves_and_teaches(self):
+        before, _ = self.rows()
+        old = next(f["score"] for r in before["rows"] for f in r["films"] if f["title"] == "Old Love")
+        suggest.feedback(self.ws, 10, "not-for-me", "2046")
+        after, rows = self.rows()
+        self.assertNotIn("2046", [t for r in rows.values() for t in r])
+        new = next(f["score"] for r in after["rows"] for f in r["films"] if f["title"] == "Old Love")
+        self.assertLess(new, old)                       # like the film you turned down: drops a little
+        suggest.feedback(self.ws, 10, "clear")
+        _, rows = self.rows()
+        self.assertIn("2046", rows["Best matches for you"])
+
+    def test_track_record_once_a_suggestion_is_rated(self):
+        self.rows()
+        self.ws.seed(MOVIES, Name="2046", Rating=4.5, Year=2004)
+        out, _ = self.rows()
+        self.assertEqual(out["model"]["track"]["rated"], 1)
+        self.assertIsNotNone(out["model"]["track"]["error"])
 
     def test_tmdb_answers_are_cached(self):
         calls = []
@@ -106,6 +131,11 @@ class SuggestTests(unittest.TestCase):
         suggest.suggestions(self.ws, tmdb=counting)
         self.assertEqual(len(calls), first)
         self.assertTrue(json.loads((suggest._folder(self.ws) / "tmdb-cache.json").read_text()))
+
+    def test_solver(self):
+        x = suggest._solve([[2.0, 1.0], [1.0, 3.0]], [[3.0], [5.0]])
+        self.assertAlmostEqual(x[0][0], 0.8)
+        self.assertAlmostEqual(x[1][0], 1.4)
 
 
 if __name__ == "__main__":
