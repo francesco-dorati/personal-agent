@@ -386,6 +386,36 @@ def sync_letterboxd(
     return letterboxd.sync(_workspace(), user, dry_run)
 
 
+@mcp.tool(annotations=WRITES)
+@_safe
+@_logged
+def import_letterboxd(
+    diary_csv: Annotated[str, Field(description="The text of diary.csv from Letterboxd's data export.")],
+    reviews_csv: Annotated[str | None, Field(description="The text of reviews.csv from the same export (optional).")] = None,
+    dry_run: Annotated[bool, Field(description="Show what would be proposed (runs while you wait).")] = False,
+) -> str:
+    """For apps: the user's whole Letterboxd diary from its data export (Settings → Data →
+    Export), when the RSS feed holds only recent entries. Proposes the same Movies changes and
+    habit logs as sync_letterboxd, in batches, in the background (a few minutes for a long
+    diary): the user reviews them in the Assistant Queue. Entries proposed before are skipped."""
+    entries = letterboxd.parse_export(diary_csv, reviews_csv)
+    if not entries:
+        return "That diary.csv has no entries."
+    if dry_run:
+        return letterboxd.sync(_workspace(), entries=entries, dry_run=True)
+    ws = _workspace()
+
+    def run():
+        try:
+            log.info("import_letterboxd: %s", letterboxd.sync(ws, entries=entries).splitlines()[0])
+        except Exception:                                  # noqa: BLE001 - a background job: log it
+            log.exception("import_letterboxd failed")
+
+    threading.Thread(target=run, name="import-letterboxd", daemon=True).start()
+    return (f"Importing {len(entries)} diary entries in the background: the changes appear in the Assistant "
+            "Queue (To review) over the next few minutes.")
+
+
 @mcp.tool(annotations=REMOVES)
 @_safe
 @_logged

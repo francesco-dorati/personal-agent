@@ -208,6 +208,36 @@ class LetterboxdTests(unittest.TestCase):
         self.assertIn("already matches", self.sync())
         self.assertEqual(len(self.queue()), before)
 
+    def test_a_first_entry_that_is_a_rewatch_counts_an_earlier_watch(self):
+        feed1 = feed(item("letterboxd-watch-9", "Happy Together", 1997, "2026-12-15", 5.0, rewatch="Yes", tmdb="18329"))
+        self.sync(feed1)
+        create = next(r["Preview"] for r in self.queue() if r["Name"] == "Create Movies: Happy Together")
+        self.assertIn("Times Watched: 2", create)                  # seen before the diary began
+        self.assertNotIn("First Watched", create)                   # when is unknown
+
+    def test_import_from_the_export(self):
+        diary = ("Date,Name,Year,Letterboxd URI,Rating,Rewatch,Tags,Watched Date\n"
+                 "2026-02-03,Perfect Days,2023,https://boxd.it/aa,4.5,,,2026-02-02\n"
+                 "2026-03-10,Arrival,2016,https://boxd.it/bb,4,,,2026-03-09\n"
+                 "2026-10-24,Arrival,2016,https://boxd.it/cc,4,Yes,,2026-10-24\n")
+        reviews = ("Date,Name,Year,Letterboxd URI,Rating,Rewatch,Review,Tags,Watched Date\n"
+                   "2026-02-03,Perfect Days,2023,https://boxd.it/aa,4.5,,Quiet and kind.,,2026-02-02\n")
+        entries = letterboxd.parse_export(diary, reviews)
+        self.assertEqual([(e["title"], e["date"], e["rewatch"]) for e in entries],
+                         [("Perfect Days", "2026-02-02", False), ("Arrival", "2026-03-09", False),
+                          ("Arrival", "2026-10-24", True)])
+        self.assertEqual(entries[0]["review"], "Quiet and kind.")
+        with mock.patch.dict(os.environ, {"TMDB_API_KEY": "", "PERSONAL_AGENT_ENV": "/nonexistent"}):
+            out = letterboxd.sync(self.ws, entries=entries)
+        self.assertIn("Proposed", out)
+        self.assertIn("your Letterboxd export", self.queue()[0]["Reason / Evidence"])
+        rows = {r["Name"]: r["Preview"] for r in self.queue()}
+        self.assertIn("Comment: Quiet and kind.", rows["Create Movies: Perfect Days"])
+        self.assertIn("First Watched: (empty) → 2026-03-09", rows["Update Movies: Arrival"])
+        self.assertIn("Times Watched: (empty) → 2", rows["Update Movies: Arrival"])
+        with self.assertRaises(letterboxd.QueryError):
+            letterboxd.parse_export("a,b\n1,2\n")
+
     def test_needs_a_username(self):
         with self.assertRaises(letterboxd.QueryError):
             letterboxd.sync(self.ws, "not a user!", fetcher=lambda user: FEED)

@@ -28,7 +28,9 @@ entries are read, not lists. The username comes from the call or LETTERBOXD_USER
 """
 from __future__ import annotations
 
+import csv
 import difflib
+import io
 import html
 import json
 import os
@@ -111,6 +113,37 @@ def fetch(user: str) -> str:
             return response.read(5_000_000).decode("utf-8", "replace")
     except OSError as err:
         raise QueryError(f"Couldn't read the Letterboxd feed for '{user}' ({err}). Is the profile public?") from None
+
+
+def parse_export(diary_csv: str, reviews_csv: str | None = None) -> list[dict]:
+    """Diary entries from Letterboxd's data export (diary.csv, and reviews.csv for the reviews).
+    The export has no TMDB ids: films are found on TMDB by name and year."""
+    def rows(text: str) -> list[dict]:
+        return list(csv.DictReader(io.StringIO((text or "").lstrip("\ufeff"))))
+
+    diary = rows(diary_csv)
+    if diary and not {"Name", "Year"} <= set(diary[0]):
+        raise QueryError("That doesn't look like Letterboxd's diary.csv (it needs Name, Year and Watched Date).")
+    reviews = {}
+    for r in rows(reviews_csv or ""):
+        day = (r.get("Watched Date") or r.get("Date") or "")[:10]
+        reviews[(r.get("Name", ""), r.get("Year", ""), day)] = " ".join((r.get("Review") or "").split())
+    entries = []
+    for r in diary:
+        day = (r.get("Watched Date") or r.get("Date") or "")[:10]
+        if not day or not r.get("Name"):
+            continue
+        try:
+            rating = float(r["Rating"]) if r.get("Rating") else None
+        except ValueError:
+            rating = None
+        uri = r.get("Letterboxd URI") or ""
+        entries.append({"key": uri or f"export:{_key(r['Name'])}-{r.get('Year', '')}-{day}", "title": r["Name"],
+                        "year": r.get("Year", ""), "date": day, "rating": rating,
+                        "rewatch": (r.get("Rewatch") or "").strip().lower() == "yes",
+                        "review": reviews.get((r["Name"], r.get("Year", ""), day), ""), "link": uri, "tmdb": "",
+                        "poster": ""})
+    return entries
 
 
 # -- TMDB --------------------------------------------------------------------------------------
@@ -240,16 +273,22 @@ def _configured_user() -> str:
 
 
 def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
-         fetcher: Callable[[str], str] | None = None, tmdb: Callable[..., dict] | None = None) -> str:
+         fetcher: Callable[[str], str] | None = None, tmdb: Callable[..., dict] | None = None,
+         entries: list[dict] | None = None) -> str:
     """Propose the Movies changes your Letterboxd diary implies (nothing is written). `tmdb`
-    replaces the TMDB requests (tests); without it, TMDB is used when TMDB_API_KEY is set."""
-    user = (user or _configured_user()).strip().strip("/")
-    user = re.sub(r"^https?://(www\.)?letterboxd\.com/", "", user).split("/")[0]
-    if not user:
-        raise QueryError("No Letterboxd username: pass `user`, or set LETTERBOXD_USER in the server's .env.")
-    if not USER_OK.match(user):
-        raise QueryError(f"'{user}' doesn't look like a Letterboxd username.")
-    entries = parse((fetcher or fetch)(user))
+    replaces the TMDB requests (tests); without it, TMDB is used when TMDB_API_KEY is set.
+    `entries` (from parse_export) replaces the feed: the whole diary from Letterboxd's export."""
+    if entries is None:
+        user = (user or _configured_user()).strip().strip("/")
+        user = re.sub(r"^https?://(www\.)?letterboxd\.com/", "", user).split("/")[0]
+        if not user:
+            raise QueryError("No Letterboxd username: pass `user`, or set LETTERBOXD_USER in the server's .env.")
+        if not USER_OK.match(user):
+            raise QueryError(f"'{user}' doesn't look like a Letterboxd username.")
+        entries = parse((fetcher or fetch)(user))
+        where = f"letterboxd.com/{user}"
+    else:
+        user, where = "your", "your Letterboxd export"
     key = _env("TMDB_API_KEY")
     get = tmdb or ((lambda path, params=None: tmdb_get(path, params, key)) if key else None)
 
@@ -316,15 +355,19 @@ def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
 
     def watch_props(props: dict, film: str, row: dict | None, keys: list[str]) -> None:
         """First Watched and Times Watched from the diary, where they differ (each count proposed once)."""
-        dates = sorted(e["date"] for e in history.get(film, []))
-        if not dates:
+        group = sorted(history.get(film, []), key=lambda e: e["date"])
+        if not group:
             return
-        count = len(dates)
+        before = group[0]["rewatch"]                # the first diary entry is a rewatch: seen before the diary
+        count = len(group) + (1 if before else 0)
+        first = "" if before else group[0]["date"]
         mark = f"watch:{row['id'] if row else film}@{count}"
         if row is not None and mark in seen:
             return
-        if first_p and (row is None or not row["first"] or dates[0] < row["first"]):
-            props[first_p] = dates[0]
+        if first_p and first and (row is None or not row["first"] or first < row["first"]):
+            props[first_p] = first
+        elif first_p and not first and row is not None and row["first"]:
+            props[first_p] = None                   # the real first watch is before the diary: unknown
         if times_p and (row is None or row["times"] != count):
             props[times_p] = count
         keys.append(mark)
@@ -345,7 +388,12 @@ def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
         keys = [f"{e['key']}@{_rating_text(e['rating'])}" for e in group]
         film = last["tmdb"] or f"{_key(last['title'])}-{last['year']}"
         watch_props(props, film, row, keys)
+        made = f"film:{_key(last['title'])}-{last['year']}"
+        if row is None and made in seen:
+            items.append(({}, "", keys))
+            continue
         if row is None:
+            keys.append(made)
             props[title_p] = last["title"]
             props[date_p] = last["date"]
             if rating_p and rating is not None:
@@ -400,7 +448,7 @@ def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
             mark = f"habit:{e['key']}"
             if e["rewatch"] or mark in seen:
                 continue
-            if e["date"] in logged:
+            if e["date"] in logged or f"habitday:{e['date']}" in seen:
                 items.append(({}, "", [mark]))
                 continue
             logged.add(e["date"])
@@ -409,7 +457,8 @@ def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
             if notes:
                 log[notes] = f"{e['title']} ({e['year']}), from Letterboxd"
             items.append(({"operation": "CREATE", "database": logs_db.name, "properties": log},
-                          f"- {habit_name} on {e['date']}: {e['title']} (first watch)", [mark]))
+                          f"- {habit_name} on {e['date']}: {e['title']} (first watch)",
+                          [mark, f"habitday:{e['date']}"]))
 
     # films in Movies the diary doesn't cover (or covered earlier): fill what's empty from TMDB
     in_diary = {}
@@ -440,8 +489,8 @@ def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
     real = [(c, line, k) for c, line, k in items if c]
     if not real:
         if not entries:
-            return f"Letterboxd: no diary entries in {user}'s feed, and nothing to fill in Movies."
-        return f"Letterboxd: Movies already matches {user}'s diary ({len(entries)} entries)."
+            return f"Letterboxd: no diary entries in {where}, and nothing to fill in Movies."
+        return f"Letterboxd: Movies already matches {where} ({len(entries)} diary entries)."
     if not dry_run:                                 # entries with nothing to change ride along in the first batch
         quiet = [k for c, line, ks in items if not c for k in ks]
         real[0] = (real[0][0], real[0][1], real[0][2] + quiet)
@@ -449,7 +498,7 @@ def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
     size = proposals.MAX_CHANGES
     for start in range(0, len(real), size):
         chunk = real[start:start + size]
-        reason = (f"From your Letterboxd diary (letterboxd.com/{user})"
+        reason = (f"From your Letterboxd diary ({where})"
                   + (" and TMDB (themoviedb.org)" if get else "") + f": {len(chunk)} film(s) to add or update.\n"
                   + "\n".join(line for _, line, _ in chunk)
                   + f"\n[letterboxd: {', '.join(k for _, _, ks in chunk for k in ks)}]")

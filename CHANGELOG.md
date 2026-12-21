@@ -4,6 +4,12 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- New tool `import_letterboxd(diary_csv, reviews_csv?)`: the whole diary from Letterboxd's
+  data export (the RSS feed only holds recent entries), proposed like `sync_letterboxd`, in
+  the background. A first diary entry marked as a rewatch now counts one earlier watch
+  (Times Watched) and leaves First Watched empty. A film or a habit day proposed by one
+  Letterboxd batch isn't proposed again by another. No structure change.
+
 - `sync_letterboxd` also proposes, per film, First Watched and Times Watched (its diary
   entries; more than one means rewatched), and for each first watch a Habits Log row for
   your film habit (the habit whose name mentions movies or films, or `LETTERBOXD_HABIT`) on
