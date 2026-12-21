@@ -10,9 +10,10 @@ terminal version is on `tui`.
 ## What's in it so far
 
 - **Home**: a greeting, where your data comes from, what has moved over.
-- **Habits**: from your Habits, Habits Log and Daily Check-In. At the top: Today
-  (what you've logged today, then the daily habits still open) and Running late (habits
-  slipping or gone quiet, the worst first), each with a tick. The calendar's squares keep
+- **Habits**: from your Habits, Habits Log and Daily Check-In. At the top: three cards
+  splitting your habits into On track, Slipping and Gone quiet, each with how long since
+  you last did it, the longest first. Under the calendar, a small Today line: what you've
+  logged today, then the daily habits still open (click one to log it). The calendar's squares keep
   one size: a long history scrolls sideways and opens on the newest weeks. Each
   habit shows its Notion page icon in its colour (a stand-in for its category when it
   has none); the cards are ordered by category. Each habit is a

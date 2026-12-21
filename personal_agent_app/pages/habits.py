@@ -25,7 +25,7 @@ def habit_icon(h, size: int = 18) -> rx.Component:
         width=px, height=px, flex_shrink="0")
 
 
-# ── the two blocks: today, running late ──────────────────────────────────────────────────────────
+# ── on track, slipping, gone quiet; today under the calendar ─────────────────────────────────────
 
 def tick(h, done=False) -> rx.Component:
     busy = HabitsState.ticking == h.id
@@ -39,40 +39,62 @@ def tick(h, done=False) -> rx.Component:
         on_click=HabitsState.press(h.id, h.name, h.colour).stop_propagation.prevent_default)
 
 
-def mini_line(m: Mini) -> rx.Component:
+def status_line(m: Mini, colour: str) -> rx.Component:
+    """A habit in a status card: icon and name, how long since it was last done (big), its rhythm."""
     return rx.hstack(
         habit_icon(m, 16),
         rx.link(m.name, href="/habits/" + m.slug, size="2", color="var(--gray-12)", underline="none",
-                flex="1", white_space="nowrap", overflow="hidden", text_overflow="ellipsis",
+                flex="1", min_width="0", white_space="nowrap", overflow="hidden", text_overflow="ellipsis",
                 _hover={"color": "var(--gray-12)", "text_decoration": "underline"}),
-        rx.cond(m.text != "", rx.text(m.text, size="1", color="var(--gray-10)", white_space="nowrap")),
-        tick(m, m.done),
+        rx.text(m.text, size="1", color="var(--gray-9)", white_space="nowrap"),
+        rx.text(m.big, size="4", weight="bold", color=colour, white_space="nowrap", min_width="52px",
+                text_align="right"),
         align="center", spacing="2", width="100%")
 
 
-def block(title: str, colour: str, subtitle, body) -> rx.Component:
+def status_card(title: str, colour: str, items, empty: str) -> rx.Component:
     return card(rx.vstack(
         rx.hstack(rx.text(title, size="2", weight="bold", color=colour), rx.spacer(),
-                  rx.text(subtitle, size="1", color="var(--gray-10)"), width="100%", align="center"),
-        body, spacing="3", width="100%"), height="100%", border_top="3px solid", border_top_color=colour)
+                  rx.text(items.length(), size="5", weight="bold", color=colour),
+                  width="100%", align="center"),
+        rx.cond(items.length() == 0, rx.text(empty, size="2", color="var(--gray-9)")),
+        rx.foreach(items[:5], lambda m: status_line(m, colour)),
+        rx.cond(items.length() > 5,
+                rx.text("+" + (items.length() - 5).to_string() + " more", size="1", color="var(--gray-9)")),
+        spacing="2", width="100%"), height="100%", border_top="3px solid", border_top_color=colour)
 
 
 def blocks() -> rx.Component:
     s = HabitsState
-    today = block("Today", C["green"], s.today_title,
-                  rx.vstack(rx.foreach(s.today_items, mini_line),
-                            rx.cond(s.today_items.length() == 0,
-                                    rx.text("Nothing logged yet today", size="2", color="var(--gray-10)")),
-                            spacing="2", width="100%"))
-    late = block("Running late", C["red"], s.late_title,
-                 rx.vstack(rx.foreach(s.late_items[:5], mini_line),
-                           rx.cond(s.late_items.length() > 5,
-                                   rx.text("+" + (s.late_items.length() - 5).to_string() + " more", size="1",
-                                           color="var(--gray-10)")),
-                           rx.cond(s.late_items.length() == 0,
-                                   rx.text("Nothing is behind", size="2", color="var(--gray-10)")),
-                           spacing="2", width="100%"))
-    return rx.grid(today, late, columns=rx.breakpoints(initial="1", md="2"), spacing="4", width="100%")
+    return rx.grid(
+        status_card("On track", C["green"], s.on_track, "None yet"),
+        status_card("Slipping", C["amber"], s.slipping, "Nothing slipping"),
+        status_card("Gone quiet", C["red"], s.quiet, "Nothing gone quiet"),
+        columns=rx.breakpoints(initial="1", md="3"), spacing="4", width="100%")
+
+
+def today_chip(m: Mini) -> rx.Component:
+    return rx.hstack(
+        habit_icon(m, 14),
+        rx.text(m.name, size="2", color=rx.cond(m.done, "var(--gray-12)", "var(--gray-10)"), white_space="nowrap"),
+        rx.cond(m.done, rx.icon("check", size=13, color=m.colour), rx.icon("plus", size=13, color="var(--gray-9)")),
+        align="center", spacing="2", padding="5px 10px", border_radius="999px", cursor="pointer",
+        border="1px solid", border_color=rx.cond(m.done, m.colour, C["line"]),
+        background=rx.cond(m.done, C["box"], "transparent"),
+        title=rx.cond(m.done, "Done today · click to remove", "Click to log today"),
+        _hover={"filter": "brightness(1.2)"},
+        on_click=HabitsState.press(m.id, m.name, m.colour))
+
+
+def today_strip() -> rx.Component:
+    """A small line under the calendar: what's done today, then the daily habits still open."""
+    s = HabitsState
+    return rx.hstack(
+        rx.text("Today", size="2", weight="bold", color=C["green"]),
+        rx.text(s.today_done.to_string() + " done", size="1", color="var(--gray-9)", margin_right="6px"),
+        rx.foreach(s.today_items, today_chip),
+        rx.cond(s.today_items.length() == 0, rx.text("Nothing logged yet", size="2", color="var(--gray-9)")),
+        align="center", spacing="2", flex_wrap="wrap", width="100%")
 
 
 def hint(h: Hint) -> rx.Component:
@@ -373,6 +395,7 @@ def habits() -> rx.Component:
         confirm_dialog(),
         filters(),
         calendar(),
+        today_strip(),
         rx.grid(rx.foreach(HabitsState.rows, habit_card), columns=rx.breakpoints(initial="2", md="3", lg="4"),
                 spacing="4", width="100%"),
         rx.grid(weekday_chart(), compare_chart(), columns=rx.breakpoints(initial="1", md="2"),

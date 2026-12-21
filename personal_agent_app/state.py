@@ -466,6 +466,7 @@ class Mini:
     icon: str = ""
     done: bool = False
     text: str = ""
+    big: str = ""
 
 
 @dataclasses.dataclass
@@ -558,10 +559,11 @@ class HabitsState(AppState):
     ticking: str = ""          # the habit being logged right now (its ID)
     fortnight_heads: list[str] = []
     groups: list[HabitGroup] = []
-    today_title: str = ""
+    today_done: int = 0
     today_items: list[Mini] = []
-    late_title: str = ""
-    late_items: list[Mini] = []
+    on_track: list[Mini] = []
+    slipping: list[Mini] = []
+    quiet: list[Mini] = []
     _icons_tried: bool = False
     # the day window (click a day in the calendar)
     day_open: bool = False
@@ -597,10 +599,11 @@ class HabitsState(AppState):
             groups.setdefault(r.category, HabitGroup(name=r.category, colour=r.colour)).rows.append(r)
         self.groups = list(groups.values())
         self.fortnight_heads = view["fortnight_heads"]
-        self.today_title = view["today"]["title"]
+        self.today_done = view["today"]["done"]
         self.today_items = [_mini(i) for i in view["today"]["items"]]
-        self.late_title = view["late"]["title"]
-        self.late_items = [_mini(i) for i in view["late"]["items"]]
+        self.on_track = [_mini(i) for i in view["status"]["track"]]
+        self.slipping = [_mini(i) for i in view["status"]["slipping"]]
+        self.quiet = [_mini(i) for i in view["status"]["quiet"]]
         if self.day_open:
             self._fill_day()
         wanted = [r["icon"] for r in view["habits"] if r["icon_kind"] == "notion"]

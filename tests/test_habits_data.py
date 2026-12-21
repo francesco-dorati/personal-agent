@@ -200,16 +200,17 @@ class Forget(unittest.TestCase):
 
 
 class Blocks(unittest.TestCase):
-    def test_today_and_running_late(self):
+    def test_today_and_status(self):
         rows = {"Habits": [habit("Run", per="DAY"), habit("Swim", per="DAY"), habit("Read", target=2, cat="Learning"),
-                           habit("Paint", cat="Hobbies")],
-                "Habits Log": [log("Run", TODAY)] + [log("Paint", d) for d in days_back(*range(40, 120, 7))]}
+                           habit("Paint", cat="Hobbies"), habit("Draw", cat="Hobbies")],
+                "Habits Log": [log("Run", TODAY)] + [log("Paint", d) for d in days_back(*range(40, 120, 7))]
+                              + [log("Draw", d) for d in days_back(*range(60, 120, 7))]}
         view = habits_data.analyze({"rows": rows}, TODAY)
         self.assertEqual([(i["name"], i["done"]) for i in view["today"]["items"]], [("Run", True), ("Swim", False)])
-        self.assertEqual(view["today"]["title"], "1 done · 1 to do")
-        late = [i["name"] for i in view["late"]["items"]]
-        self.assertEqual(late[0], "Paint")                       # quiet for 40 days on a weekly rhythm
-        self.assertNotIn("Run", late)
+        self.assertEqual(view["today"]["done"], 1)
+        quiet = view["status"]["quiet"]
+        self.assertEqual([(i["name"], i["big"]) for i in quiet][:2], [("Draw", "60d"), ("Paint", "40d")])
+        self.assertIn(("Run", "today"), [(i["name"], i["big"]) for i in view["status"]["track"]])
 
     def test_icons_and_order_by_category(self):
         rows = {"Habits": [{**habit("Zed", cat="Health"), "icon": {"emoji": "🏃"}},

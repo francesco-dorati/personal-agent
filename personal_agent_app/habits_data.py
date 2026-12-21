@@ -343,7 +343,7 @@ def analyze(bundle: dict | None, today: dt.date | None = None, category: str | N
     view["subtitle"] = (f"{quiet} gone quiet" if quiet >= max(1, len(tracked) // 3)
                         else f"{on_track} of {len(tracked)} on track")
     view["counts"] = {"habits": len(habits), "logs": sum(len(v) for v in logs.values()), "checkins": len(checkins)}
-    view["today"], view["late"] = _blocks(active, today)
+    view["today"], view["status"] = _blocks(active, today)
     view["_judged"] = active                    # for detail(); not shown
     view["_logs"] = logs
     return view
@@ -422,30 +422,31 @@ def _rows(active: list[dict], today: dt.date) -> list[dict]:
     return out
 
 
+def _rhythm(gap: float) -> str:
+    return "daily" if gap <= 1 else "weekly" if round(gap) == 7 else f"every {round(gap)}d"
+
+
 def _blocks(active: list[dict], today: dt.date):
-    """The two blocks at the top: Today (what's logged today, then daily habits still open)
-    and Running late (good habits slipping or gone quiet, the worst first)."""
+    """Today: what's logged today, then the daily habits still open (a strip under the
+    calendar). Status: the good habits split into on track, slipping and gone quiet, each
+    list the longest since its last log first."""
     done, still = [], []
     for h in sorted(active, key=lambda h: h["name"].lower()):
-        n = sum(1 for d, v in h["logs"] if d == today and v > 0)
-        if n:
-            done.append({**face(h), "done": True, "text": f"{n}×" if n > 1 else ""})
+        if any(d == today and v > 0 for d, v in h["logs"]):
+            done.append({**face(h), "done": True})
         elif h["kind"] != "NEGATIVE" and h["ok"] and h["per"] == "DAY":
-            still.append({**face(h), "done": False, "text": "today"})
-    title = (f"{len(done)} done" if done else "Nothing logged yet") + (f" · {len(still)} to do" if still else "")
-    today_block = {"title": title, "items": done + still}
+            still.append({**face(h), "done": False})
+    today_block = {"done": len(done), "items": done + still}
 
-    late = [h for h in active if h["kind"] != "NEGATIVE" and h["ok"] and h["level"] is not None and h["level"] <= 1]
-    late.sort(key=lambda h: (h["since"] is None, h["level"], -((h["since"] or 0) / (h["gap"] or 1))))
-    items = []
-    for h in late:
-        if h["level"] == 0:
-            text = f"quiet {h['since']}d" if h["since"] is not None else "never logged"
-        else:
-            text = f"slipping · {round((h['a28'] or 0) * 100)}%"
-        items.append({**face(h), "done": False, "text": text})
-    late_block = {"title": f"{len(items)} behind" if items else "", "items": items}
-    return today_block, late_block
+    status = {"track": [], "slipping": [], "quiet": []}
+    good = [h for h in active if h["kind"] != "NEGATIVE" and h["ok"] and h["level"] is not None]
+    good.sort(key=lambda h: (h["since"] is None, -(h["since"] or 0), h["name"].lower()))
+    for h in good:
+        key = "track" if h["level"] >= 2 else "slipping" if h["level"] == 1 else "quiet"
+        since = h["since"]
+        big = "never" if since is None else "today" if since == 0 else f"{since}d"
+        status[key].append({**face(h), "done": since == 0, "big": big, "text": _rhythm(h["gap"])})
+    return today_block, status
 
 
 def _categories(active: list[dict]) -> list[dict]:
