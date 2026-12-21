@@ -1406,10 +1406,13 @@ class HobbiesState(AppState):
         except live.ServerError as err:
             message, ok = str(err), False
         live.save_cache("letterboxd", {"at": time.time(), "message": message[:500], "ok": ok})
+        proposed = ok and message.startswith("Proposed")
+        n = message.split()[1] if proposed and len(message.split()) > 1 else ""
+        when = time.strftime("%-d %b, %H:%M")
         async with self:
             self.syncing = False
-            self.sync_note = message.splitlines()[0][:140] if message else ""
-        proposed = ok and message.startswith("Proposed")
+            self.sync_note = (f"Synced {when} · {n} to review" if proposed else f"Synced {when}" if ok
+                              else "Couldn't sync")
         if proposed:
             n = message.split()[1] if len(message.split()) > 1 else ""
             yield rx.toast.success("Waiting in To review for your approval", title=f"Letterboxd: {n} change(s)")
@@ -1652,6 +1655,72 @@ class MoviesState(AppState):
     @rx.event
     def set_film_open(self, value: bool):
         self.film_open = value
+
+    # ── importing Letterboxd's export (the whole diary) ──────────────────
+
+    import_open: bool = False
+    importing: bool = False
+    _diary: str = ""
+    _reviews: str = ""
+
+    @rx.event
+    def set_import_open(self, value: bool):
+        self.import_open = value
+
+    @rx.event
+    async def handle_export(self, files: list[rx.UploadFile]):
+        """The export as dropped: the .zip Letterboxd gives, or diary.csv (and reviews.csv)."""
+        import io
+        import zipfile
+        diary = reviews = ""
+        for f in files:
+            data = await f.read()
+            name = (f.name or "").lower()
+            if name.endswith(".zip"):
+                try:
+                    with zipfile.ZipFile(io.BytesIO(data)) as z:
+                        for member in z.namelist():
+                            base = member.rsplit("/", 1)[-1].lower()
+                            if base == "diary.csv":
+                                diary = z.read(member).decode("utf-8", "replace")
+                            elif base == "reviews.csv":
+                                reviews = z.read(member).decode("utf-8", "replace")
+                except zipfile.BadZipFile:
+                    return rx.toast.error("That .zip couldn't be opened", title="Letterboxd export")
+            elif name.endswith("reviews.csv"):
+                reviews = data.decode("utf-8", "replace")
+            elif name.endswith(".csv"):
+                diary = data.decode("utf-8", "replace")
+        if not diary:
+            return rx.toast.warning("No diary.csv in what you dropped: drop the .zip from Letterboxd",
+                                    title="Letterboxd export")
+        self._diary, self._reviews = diary, reviews
+        return MoviesState.send_export
+
+    @rx.event(background=True)
+    async def send_export(self):
+        async with self:
+            if self.importing:
+                return
+            if not live.configured():
+                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            self.importing = True
+            diary, reviews = self._diary, self._reviews
+        try:
+            message = await live.import_letterboxd(diary, reviews)
+            ok = True
+        except live.ServerError as err:
+            message, ok = str(err), False
+        async with self:
+            self.importing = False
+            if ok:
+                self.import_open = False
+                self._diary = self._reviews = ""
+        if ok:
+            yield rx.toast.success(message[:300], title="Letterboxd export", duration=10000)
+        else:
+            yield rx.toast.error(message[:300], title="Couldn't import the export")
 
     @rx.event(background=True)
     async def load_notes(self, film_id: str):

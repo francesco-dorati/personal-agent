@@ -3,7 +3,7 @@ watching. Click a poster for the film's window: its details, your rating and not
 import reflex as rx
 
 from ..layout import card, card_title, frame, sample_badge
-from ..state import Bar2, MovieCard, MoviesState
+from ..state import Bar2, HobbiesState, MovieCard, MoviesState
 from ..theme import C, TAB, soft
 from .habits import TICK
 
@@ -21,11 +21,45 @@ def header() -> rx.Component:
             rx.center(rx.icon("clapperboard", size=20, color=tab.color), width="40px", height="40px",
                       border_radius="var(--radius-3)", background=soft(tab.color, "1f")),
             rx.vstack(rx.heading("Movies", size="7", weight="bold"),
-                      rx.text(s.count.to_string() + " films · " + s.watches.to_string() + " watches",
+                      rx.text(s.count.to_string() + rx.cond(s.count == 1, " film · ", " films · ")
+                              + s.watches.to_string() + rx.cond(s.watches == 1, " watch", " watches"),
                               size="2", color="var(--gray-11)"), spacing="1"),
             rx.spacer(), rx.cond(s.sample, sample_badge()),
-            align="center", spacing="4", width="100%"),
+            rx.cond(HobbiesState.sync_note != "", rx.text(HobbiesState.sync_note, size="1", color="var(--gray-9)",
+                                                          max_width="300px", white_space="nowrap", overflow="hidden",
+                                                          text_overflow="ellipsis")),
+            rx.button(rx.icon("refresh-cw", size=13), "Sync Letterboxd", size="2", variant="soft",
+                      color_scheme="gray", loading=HobbiesState.syncing, on_click=HobbiesState.sync_letterboxd(True),
+                      title="Your latest diary entries: new films and ratings go to To review"),
+            rx.button(rx.icon("upload", size=13), "Import whole diary", size="2", variant="soft",
+                      color_scheme="gray", on_click=s.set_import_open(True)),
+            align="center", spacing="3", width="100%"),
+        rx.text("Film details and posters from TMDB (themoviedb.org)", size="1", color="var(--gray-8)"),
         spacing="3", width="100%")
+
+
+def import_window() -> rx.Component:
+    """Letterboxd's export holds the whole diary (the feed only the latest entries)."""
+    s = MoviesState
+    return rx.dialog.root(rx.dialog.content(
+        rx.dialog.title("Import your whole Letterboxd diary", size="4"),
+        rx.text("On Letterboxd: Settings → Data → Export your data. Drop the .zip it gives you here. Every "
+                "film, rating, review and watch becomes a proposal in To review; nothing is written until you "
+                "approve, and what was proposed before is skipped.", size="2", color="var(--gray-11)"),
+        rx.upload(
+            rx.vstack(rx.cond(s.importing, rx.spinner(size="3"), rx.icon("file-archive", size=26,
+                                                                       color="var(--gray-10)")),
+                      rx.text(rx.cond(s.importing, "Sending…", "Drop the .zip here, or click to choose it"),
+                              size="2", color="var(--gray-11)"),
+                      align="center", spacing="2"),
+            id="letterboxd-export", accept={"application/zip": [".zip"], "text/csv": [".csv"]}, multiple=True,
+            on_drop=s.handle_export(rx.upload_files(upload_id="letterboxd-export")),
+            border=f"1px dashed {C['line']}", border_radius="10px", padding="28px", width="100%",
+            margin_top="14px", cursor="pointer"),
+        rx.hstack(rx.spacer(), rx.dialog.close(rx.button("Close", variant="soft", color_scheme="gray")),
+                  width="100%", padding_top="14px"),
+        max_width="460px", background=C["box"]),
+        open=s.import_open, on_open_change=s.set_import_open)
 
 
 def stat(value, label: str) -> rx.Component:
@@ -104,6 +138,9 @@ def tile(f: MovieCard) -> rx.Component:
                transition="transform 120ms, filter 120ms"),
         rx.text(f.title, size="1", weight="medium", color="var(--gray-12)", white_space="nowrap", overflow="hidden",
                 text_overflow="ellipsis", width="100%"),
+        rx.text(f.year_text + rx.cond((f.year_text != "") & (f.directors != ""), " · ", "") + f.directors,
+                size="1", color="var(--gray-10)", white_space="nowrap", overflow="hidden", text_overflow="ellipsis",
+                width="100%"),
         rx.hstack(rx.text(f.stars, size="1", color=C["amber"]), rx.spacer(),
                   rx.cond(f.rewatched, rx.icon("repeat", size=12, color="var(--gray-10)")),
                   width="100%", align="center"),
@@ -173,6 +210,7 @@ def movies() -> rx.Component:
         "hobbies",
         header(),
         film_window(),
+        import_window(),
         stats(),
         grid(),
         charts(),

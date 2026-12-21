@@ -80,23 +80,21 @@ def reading() -> rx.Component:
 
 
 def strip_poster(f: MovieCard) -> rx.Component:
-    return rx.link(
+    return rx.box(
         rx.cond(f.poster != "",
                 rx.image(src=f.poster, width="100%", aspect_ratio="2 / 3", object_fit="cover", border_radius="8px",
                          loading="lazy", display="block"),
                 rx.center(rx.text(f.title, size="1", text_align="center"), width="100%", aspect_ratio="2 / 3",
                           border_radius="8px", background="var(--gray-a3)")),
-        href="/hobbies/movies?film=" + f.id, title=f.title, display="block", width="100%",
+        title=f.title, width="100%", cursor="pointer",
         _hover={"transform": "translateY(-2px)", "filter": "brightness(1.08)"},
-        transition="transform 120ms, filter 120ms")
+        transition="transform 120ms, filter 120ms",
+        on_click=rx.redirect("/hobbies/movies?film=" + f.id).stop_propagation)
 
 
 def movies() -> rx.Component:
-    """Your latest films as posters; click one (or See all) for the Movies page."""
+    """Your latest films as posters. Click anywhere for the Movies page (a poster opens that film)."""
     s = HobbiesState
-    sync = rx.button(rx.icon("refresh-cw", size=13), "Sync", size="1", variant="soft", color_scheme="gray",
-                     loading=s.syncing, on_click=HobbiesState.sync_letterboxd(True),
-                     title="New films from your Letterboxd diary go to To review")
     return card(rx.vstack(
         rx.hstack(
             rx.vstack(card_title("Movies"),
@@ -104,17 +102,14 @@ def movies() -> rx.Component:
                               + s.film_month.to_string() + " this month", size="1", color="var(--gray-10)"),
                       spacing="1"),
             rx.spacer(),
-            rx.cond(s.sync_note != "", rx.text(s.sync_note, size="1", color="var(--gray-9)", max_width="320px",
-                                               white_space="nowrap", overflow="hidden", text_overflow="ellipsis")),
-            sync,
-            rx.link(rx.button("See all", rx.icon("chevron-right", size=14), size="1", variant="soft"),
-                    href="/hobbies/movies"),
+            rx.icon("chevron-right", size=18, color="var(--gray-10)"),
             align="center", spacing="3", width="100%"),
         rx.grid(rx.foreach(s.posters, strip_poster),
                 grid_template_columns="repeat(auto-fill, minmax(92px, 1fr))", gap="12px", width="100%",
                 max_height="300px", overflow="hidden"),
-        rx.text("Film details and posters from TMDB (themoviedb.org)", size="1", color="var(--gray-8)"),
-        spacing="3", width="100%"), width="100%")
+        spacing="3", width="100%"),
+        width="100%", cursor="pointer", on_click=rx.redirect("/hobbies/movies"),
+        _hover={"border_color": C["rose"]}, transition="border-color 120ms")
 
 
 def hobbies() -> rx.Component:

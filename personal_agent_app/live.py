@@ -259,6 +259,14 @@ async def fetch_item(item: str) -> dict | None:
         raise ServerError(_short(_leaf(err))) from None
 
 
+async def import_letterboxd(diary_csv: str, reviews_csv: str = "") -> str:
+    """Send Letterboxd's export (diary.csv, reviews.csv) to the server: proposals, in the background."""
+    args = {"diary_csv": diary_csv}
+    if reviews_csv:
+        args["reviews_csv"] = reviews_csv
+    return await _write("import_letterboxd", args, "The server couldn't import the export")
+
+
 async def sync_letterboxd() -> str:
     """Ask the server to propose Movies changes from your Letterboxd diary (proposals only)."""
     return await _write("sync_letterboxd", {}, "The server couldn't read Letterboxd")
