@@ -320,6 +320,7 @@ def analyze(bundle: dict | None, today: dt.date | None = None, category: str | N
         "habits": _rows(chosen, today),
         "calendar": _calendar(count_on, logged_on, shown, first, today, limits_only),
         "calendar_limits": limits_only,
+        "fortnight_heads": [(today - dt.timedelta(days=13 - i)).strftime("%a")[:2] for i in range(7)],
         "weekdays": _weekdays(count_on, first, today),
     }
     anchor = _anchor(positives, done_on, first, today)
@@ -359,7 +360,16 @@ def _rows(active: list[dict], today: dt.date) -> list[dict]:
         if h["kind"] == "NEGATIVE":
             target_text = f"at most {target_text}" if target_text else "limit"
         days_done = {d for d, v in L if v > 0}
-        row = {"name": h["name"], "colour": h["colour"], "id": h["id"], "slug": slug(h["name"]),
+        fortnight = []                       # the last 14 days, ending today
+        for i in range(14):
+            day = today - dt.timedelta(days=13 - i)
+            state = ("future" if day > today else "done" if day in days_done
+                     else "today" if day == today else "miss")
+            fortnight.append({"iso": day.isoformat(), "state": state,
+                              "colour": h["colour"] if state == "done" else C["line"] if state == "miss" else "transparent",
+                              "tip": f"{day:%a} {_short(day)}" + (" · done" if state == "done" else
+                                                                   "" if state == "future" else " · click to log")})
+        row = {"name": h["name"], "colour": h["colour"], "id": h["id"], "slug": slug(h["name"]), "fortnight": fortnight,
                "limit": h["kind"] == "NEGATIVE",
                "done_today": today in days_done, "big": "—", "big_label": "",
                "meta": " · ".join(x for x in [h["category"], target_text] if x), "bars": bars,
@@ -425,13 +435,13 @@ def _calendar(count_on, logged_on, shown, first: dt.date, today: dt.date, limits
         for i in range(7):
             day = d + dt.timedelta(days=i)
             if day < start or day > today:
-                cells.append({"blank": True, "colour": "transparent", "date": "", "count": "", "habits": []})
+                cells.append({"blank": True, "colour": "transparent", "date": "", "count": "", "habits": [], "iso": ""})
                 continue
             n = len(count_on.get(day, ()))
             level = 0 if n == 0 else min(4, max(1, math.ceil(4 * n / top)))
             unit = ("limit" if limits else "good habit") + ("" if n == 1 else "s")
             done = [x for x in logged_on.get(day, []) if x["name"] in shown]
-            cells.append({"blank": False, "colour": scale[level], "date": f"{day:%a} {_short(day)}",
+            cells.append({"blank": False, "colour": scale[level], "date": f"{day:%a} {_short(day)}", "iso": day.isoformat(),
                           "count": f"{n} {unit}" if n else ("Nothing logged" if not done else f"No {unit}"),
                           "habits": [{"name": x["name"], "colour": C["red"] if x["limit"] else x["colour"]}
                                      for x in sorted(done, key=lambda x: (x["limit"], x["name"].lower()))]})
@@ -651,11 +661,12 @@ def detail(bundle: dict | None, key: str, today: dt.date | None = None) -> dict:
         for i in range(7):
             day = d + dt.timedelta(days=i)
             if day < start or day > today:
-                cells.append({"blank": True, "colour": "transparent", "date": "", "count": "", "habits": []})
+                cells.append({"blank": True, "colour": "transparent", "date": "", "count": "", "habits": [], "iso": ""})
                 continue
             got = by_day.get(day, [])
             lines = [{"name": (t or "logged") + (f" · {n}" if n else ""), "colour": colour} for t, n in sorted(got)]
             cells.append({"blank": False, "colour": colour if got else C["line"], "date": f"{day:%a} {_short(day)}",
+                          "iso": day.isoformat(),
                           "count": f"{len(got)}×" if len(got) > 1 else ("done" if got else "—"), "habits": lines})
         weeks.append({"label": d.strftime("%b") if d.day <= 7 or not weeks else "", "cells": cells})
         d += dt.timedelta(days=7)
@@ -693,3 +704,26 @@ def detail(bundle: dict | None, key: str, today: dt.date | None = None) -> dict:
         "times": times, "has_times": bool(hours),
         "recent": [{"date": f"{d:%a} {_short(d)}", "time": t, "note": n} for d, t, n in entries[:12]],
     }
+
+
+# ── one day ────────────────────────────────────────────────────────────────
+
+def day_items(bundle: dict | None, iso: str, today: dt.date | None = None) -> dict:
+    """Every active habit on one day, and whether it was logged: for the day window."""
+    today = today or dt.date.today()
+    try:
+        day = dt.date.fromisoformat(iso)
+    except ValueError:
+        return {"label": "", "future": True, "items": []}
+    view = analyze(bundle, today)
+    if not view.get("has_data"):
+        return {"label": "", "future": True, "items": []}
+    order = {c["name"]: i for i, c in enumerate(view["categories"])}
+    items = []
+    for h in sorted(view["_judged"], key=lambda h: (order.get(h["category"], 99), h["name"].lower())):
+        n = sum(1 for d, v in h["logs"] if d == day and v > 0)
+        items.append({"id": h["id"], "name": h["name"], "colour": h["colour"], "category": h["category"],
+                      "done": n > 0, "limit": h["kind"] == "NEGATIVE", "count": n})
+    when = "Today" if day == today else "Yesterday" if day == today - dt.timedelta(days=1) else f"{day:%A}"
+    return {"label": f"{when}, {day.day} {day:%B}" + (f" {day.year}" if day.year != today.year else ""),
+            "future": day > today, "items": items}

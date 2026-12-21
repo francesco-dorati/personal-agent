@@ -3,7 +3,7 @@ Everything shown comes from HabitsState (your data once fetched, invented sample
 import reflex as rx
 
 from ..layout import card, card_title, frame, page_header, sample_badge
-from ..state import CategoryChip, Cell, DayHabit, HabitRow, HabitsState, Hint, Week
+from ..state import CategoryChip, Cell, DayHabit, DayItem, Dot, HabitRow, HabitsState, Hint, Week
 from ..theme import C, soft
 
 GREENS = [C["line"], "#3f5a3a", "#5b8a4f", "#7bb469", C["green"]]
@@ -51,7 +51,8 @@ def day_habit(x: DayHabit) -> rx.Component:
 
 
 def cell(c: Cell) -> rx.Component:
-    square = rx.box(width="100%", aspect_ratio="1", border_radius="22%", background=c.colour,
+    square = rx.box(width="100%", aspect_ratio="1", border_radius="22%", background=c.colour, cursor="pointer",
+                    on_click=HabitsState.open_day(c.iso),
                     _hover={"outline": f"1px solid {C['muted']}", "outline_offset": "1px"})
     return rx.cond(
         c.blank, rx.box(width="100%", aspect_ratio="1"),
@@ -62,6 +63,7 @@ def cell(c: Cell) -> rx.Component:
                     rx.hstack(rx.text(c.date, size="2", weight="bold"), rx.spacer(),
                               rx.text(c.count, size="1", color="var(--gray-10)"), width="100%", align="center"),
                     rx.foreach(c.habits, day_habit),
+                    rx.text("Click to log this day", size="1", color="var(--gray-9)"),
                     spacing="2", min_width="180px"),
                 side="top", size="1", background=C["box"], border=f"1px solid {C['line']}",
                 padding="10px 12px"),
@@ -71,11 +73,21 @@ def cell(c: Cell) -> rx.Component:
 
 
 def week(w: Week) -> rx.Component:
-    """One column; the squares share the card's width, so the whole year always fits."""
-    return rx.flex(
+    """One column: its month label, then Monday to Sunday."""
+    return rx.fragment(
         rx.box(rx.text(w.label, size="1", color="var(--gray-10)", white_space="nowrap"), height="18px", width="0",
                overflow="visible"),
-        rx.foreach(w.cells, cell), direction="column", gap="3px", flex="1", min_width="0")
+        rx.foreach(w.cells, cell))
+
+
+def year_grid(weeks) -> rx.Component:
+    """Weeks left to right (the newest on the right), days top to bottom, weekday labels on the left.
+    One grid, so the labels line up with the squares at any width."""
+    labels = [rx.box()] + [rx.text(t, size="1", color="var(--gray-10)", align_self="center", line_height="1")
+                           for t in ["Mon", "", "Wed", "", "Fri", "", "Sun"]]
+    return rx.grid(*labels, rx.foreach(weeks, week),
+                   grid_template_rows="auto repeat(7, auto)", grid_auto_flow="column",
+                   grid_template_columns="30px", grid_auto_columns="minmax(0, 1fr)", gap="3px", width="100%")
 
 
 def calendar() -> rx.Component:
@@ -86,7 +98,7 @@ def calendar() -> rx.Component:
         rx.text("More", size="1", color="var(--gray-10)"), spacing="1", align="center")
     return card(rx.vstack(
         rx.hstack(rx.text("Every day", size="3", weight="bold"), rx.spacer(), legend, width="100%", align="center"),
-        rx.flex(rx.foreach(HabitsState.weeks, week), gap="3px", width="100%"),
+        year_grid(HabitsState.weeks),
         spacing="4"), width="100%")
 
 
@@ -132,6 +144,26 @@ def check_button(r: HabitRow, big: bool = False) -> rx.Component:
     )
 
 
+def dot(r: HabitRow, d: Dot) -> rx.Component:
+    """One of the last 14 days: filled if logged, outlined today; click an empty one to log it."""
+    return rx.box(
+        width="100%", aspect_ratio="1", border_radius="25%", background=d.colour,
+        border=rx.cond(d.state == "today", "1.5px dashed", "1.5px solid"),
+        border_color=rx.cond(d.state == "done", d.colour, rx.cond(d.state == "today", r.colour, "transparent")),
+        cursor=rx.cond(d.state == "done", "default", "pointer"), title=d.tip,
+        _hover={"filter": "brightness(1.25)"},
+        on_click=HabitsState.log_day(r.id, r.name, d.iso, "").stop_propagation.prevent_default,
+    )
+
+
+def fortnight(r: HabitRow) -> rx.Component:
+    return rx.grid(
+        rx.foreach(HabitsState.fortnight_heads,
+                   lambda h: rx.text(h, size="1", color="var(--gray-9)", text_align="center", line_height="1")),
+        rx.foreach(r.fortnight, lambda d: dot(r, d)),
+        columns="7", gap="4px", width="100%")
+
+
 def habit_card(r: HabitRow) -> rx.Component:
     return rx.link(
         card(rx.vstack(
@@ -140,17 +172,51 @@ def habit_card(r: HabitRow) -> rx.Component:
                       check_button(r), align="center", width="100%", spacing="2"),
             state_badge(r),
             rx.spacer(),
-            rx.text(r.big, size="8", weight="bold", line_height="1"),
-            rx.text(r.big_label, size="1", color="var(--gray-10)"),
-            rx.hstack(rx.foreach(r.bars, lambda b: rx.box(flex="1", height=b.height, border_radius="2px",
-                                                          background=b.colour)),
-                      align="end", spacing="1", height="24px", width="100%", padding_top="6px"),
-            spacing="2", height="100%"),
+            fortnight(r),
+            rx.hstack(rx.text(r.big, size="2", weight="bold"), rx.text(r.big_label, size="1", color="var(--gray-10)"),
+                      spacing="2", align="baseline"),
+            spacing="3", height="100%"),
             aspect_ratio="1", border_top="3px solid", border_top_color=r.colour,
             _hover={"background": "#353532"}, transition="background 120ms"),
         href="/habits/" + r.slug, underline="none", display="block", color="var(--gray-12)",
         _hover={"color": "var(--gray-12)"}, _focus={"color": "var(--gray-12)"},
     )
+
+
+# ── one day ────────────────────────────────────────────────────────────────
+
+def day_item(i: DayItem) -> rx.Component:
+    busy = HabitsState.ticking == i.id
+    locked = i.done & ~i.limit
+    return rx.hstack(
+        rx.box(width="8px", height="8px", border_radius="50%", background=i.colour, flex_shrink="0"),
+        rx.text(i.name, size="3", flex="1"),
+        rx.cond(i.limit & (i.count > 0), rx.text(i.count.to_string() + "×", size="1", color="var(--gray-10)")),
+        rx.box(
+            rx.cond(busy, rx.spinner(size="1"),
+                    rx.cond(locked, rx.icon("check", size=14, color=C["ink"]),
+                            rx.cond(i.limit, rx.icon("plus", size=14, color=i.colour),
+                                    rx.icon("check", size=14, color=i.colour)))),
+            width="28px", height="28px", border_radius="50%", display="flex", align_items="center",
+            justify_content="center", border="2px solid", border_color=i.colour,
+            background=rx.cond(locked, i.colour, "transparent"),
+            cursor=rx.cond(locked, "default", "pointer"),
+            on_click=HabitsState.log_on_day(i.id, i.name),
+            _hover={"filter": "brightness(1.2)"}),
+        align="center", spacing="3", width="100%", padding_y="6px", border_bottom=f"1px solid {C['line']}")
+
+
+def day_dialog() -> rx.Component:
+    return rx.dialog.root(rx.dialog.content(
+        rx.dialog.title(HabitsState.day_label),
+        rx.cond(HabitsState.day_future,
+                rx.text("That day hasn't happened yet.", size="2", color="var(--gray-11)"),
+                rx.vstack(rx.foreach(HabitsState.day_items, day_item), spacing="0", width="100%",
+                          max_height="60vh", overflow_y="auto")),
+        rx.hstack(rx.text("Logs are removed only in Notion.", size="1", color="var(--gray-9)"), rx.spacer(),
+                  rx.dialog.close(rx.button("Done", size="2")), width="100%", align="center", padding_top="14px"),
+        max_width="420px", background=C["box"]),
+        open=HabitsState.day_open, on_open_change=HabitsState.set_day_open)
 
 
 # ── patterns ───────────────────────────────────────────────────────────────
@@ -197,6 +263,7 @@ def habits() -> rx.Component:
         page_header("habits", "Since " + HabitsState.since, rx.cond(HabitsState.sample, sample_badge())),
         rx.grid(rx.foreach(HabitsState.hints, hint), columns=rx.breakpoints(initial="1", md="3"),
                 spacing="4", width="100%"),
+        day_dialog(),
         filters(),
         calendar(),
         rx.grid(rx.foreach(HabitsState.rows, habit_card), columns=rx.breakpoints(initial="2", md="3", lg="4"),

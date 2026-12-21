@@ -353,6 +353,11 @@ class AppState(rx.State):
 
 # ── Habits ─────────────────────────────────────────────────────────────────
 
+def _today_iso() -> str:
+    import datetime as dt
+    return dt.date.today().isoformat()
+
+
 def _remember_log(name: str, day: str, note: str) -> None:
     """Put a just-written log into the saved data, so it shows before the refetch."""
     saved = live.load_cache("habits")
@@ -364,6 +369,15 @@ def _remember_log(name: str, day: str, note: str) -> None:
         {"id": "", "page_id": f"local-{time.time()}", "title": name, "last_edited": "",
          "properties": {"Date": {"start": start, "end": None}, "Habit": [name], "Notes": note or None}})
     live.save_cache("habits", saved)
+
+
+def _row(r: dict) -> "HabitRow":
+    return HabitRow(**{**r, "bars": [Bar(**b) for b in r["bars"]], "fortnight": [Dot(**d) for d in r["fortnight"]]})
+
+
+def _habits_bundle() -> dict:
+    saved = live.load_cache("habits") if live.configured() else None
+    return saved if saved and (saved.get("rows") or {}).get("Habits") else sample.bundle()
 
 
 def _day_label(day: str) -> str:
@@ -383,6 +397,25 @@ class Bar:
 
 
 @dataclasses.dataclass
+class Dot:
+    iso: str = ""
+    state: str = ""
+    colour: str = ""
+    tip: str = ""
+
+
+@dataclasses.dataclass
+class DayItem:
+    id: str = ""
+    name: str = ""
+    colour: str = ""
+    category: str = ""
+    done: bool = False
+    limit: bool = False
+    count: int = 0
+
+
+@dataclasses.dataclass
 class HabitRow:
     name: str = ""
     colour: str = ""
@@ -392,6 +425,7 @@ class HabitRow:
     done_today: bool = False
     big: str = ""
     big_label: str = ""
+    fortnight: list[Dot] = dataclasses.field(default_factory=list)
     meta: str = ""
     bars: list[Bar] = dataclasses.field(default_factory=list)
     month: int = 0
@@ -422,6 +456,7 @@ class DayHabit:
 @dataclasses.dataclass
 class Cell:
     blank: bool = False
+    iso: str = ""
     colour: str = ""
     date: str = ""
     count: str = ""
@@ -458,6 +493,13 @@ class HabitsState(AppState):
     compare_with: str = ""
     compare_data: list[dict[str, Any]] = []
     ticking: str = ""          # the habit being logged right now (its ID)
+    fortnight_heads: list[str] = []
+    # the day window (click a day in the calendar)
+    day_open: bool = False
+    day_iso: str = ""
+    day_label: str = ""
+    day_future: bool = False
+    day_items: list[DayItem] = []
 
     @rx.event
     def load(self):
@@ -472,7 +514,10 @@ class HabitsState(AppState):
         self.since = view["since"]
         self.subtitle = view["subtitle"]
         self.hints = [Hint(**h) for h in view["hints"]]
-        self.rows = [HabitRow(**{**r, "bars": [Bar(**b) for b in r["bars"]]}) for r in view["habits"]]
+        self.rows = [_row(r) for r in view["habits"]]
+        self.fortnight_heads = view["fortnight_heads"]
+        if self.day_open:
+            self._fill_day()
         self.weeks = [Week(label=w["label"],
                            cells=[Cell(**{**c, "habits": [DayHabit(**x) for x in c["habits"]]}) for c in w["cells"]])
                       for w in view["calendar"]]
@@ -510,8 +555,14 @@ class HabitsState(AppState):
             if self.ticking:
                 return
             row = next((r for r in self.rows if r.id == habit_id), None)
-            if day == "now" and row is not None and row.done_today and not row.limit:
-                return                              # already ticked today: a click on a ticked box does nothing
+            if row is not None and not row.limit:
+                if day == "now" and row.done_today:
+                    return                          # already ticked today: a click on a ticked box does nothing
+                dot = next((d for d in row.fortnight if d.iso == day), None)
+                if dot is not None and dot.state in ("done", "future"):
+                    return
+            if day != "now" and day > _today_iso():
+                return
             if not live.configured():
                 yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
@@ -538,6 +589,31 @@ class HabitsState(AppState):
             return
         yield HabitsState.load
         yield HabitPage.open
+
+    # ── the day window ─────────────────────────────────────────────────────
+
+    def _fill_day(self):
+        d = habits_data.day_items(_habits_bundle(), self.day_iso)
+        self.day_label, self.day_future = d["label"], d["future"]
+        self.day_items = [DayItem(**i) for i in d["items"]]
+
+    @rx.event
+    def open_day(self, iso: str):
+        if not iso:
+            return
+        self.day_iso, self.day_open = iso, True
+        self._fill_day()
+
+    @rx.event
+    def set_day_open(self, value: bool):
+        self.day_open = value
+
+    @rx.event
+    def log_on_day(self, habit_id: str, name: str):
+        item = next((i for i in self.day_items if i.id == habit_id), None)
+        if self.day_future or (item is not None and item.done and not item.limit):
+            return                                  # nothing to do: a future day, or already logged
+        return HabitsState.log_day(habit_id, name, self.day_iso, "")
 
     @rx.event
     def set_category(self, name: str):
@@ -762,14 +838,12 @@ class HabitPage(HabitsState):
         key = str(self.router.page.params.get("habit", "") or "")
         if not key:
             return
-        saved = live.load_cache("habits") if live.configured() else None
-        bundle = saved if saved and (saved.get("rows") or {}).get("Habits") else sample.bundle()
-        d = habits_data.detail(bundle, key)
+        d = habits_data.detail(_habits_bundle(), key)
         self.found = d.get("found", False)
         if not self.found:
             return
         r = d["row"]
-        self.habit = HabitRow(**{**r, "bars": [Bar(**b) for b in r["bars"]]})
+        self.habit = _row(r)
         self.habit_meta, self.habit_limit = d["meta"], d["limit"]
         self.stats = [Stat(**x) for x in d["stats"]]
         self.days = [Week(label=w["label"],

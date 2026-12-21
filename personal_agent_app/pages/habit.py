@@ -4,7 +4,7 @@ import reflex as rx
 from ..layout import card, frame, sample_badge
 from ..state import HabitPage, HabitsState, LogLine, Stat
 from ..theme import C
-from .habits import TICK, check_button, state_badge, week
+from .habits import TICK, check_button, day_dialog, state_badge, year_grid
 
 
 def stat(x: Stat) -> rx.Component:
@@ -48,7 +48,7 @@ def forgot() -> rx.Component:
 def calendar() -> rx.Component:
     return card(rx.vstack(
         rx.text("Every day", size="3", weight="bold"),
-        rx.flex(rx.foreach(HabitPage.days, week), gap="3px", width="100%"),
+        year_grid(HabitPage.days),
         spacing="4"), width="100%")
 
 
@@ -101,6 +101,7 @@ def habit_page() -> rx.Component:
         rx.cond(
             HabitPage.found,
             rx.vstack(
+                day_dialog(),
                 header(),
                 rx.grid(rx.foreach(HabitPage.stats, stat), columns=rx.breakpoints(initial="2", md="5"),
                         spacing="4", width="100%"),

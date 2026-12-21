@@ -157,3 +157,28 @@ class HabitPage(unittest.TestCase):
         row = habits_data.analyze({"rows": rows}, TODAY)["habits"][0]
         self.assertTrue(row["done_today"])
         self.assertEqual((row["slug"], row["big_label"]), ("run", "last 4 weeks"))
+
+
+class Days(unittest.TestCase):
+    rows = {"Habits": [habit("Run", per="DAY"), habit("Read", cat="Learning"),
+                       habit("Takeaway", target=2, kind="NEGATIVE", cat="Bad")],
+            "Habits Log": [log("Run", d) for d in days_back(0, 2)] + [log("Takeaway", d) for d in days_back(2, 2)]}
+
+    def test_fortnight_ends_today(self):
+        view = habits_data.analyze({"rows": self.rows}, TODAY)
+        run = next(r for r in view["habits"] if r["name"] == "Run")
+        self.assertEqual(len(run["fortnight"]), 14)
+        self.assertEqual(run["fortnight"][-1]["iso"], TODAY.isoformat())
+        self.assertEqual([d["state"] for d in run["fortnight"][-3:]], ["done", "miss", "done"])
+        self.assertEqual(view["fortnight_heads"][0], (TODAY - dt.timedelta(days=13)).strftime("%a")[:2])
+
+    def test_one_day_lists_every_habit(self):
+        day = habits_data.day_items({"rows": self.rows}, (TODAY - dt.timedelta(days=2)).isoformat(), TODAY)
+        got = {i["name"]: (i["done"], i["count"]) for i in day["items"]}
+        self.assertEqual(got, {"Run": (True, 1), "Read": (False, 0), "Takeaway": (True, 1)})
+        self.assertTrue(habits_data.day_items({"rows": self.rows}, "2027-01-05", TODAY)["future"])
+
+    def test_calendar_squares_know_their_day(self):
+        cells = [c for w in habits_data.analyze({"rows": self.rows}, TODAY)["calendar"] for c in w["cells"]
+                 if not c["blank"]]
+        self.assertEqual(cells[-1]["iso"], TODAY.isoformat())
