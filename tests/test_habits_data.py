@@ -197,3 +197,24 @@ class Forget(unittest.TestCase):
             state._forget_log("Run", "2026-12-15")
             left = [r["properties"]["Date"]["start"] for r in live.load_cache("habits")["rows"]["Habits Log"]]
             self.assertEqual(left, ["2026-12-15T08:00:00+01:00", "2026-12-16"])
+
+
+class Blocks(unittest.TestCase):
+    def test_today_week_and_restart(self):
+        rows = {"Habits": [habit("Run", per="DAY"), habit("Read", target=2, cat="Learning"),
+                           habit("Paint", cat="Hobbies")],
+                "Habits Log": [log("Run", TODAY)] + [log("Paint", d) for d in days_back(*range(40, 120, 7))]}
+        view = habits_data.analyze({"rows": rows}, TODAY)
+        self.assertEqual(view["today"]["title"], "All done")
+        self.assertEqual([(i["name"], i["text"]) for i in view["week"]["items"]], [("Read", "0/2"), ("Paint", "0/1")])
+        self.assertEqual(view["restart"]["name"], "Paint")
+
+    def test_icons_and_order_by_category(self):
+        rows = {"Habits": [{**habit("Zed", cat="Health"), "icon": {"emoji": "🏃"}},
+                           {**habit("Abe", cat="Learning"), "icon": {"notion": "book", "color": "blue"}},
+                           habit("Bob", cat="Health")],
+                "Habits Log": [log("Zed", d) for d in days_back(1, 2)] + [log("Abe", d) for d in days_back(1)]}
+        rows_out = habits_data.analyze({"rows": rows}, TODAY)["habits"]
+        self.assertEqual([r["name"] for r in rows_out], ["Bob", "Zed", "Abe"])     # Health first (more logs)
+        self.assertEqual({r["name"]: (r["icon_kind"], r["icon"]) for r in rows_out},
+                         {"Bob": ("none", ""), "Zed": ("emoji", "🏃"), "Abe": ("notion", "book")})

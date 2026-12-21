@@ -90,6 +90,16 @@ def _since(day: dt.date, today: dt.date) -> str:
     return _short(day) + (f" {day.year}" if day.year != today.year else "")
 
 
+def face(h: dict) -> dict:
+    """What every place showing a habit needs: name, colour, address, icon."""
+    icon = h.get("icon") or {}
+    kind, value = ("emoji", icon["emoji"]) if icon.get("emoji") else \
+                  ("notion", icon["notion"]) if icon.get("notion") else \
+                  ("url", icon["url"]) if icon.get("url") and not icon.get("expires") else ("none", "")
+    return {"id": h.get("id", ""), "name": h["name"], "colour": h.get("colour", C["muted"]), "slug": slug(h["name"]),
+            "category": h.get("category", ""), "icon_kind": kind, "icon": value}
+
+
 def slug(name: str) -> str:
     """A habit's address: /habits/<slug>."""
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "habit"
@@ -206,6 +216,7 @@ def _parse(bundle: dict, today: dt.date):
             "kind": str(_get(p, "Type") or "POSITIVE").upper(),
             "category": (_names(_get(p, "Category")) or ["Other"])[0],
             "started": _date_of(_get(p, "Started")),
+            "icon": r.get("icon") or None,
         })
     by_name = {_norm(h["name"]): h for h in habits}
 
@@ -332,15 +343,15 @@ def analyze(bundle: dict | None, today: dt.date | None = None, category: str | N
     view["subtitle"] = (f"{quiet} gone quiet" if quiet >= max(1, len(tracked) // 3)
                         else f"{on_track} of {len(tracked)} on track")
     view["counts"] = {"habits": len(habits), "logs": sum(len(v) for v in logs.values()), "checkins": len(checkins)}
+    view["today"], view["week"], view["restart"] = _blocks(active, today)
     view["_judged"] = active                    # for detail(); not shown
     view["_logs"] = logs
     return view
 
 
 def _rows(active: list[dict], today: dt.date) -> list[dict]:
-    order = sorted(active, key=lambda h: (h["kind"] == "NEGATIVE", not h["ok"],
-                                          h["level"] if h["level"] is not None else 9,
-                                          -(h["since"] or 0) / (h["gap"] or 1), h["name"].lower()))
+    cats = {c["name"]: i for i, c in enumerate(_categories(active))}
+    order = sorted(active, key=lambda h: (cats.get(h["category"], 99), h["name"].lower()))
     out = []
     for h in order:
         per, target, measure, L = h["per"], h["target"], h["measure"], h["logs"]
@@ -369,7 +380,7 @@ def _rows(active: list[dict], today: dt.date) -> list[dict]:
                               "colour": h["colour"] if state == "done" else C["line"] if state == "miss" else "transparent",
                               "tip": f"{day:%a} {_short(day)}" + (" · done, click to remove" if state == "done"
                                                                    else "" if state == "future" else " · click to log")})
-        row = {"name": h["name"], "colour": h["colour"], "id": h["id"], "slug": slug(h["name"]), "fortnight": fortnight,
+        row = {**face(h), "fortnight": fortnight,
                "limit": h["kind"] == "NEGATIVE",
                "done_today": today in days_done, "big": "—", "big_label": "",
                "meta": " · ".join(x for x in [h["category"], target_text] if x), "bars": bars,
@@ -409,6 +420,45 @@ def _rows(active: list[dict], today: dt.date) -> list[dict]:
                        trend_icon=icon, trend_colour=col, state=label, scheme=scheme, note=note)
         out.append(row)
     return out
+
+
+def _blocks(active: list[dict], today: dt.date):
+    """The three blocks at the top: Today, This week (Monday to Sunday), Needs a restart."""
+    good = [h for h in active if h["kind"] != "NEGATIVE" and h["ok"]]
+    daily = [h for h in good if h["per"] == "DAY"]
+    t_items = []
+    for h in sorted(daily, key=lambda h: h["name"].lower()):
+        n = _count(h["logs"], today, today, h["measure"])
+        t_items.append({**face(h), "done": n >= h["target"], "text": ""})
+    done = sum(1 for i in t_items if i["done"])
+    today_block = {"title": ("All done" if t_items and done == len(t_items) else f"{done} of {len(t_items)} done"),
+                   "items": t_items}
+
+    monday = today - dt.timedelta(days=today.weekday())
+    left = 6 - today.weekday()                         # days after today
+    weekly = [h for h in good if h["per"] == "WEEK"]
+    w_items, met = [], 0
+    for h in weekly:
+        n = _count(h["logs"], monday, today, h["measure"])
+        if n >= h["target"]:
+            met += 1
+            continue
+        need = h["target"] - n
+        w_items.append({**face(h), "done": False, "text": f"{_num(n)}/{_num(h['target'])}",
+                        "_urgency": need - (left + 1)})
+    w_items.sort(key=lambda i: (-i.pop("_urgency"), i["name"].lower()))
+    when = "last day" if left == 0 else f"{left + 1} days left"
+    week_block = {"title": f"{met} of {len(weekly)} met · {when}" if weekly else "No weekly targets",
+                  "items": w_items}
+
+    quiet = [h for h in good if h["level"] is not None and h["level"] <= 1 and h["since"] is not None]
+    restart = None
+    if quiet:
+        h = max(quiet, key=lambda h: (h["level"] == 0, (h["since"] or 0) / (h["gap"] or 1)))
+        rhythm = "daily" if h["gap"] <= 1 else f"usually every {_num(round(h['gap'], 1))}d"
+        restart = {**face(h), "done": False, "text": f"{rhythm} · quiet {h['since']}d",
+                   "others": len(quiet) - 1}
+    return today_block, week_block, restart
 
 
 def _categories(active: list[dict]) -> list[dict]:
@@ -722,8 +772,7 @@ def day_items(bundle: dict | None, iso: str, today: dt.date | None = None) -> di
     items = []
     for h in sorted(view["_judged"], key=lambda h: (order.get(h["category"], 99), h["name"].lower())):
         n = sum(1 for d, v in h["logs"] if d == day and v > 0)
-        items.append({"id": h["id"], "name": h["name"], "colour": h["colour"], "category": h["category"],
-                      "done": n > 0, "limit": h["kind"] == "NEGATIVE", "count": n})
+        items.append({**face(h), "done": n > 0, "limit": h["kind"] == "NEGATIVE", "count": n})
     when = "Today" if day == today else "Yesterday" if day == today - dt.timedelta(days=1) else f"{day:%A}"
     return {"label": f"{when}, {day.day} {day:%B}" + (f" {day.year}" if day.year != today.year else ""),
             "future": day > today, "items": items}

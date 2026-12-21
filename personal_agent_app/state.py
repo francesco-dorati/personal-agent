@@ -14,7 +14,7 @@ from typing import Any
 
 import reflex as rx
 
-from . import about_data, habits_data, live, sample
+from . import about_data, habits_data, icons, live, sample
 
 
 def _clock(ts: float) -> str:
@@ -371,8 +371,21 @@ def _remember_log(name: str, day: str, note: str) -> None:
     live.save_cache("habits", saved)
 
 
+def _face(d: dict) -> dict:
+    """The icon as the page shows it (emoji, image, or a stand-in for the category)."""
+    kind, value = icons.show(d.get("icon_kind", ""), d.get("icon", ""), d.get("colour", ""), d.get("category", ""))
+    return {**d, "icon_kind": kind, "icon": value}
+
+
 def _row(r: dict) -> "HabitRow":
-    return HabitRow(**{**r, "bars": [Bar(**b) for b in r["bars"]], "fortnight": [Dot(**d) for d in r["fortnight"]]})
+    return HabitRow(**{**_face(r), "bars": [Bar(**b) for b in r["bars"]],
+                       "fortnight": [Dot(**d) for d in r["fortnight"]]})
+
+
+def _mini(d: dict | None) -> "Mini":
+    if not d:
+        return Mini()
+    return Mini(**{k: v for k, v in _face(d).items() if k in Mini.__dataclass_fields__})
 
 
 def _habits_bundle() -> dict:
@@ -432,10 +445,27 @@ class DayItem:
     id: str = ""
     name: str = ""
     colour: str = ""
+    slug: str = ""
+    icon_kind: str = ""
+    icon: str = ""
     category: str = ""
     done: bool = False
     limit: bool = False
     count: int = 0
+
+
+@dataclasses.dataclass
+class Mini:
+    """A habit in one of the blocks at the top."""
+    id: str = ""
+    name: str = ""
+    colour: str = ""
+    slug: str = ""
+    category: str = ""
+    icon_kind: str = ""
+    icon: str = ""
+    done: bool = False
+    text: str = ""
 
 
 @dataclasses.dataclass
@@ -444,6 +474,9 @@ class HabitRow:
     colour: str = ""
     id: str = ""
     slug: str = ""
+    category: str = ""
+    icon_kind: str = ""
+    icon: str = ""
     limit: bool = False
     done_today: bool = False
     big: str = ""
@@ -487,6 +520,13 @@ class Cell:
 
 
 @dataclasses.dataclass
+class HabitGroup:
+    name: str = ""
+    colour: str = ""
+    rows: list[HabitRow] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
 class CategoryChip:
     name: str = ""
     colour: str = ""
@@ -517,6 +557,15 @@ class HabitsState(AppState):
     compare_data: list[dict[str, Any]] = []
     ticking: str = ""          # the habit being logged right now (its ID)
     fortnight_heads: list[str] = []
+    groups: list[HabitGroup] = []
+    today_title: str = ""
+    today_items: list[Mini] = []
+    week_title: str = ""
+    week_items: list[Mini] = []
+    restart: Mini = Mini()
+    has_restart: bool = False
+    restart_others: int = 0
+    _icons_tried: bool = False
     # the day window (click a day in the calendar)
     day_open: bool = False
     day_iso: str = ""
@@ -546,9 +595,24 @@ class HabitsState(AppState):
         self.subtitle = view["subtitle"]
         self.hints = [Hint(**h) for h in view["hints"]]
         self.rows = [_row(r) for r in view["habits"]]
+        groups: dict[str, HabitGroup] = {}
+        for r in self.rows:
+            groups.setdefault(r.category, HabitGroup(name=r.category, colour=r.colour)).rows.append(r)
+        self.groups = list(groups.values())
         self.fortnight_heads = view["fortnight_heads"]
+        self.today_title = view["today"]["title"]
+        self.today_items = [_mini(i) for i in view["today"]["items"]]
+        self.week_title = view["week"]["title"]
+        self.week_items = [_mini(i) for i in view["week"]["items"]]
+        self.has_restart = view["restart"] is not None
+        self.restart = _mini(view["restart"])
+        self.restart_others = (view["restart"] or {}).get("others", 0)
         if self.day_open:
             self._fill_day()
+        wanted = [r["icon"] for r in view["habits"] if r["icon_kind"] == "notion"]
+        if icons.missing(wanted) and not self._icons_tried:
+            self._icons_tried = True
+            return HabitsState.get_icons(wanted)
         self.weeks = [Week(label=w["label"],
                            cells=[Cell(**{**c, "habits": [DayHabit(**x) for x in c["habits"]]}) for c in w["cells"]])
                       for w in view["calendar"]]
@@ -703,12 +767,20 @@ class HabitsState(AppState):
         yield HabitsState.load
         yield HabitPage.open
 
+    @rx.event(background=True)
+    async def get_icons(self, names: list[str]):
+        """Save Notion's icons on this computer (once), then draw them in the habits' colours."""
+        if await icons.fetch(names):
+            yield HabitsState.load
+            yield HabitPage.open
+
     # ── the day window ─────────────────────────────────────────────────────
 
     def _fill_day(self):
         d = habits_data.day_items(_habits_bundle(), self.day_iso)
         self.day_label, self.day_future = d["label"], d["future"]
-        self.day_items = [DayItem(**i) for i in d["items"]]
+        self.day_items = [DayItem(**{k: v for k, v in _face(i).items() if k in DayItem.__dataclass_fields__})
+                          for i in d["items"]]
 
     @rx.event
     def open_day(self, iso: str):

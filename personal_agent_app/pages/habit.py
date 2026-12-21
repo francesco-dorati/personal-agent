@@ -4,7 +4,7 @@ import reflex as rx
 from ..layout import card, frame, sample_badge
 from ..state import HabitPage, HabitsState, LogLine, Stat
 from ..theme import C
-from .habits import TICK, check_button, confirm_dialog, day_dialog, state_badge, year_grid
+from .habits import TICK, check_button, confirm_dialog, day_dialog, habit_icon, state_badge, year_grid
 
 
 def stat(x: Stat) -> rx.Component:
@@ -20,7 +20,8 @@ def header() -> rx.Component:
                 href="/habits", id="pa-back", color="var(--gray-11)", underline="none",
                 _hover={"color": "var(--gray-12)"}),
         rx.hstack(
-            rx.box(width="14px", height="14px", border_radius="50%", background=h.colour, flex_shrink="0"),
+            rx.center(habit_icon(h, 22), width="40px", height="40px", border_radius="var(--radius-3)",
+                      background=h.colour + "1f"),
             rx.vstack(rx.heading(h.name, size="7", weight="bold"),
                       rx.text(HabitPage.habit_meta, size="2", color="var(--gray-11)"), spacing="1"),
             state_badge(h),

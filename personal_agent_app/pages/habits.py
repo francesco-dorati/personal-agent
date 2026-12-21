@@ -3,12 +3,90 @@ Everything shown comes from HabitsState (your data once fetched, invented sample
 import reflex as rx
 
 from ..layout import card, card_title, frame, page_header, sample_badge
-from ..state import CategoryChip, Cell, DayHabit, DayItem, Dot, HabitRow, HabitsState, Hint, Week
+from ..icons import FALLBACKS
+from ..state import CategoryChip, Cell, DayHabit, DayItem, Dot, HabitGroup, HabitRow, HabitsState, Hint, Mini, Week
 from ..theme import C, soft
 
 GREENS = [C["line"], "#3f5a3a", "#5b8a4f", "#7bb469", C["green"]]
 REDS = [C["line"], "#5a3330", "#8a4b45", "#b9605a", C["red"]]
 TICK = {"fill": C["muted"], "fontSize": 12}
+
+
+def habit_icon(h, size: int = 18) -> rx.Component:
+    """The habit's Notion icon, in its colour (or a stand-in for its category)."""
+    px = f"{size}px"
+    lucide = rx.match(h.icon, *[(name, rx.icon(name, size=size, color=h.colour)) for name in FALLBACKS],
+                      rx.icon("sprout", size=size, color=h.colour))
+    return rx.center(
+        rx.match(h.icon_kind,
+                 ("emoji", rx.text(h.icon, font_size=f"{size - 2}px", line_height="1")),
+                 ("img", rx.image(src=h.icon, width=px, height=px)),
+                 lucide),
+        width=px, height=px, flex_shrink="0")
+
+
+# ── the three blocks: today, this week, needs a restart ─────────────────────
+
+def tick(h, done=False) -> rx.Component:
+    busy = HabitsState.ticking == h.id
+    return rx.box(
+        rx.cond(busy, rx.spinner(size="1"),
+                rx.cond(done, rx.icon("check", size=13, color=C["ink"]), rx.icon("check", size=13, color=h.colour))),
+        width="24px", height="24px", border_radius="50%", display="flex", align_items="center",
+        justify_content="center", flex_shrink="0", border="2px solid", border_color=h.colour,
+        background=rx.cond(done, h.colour, "transparent"), cursor="pointer", title="Done today?",
+        _hover={"filter": "brightness(1.2)"},
+        on_click=HabitsState.press(h.id, h.name, h.colour).stop_propagation.prevent_default)
+
+
+def mini_line(m: Mini) -> rx.Component:
+    return rx.hstack(
+        habit_icon(m, 16),
+        rx.link(m.name, href="/habits/" + m.slug, size="2", color="var(--gray-12)", underline="none",
+                flex="1", white_space="nowrap", overflow="hidden", text_overflow="ellipsis",
+                _hover={"color": "var(--gray-12)", "text_decoration": "underline"}),
+        rx.cond(m.text != "", rx.text(m.text, size="1", color="var(--gray-10)", white_space="nowrap")),
+        tick(m, m.done),
+        align="center", spacing="2", width="100%")
+
+
+def restart_line(m: Mini) -> rx.Component:
+    return rx.hstack(
+        habit_icon(m, 22),
+        rx.vstack(rx.link(m.name, href="/habits/" + m.slug, size="3", weight="bold", color="var(--gray-12)",
+                          underline="none", _hover={"color": "var(--gray-12)", "text_decoration": "underline"}),
+                  rx.text(m.text, size="1", color="var(--gray-10)"), spacing="0", flex="1"),
+        tick(m), align="center", spacing="3", width="100%")
+
+
+def block(title: str, colour: str, subtitle, body) -> rx.Component:
+    return card(rx.vstack(
+        rx.hstack(rx.text(title, size="2", weight="bold", color=colour), rx.spacer(),
+                  rx.text(subtitle, size="1", color="var(--gray-10)"), width="100%", align="center"),
+        body, spacing="3", width="100%"), height="100%", border_top="3px solid", border_top_color=colour)
+
+
+def blocks() -> rx.Component:
+    s = HabitsState
+    today = block("Today", C["green"], s.today_title,
+                  rx.vstack(rx.foreach(s.today_items, mini_line),
+                            rx.cond(s.today_items.length() == 0,
+                                    rx.text("No daily habits", size="2", color="var(--gray-10)")),
+                            spacing="2", width="100%"))
+    week = block("This week", C["azure"], s.week_title,
+                 rx.vstack(rx.foreach(s.week_items[:4], mini_line),
+                           rx.cond(s.week_items.length() > 4,
+                                   rx.text("+" + (s.week_items.length() - 4).to_string() + " more", size="1",
+                                           color="var(--gray-10)")),
+                           rx.cond(s.week_items.length() == 0,
+                                   rx.text("Every weekly target met", size="2", color="var(--gray-10)")),
+                           spacing="2", width="100%"))
+    restart = block("Needs a restart", C["red"],
+                    rx.cond(s.restart_others > 0, "+" + s.restart_others.to_string() + " more quiet", ""),
+                    rx.cond(s.has_restart,
+                            restart_line(s.restart),
+                            rx.text("Nothing has gone quiet", size="2", color="var(--gray-10)")))
+    return rx.grid(today, week, restart, columns=rx.breakpoints(initial="1", md="3"), spacing="4", width="100%")
 
 
 def hint(h: Hint) -> rx.Component:
@@ -168,7 +246,8 @@ def fortnight(r: HabitRow) -> rx.Component:
 def habit_card(r: HabitRow) -> rx.Component:
     return rx.link(
         card(rx.vstack(
-            rx.hstack(rx.text(r.name, size="3", weight="bold", white_space="nowrap", overflow="hidden",
+            rx.hstack(habit_icon(r, 18),
+                      rx.text(r.name, size="3", weight="bold", white_space="nowrap", overflow="hidden",
                               text_overflow="ellipsis", flex="1", min_width="0"),
                       check_button(r), align="center", width="100%", spacing="2"),
             rx.hstack(state_badge(r), rx.spacer(),
@@ -202,13 +281,21 @@ def confirm_dialog() -> rx.Component:
         open=HabitsState.confirm_open, on_open_change=HabitsState.set_confirm_open)
 
 
+def group(g: HabitGroup) -> rx.Component:
+    return rx.vstack(
+        rx.text(g.name, size="2", weight="bold", color="var(--gray-10)"),
+        rx.grid(rx.foreach(g.rows, habit_card), columns=rx.breakpoints(initial="2", md="3", lg="4"),
+                spacing="4", width="100%"),
+        spacing="2", width="100%")
+
+
 # ── one day ────────────────────────────────────────────────────────────────
 
 def day_item(i: DayItem) -> rx.Component:
     busy = HabitsState.ticking == i.id
     locked = i.done & ~i.limit
     return rx.hstack(
-        rx.box(width="8px", height="8px", border_radius="50%", background=i.colour, flex_shrink="0"),
+        habit_icon(i, 16),
         rx.text(i.name, size="3", flex="1"),
         rx.cond(i.limit & (i.count > 0), rx.hstack(
             rx.text(i.count.to_string() + "×", size="1", color="var(--gray-10)"),
@@ -284,8 +371,7 @@ def habits() -> rx.Component:
     return frame(
         "habits",
         page_header("habits", "Since " + HabitsState.since, rx.cond(HabitsState.sample, sample_badge())),
-        rx.grid(rx.foreach(HabitsState.hints, hint), columns=rx.breakpoints(initial="1", md="3"),
-                spacing="4", width="100%"),
+        blocks(),
         day_dialog(),
         confirm_dialog(),
         filters(),
