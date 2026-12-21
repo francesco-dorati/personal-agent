@@ -40,7 +40,7 @@ REQUIRED_FIELDS = ("Name", "Operation", "Status", "Target Database ID", "Target 
                    "Before", "Preview", "Reason / Evidence", "Proposed By", "Batch ID")
 
 WRITABLE = {"title", "rich_text", "number", "checkbox", "select", "status", "multi_select",
-            "date", "relation", "url", "email", "phone_number"}
+            "date", "relation", "url", "email", "phone_number", "files"}
 INACTIVE_ORDER = ("inactive", "archived", "dropped", "closed", "abandoned", "cancelled", "canceled", "declined")
 
 # Goals and questions are the user's to close or re-date: such changes need `confirmed=True`.
@@ -154,11 +154,13 @@ def _canon_date(ws: Workspace, value: Any) -> dict | None:
     return {"start": start, "end": _date_one(ws, end)}
 
 
-def _option(db: Database, prop: Property, value: Any) -> str:
+def _option(db: Database, prop: Property, value: Any, new_ok: bool = False) -> str:
     wanted = str(value).strip().lower()
     for option in prop.options:
         if option.name.lower() == wanted:
             return option.name
+    if new_ok and str(value).strip():                   # an import may add options (Notion creates them)
+        return str(value).strip().replace(",", " ")[:100]
     raise QueryError(f"'{value}' is not an option of {db.name} › {prop.name}. Options: "
                      f"{', '.join(o.name for o in prop.options)}. New options are never created: ask the user to add it.")
 
@@ -194,7 +196,8 @@ def _resolve_item(ws: Workspace, target: Database, ref: str) -> tuple[str, str]:
     raise QueryError(f"'{ref}' could be several {target.name} items: {options}. Use the ID.")
 
 
-def _canon(ws: Workspace, reg: Registry, db: Database, prop: Property, raw: Any, total: int) -> Any:
+def _canon(ws: Workspace, reg: Registry, db: Database, prop: Property, raw: Any, total: int,
+           new_options: bool = False) -> Any:
     """The plain value stored in the proposal: select names as written in Notion, dates as ISO strings,
     relations as page IDs (or '$ref:N' for the Nth change of the batch)."""
     kind = prop.type
@@ -203,7 +206,14 @@ def _canon(ws: Workspace, reg: Registry, db: Database, prop: Property, raw: Any,
     if raw is None:
         if kind in ("title", "status"):
             raise QueryError(f"{db.name} › {prop.name} cannot be cleared.")
-        return [] if kind in ("relation", "multi_select") else None
+        return [] if kind in ("relation", "multi_select", "files") else None
+    if kind == "files":                                   # files by address (external files), never uploads
+        urls = raw if isinstance(raw, list) else re.split(r"[;\s]+", str(raw))
+        urls = [str(u).strip() for u in urls if str(u).strip()]
+        bad = [u for u in urls if not re.match(r"^https?://", u)]
+        if bad:
+            raise QueryError(f"{db.name} › {prop.name} takes file addresses (https://…), got {bad[0]!r}.")
+        return urls
     if kind in ("title", "rich_text", "url", "email", "phone_number"):
         text = str(raw).strip()
         if kind == "title" and not text:
@@ -226,10 +236,10 @@ def _canon(ws: Workspace, reg: Registry, db: Database, prop: Property, raw: Any,
             return False
         raise QueryError(f"{db.name} › {prop.name} expects true or false, got {raw!r}.")
     if kind in ("select", "status"):
-        return _option(db, prop, raw)
+        return _option(db, prop, raw, new_options and kind == "select")
     if kind == "multi_select":
         values = raw if isinstance(raw, list) else str(raw).split(",")
-        return [_option(db, prop, v) for v in values if str(v).strip()]
+        return [_option(db, prop, v, new_options) for v in values if str(v).strip()]
     if kind == "date":
         return _canon_date(ws, raw)
     target = reg.database_by_id(prop.relation_to)          # relation
@@ -274,6 +284,9 @@ def _to_notion(prop: Property, value: Any, refmap: dict, batch: str) -> dict:
         return {"status": {"name": value}}
     if kind == "multi_select":
         return {"multi_select": [{"name": v} for v in value or []]}
+    if kind == "files":
+        return {"files": [{"name": (u.rsplit("/", 1)[-1] or "file")[:100], "type": "external", "external": {"url": u}}
+                          for u in value or []]}
     if kind == "date":
         if not value:
             return {"date": None}
@@ -321,7 +334,7 @@ def _edit_text(ws: Workspace, reg: Registry, prop: Property, value: Any) -> str:
     if prop.type == "relation":
         target = reg.database_by_id(prop.relation_to)
         return "; ".join(f"${str(v)[5:]}" if str(v).startswith("$ref:") else ws.names.name_of(target, v) for v in value)
-    if prop.type == "multi_select":
+    if prop.type in ("multi_select", "files"):
         return "; ".join(value)
     return format_value(value)
 
@@ -335,6 +348,8 @@ def _parse_edit(prop: Property, text: str) -> Any:
         return [t.strip() for t in text.split(";") if t.strip()]
     if prop.type == "multi_select":
         return [t.strip() for t in re.split(r"[;,]", text) if t.strip()]
+    if prop.type == "files":
+        return [t.strip() for t in re.split(r"[;\s]+", text) if t.strip()]
     if prop.type == "date":
         parts = re.split(r"\s*(?:→|->|\bto\b)\s*", text, maxsplit=1)
         return {"start": parts[0].strip(), "end": parts[1].strip() if len(parts) > 1 and parts[1].strip() else None}
@@ -517,7 +532,8 @@ def _prepare(ws: Workspace, reg: Registry, n: int, change: Any, source: str, tot
         props = {}
         for key, value in raw.items():
             prop = resolve_property(db, key)
-            props[prop.name] = _canon(ws, reg, db, prop, value, total)
+            props[prop.name] = _canon(ws, reg, db, prop, value, total,
+                                      new_options=bool(change.get("new_options")) and source == "import")
         body = change.get("body")
         if body is not None and not isinstance(body, str):
             raise QueryError("`body` must be a Markdown string.")

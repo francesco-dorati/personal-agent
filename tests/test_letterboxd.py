@@ -4,7 +4,9 @@
 """
 from __future__ import annotations
 
+import os
 import unittest
+from unittest import mock
 
 import test_proposals as tp
 from personal_agent import letterboxd
@@ -14,9 +16,14 @@ MOVIES = "b" * 32
 if not any(d.data_source_id == MOVIES for d in tp.REGISTRY.databases):
     tp.REGISTRY.databases.append(tp.database("Movies", ["Content", "Collections"], MOVIES, [
         tp.prop("Name", "title"), tp.prop("ID", "unique_id", prefix="MOV"), tp.prop("Rating", "number"),
-        tp.prop("Last Watched", "date"), tp.prop("Comment", "rich_text")]))
+        tp.prop("Last Watched", "date"), tp.prop("Comment", "rich_text"), tp.prop("Year", "number"),
+        tp.prop("Director", "multi_select"), tp.prop("Country", "multi_select"), tp.prop("Runtime", "number"),
+        tp.prop("Genres", "multi_select", ["Drama"]), tp.prop("Original Language", "select"),
+        tp.prop("Poster", "files")]))
     tp.TYPES[MOVIES] = {"Name": "title", "ID": "unique_id", "Rating": "number", "Last Watched": "date",
-                        "Comment": "rich_text"}
+                        "Comment": "rich_text", "Year": "number", "Director": "multi_select",
+                        "Country": "multi_select", "Runtime": "number", "Genres": "multi_select",
+                        "Original Language": "select", "Poster": "files"}
     tp.PREFIX[MOVIES] = {"ID": "MOV"}
 
 
@@ -65,7 +72,8 @@ class LetterboxdTests(unittest.TestCase):
         self.ws.seed(MOVIES, Name="Paris, Texas", Rating=3.5, **{"Last Watched": {"start": "2026-10-25"}})
 
     def sync(self, text=FEED, **kw):
-        return letterboxd.sync(self.ws, "someone", fetcher=lambda user: text, **kw)
+        with mock.patch.dict(os.environ, {"TMDB_API_KEY": "", "PERSONAL_AGENT_ENV": "/nonexistent"}):
+            return letterboxd.sync(self.ws, "someone", fetcher=lambda user: text, **kw)
 
     def queue(self):
         return [{k: decode(v) for k, v in p["properties"].items()} for p in self.ws.pages_of(tp.QUEUE)]
@@ -85,12 +93,17 @@ class LetterboxdTests(unittest.TestCase):
         self.assertTrue(all(r["Status"] == "PENDING" for r in rows))
         self.assertTrue(all(r["Proposed By"] == "letterboxd" for r in rows))
         names = sorted(r["Name"] for r in rows)
-        self.assertEqual(names, ["Create Movies: Come and See", "Update Movies: Paris, Texas",
-                                 "Update Movies: The Odissey"])          # Arrival already matches
+        self.assertEqual(names, ["Create Movies: Come and See", "Update Movies: Arrival",
+                                 "Update Movies: Paris, Texas", "Update Movies: The Odissey"])
+        arrival = next(r["Preview"] for r in rows if r["Name"] == "Update Movies: Arrival")
+        self.assertNotIn("Rating", arrival)                                # only its empty Year and Poster
+        self.assertIn("Year: (empty) → 2016", arrival)
         movies = [decode(p["properties"]["Name"]) for p in self.ws.pages_of(MOVIES)]
         self.assertNotIn("Come and See", movies)                           # nothing written yet
         previews = {r["Name"]: r["Preview"] for r in rows}
-        self.assertIn("4.5", previews["Update Movies: Paris, Texas"])     # the rewatch's rating and date
+        self.assertIn("4.5", previews["Update Movies: Paris, Texas"])
+        self.assertIn("Year: 1985", previews["Create Movies: Come and See"])          # from the feed, no TMDB
+        self.assertIn("https://a.ltrbxd.com/poster.jpg", previews["Create Movies: Come and See"])     # the rewatch's rating and date
         self.assertIn("2026-12-15", previews["Update Movies: Paris, Texas"])
         self.assertIn("The Odyssey", previews["Update Movies: The Odissey"])   # Letterboxd's spelling
         self.assertIn("Unforgettable", previews["Create Movies: Come and See"])
@@ -98,8 +111,8 @@ class LetterboxdTests(unittest.TestCase):
     def test_each_entry_is_proposed_once(self):
         self.sync()
         out = self.sync()
-        self.assertIn("nothing new", out)
-        self.assertEqual(len(self.queue()), 3)
+        self.assertIn("already matches", out)
+        self.assertEqual(len(self.queue()), 4)
 
     def test_a_new_rating_is_proposed_again(self):
         self.sync()
@@ -107,7 +120,24 @@ class LetterboxdTests(unittest.TestCase):
                                "<letterboxd:memberRating>5.0</letterboxd:memberRating>\n      <tmdb:movieId>329865")
         self.sync(changed)
         names = [r["Name"] for r in self.queue()]
-        self.assertIn("Update Movies: Arrival", names)
+        self.assertEqual(names.count("Update Movies: Arrival"), 2)           # the new rating, in a new batch
+
+    def test_applied_with_new_options_and_a_poster(self):
+        def tmdb(path, params=None):
+            return {"title": "Come and See", "release_date": "1985-10-17", "runtime": 142,
+                    "original_language": "ru", "spoken_languages": [{"iso_639_1": "ru", "english_name": "Russian"}],
+                    "genres": [{"name": "Drama"}, {"name": "War"}], "production_countries": [{"name": "Soviet Union"}],
+                    "poster_path": "/p.jpg", "credits": {"crew": [{"job": "Director", "name": "Elem Klimov"}]}}
+        letterboxd.sync(self.ws, "someone", fetcher=lambda user: FEED, tmdb=tmdb)
+        num = next(int(r["ID"]) for r in self.queue() if r["Name"] == "Create Movies: Come and See")
+        letterboxd.proposals.approve(self.ws, [num], approved_by="yes")
+        out = letterboxd.proposals.apply(self.ws, [num])
+        self.assertIn("created", out)
+        page = next(p for p in self.ws.pages_of(MOVIES) if decode(p["properties"]["Name"]) == "Come and See")
+        self.assertEqual(page["properties"]["Poster"]["files"][0]["external"]["url"],
+                         "https://image.tmdb.org/t/p/w500/p.jpg")
+        self.assertEqual(decode(page["properties"]["Genres"]), ["Drama", "War"])   # "War" is a new option
+        self.assertEqual(decode(page["properties"]["Original Language"]), "Russian")
 
     def test_dry_run_writes_nothing(self):
         out = self.sync(dry_run=True)
@@ -125,6 +155,38 @@ class LetterboxdTests(unittest.TestCase):
             letterboxd.sync(self.ws, None, dry_run=True, fetcher=lambda user: seen.append(user) or FEED)
         os.unlink(f.name)
         self.assertEqual(seen, ["someone"])
+
+    def test_tmdb_fills_what_is_empty(self):
+        calls = []
+
+        def tmdb(path, params=None):
+            calls.append((path, dict(params or {})))
+            if path == "/search/movie":
+                return {"results": [{"id": 999}]}
+            ident = path.rsplit("/", 1)[-1]
+            return {"title": {"25237": "Come and See", "999": "Stalker"}.get(ident, "Film"),
+                    "release_date": "1979-05-25" if ident == "999" else "1985-10-17", "runtime": 142,
+                    "original_language": "ru", "spoken_languages": [{"iso_639_1": "ru", "english_name": "Russian"}],
+                    "genres": [{"name": "Drama"}, {"name": "War"}],
+                    "production_countries": [{"name": "Soviet Union"}],
+                    "poster_path": "/p.jpg", "credits": {"crew": [{"job": "Director", "name": "Elem Klimov"},
+                                                                  {"job": "Writer", "name": "Ales Adamovich"}]}}
+        self.ws.seed(MOVIES, Name="Stalker", Rating=3.5)                 # not in the diary
+        out = letterboxd.sync(self.ws, "someone", fetcher=lambda user: FEED, tmdb=tmdb)
+        self.assertIn("Proposed", out)
+        rows = {r["Name"]: r for r in self.queue()}
+        come = rows["Create Movies: Come and See"]["Preview"]
+        for text in ("Director: Elem Klimov", "Runtime: 142", "Genres: Drama, War", "Original Language: Russian",
+                     "Country: Soviet Union", "image.tmdb.org/t/p/w500/p.jpg"):
+            self.assertIn(text, come)
+        self.assertIn("Update Movies: Stalker", rows)                     # found on TMDB by name
+        self.assertIn(("/search/movie", {"query": "Stalker", "include_adult": "false"}), calls)
+        self.assertIn("check it", rows["Update Movies: Stalker"]["Reason / Evidence"])
+        arrival = rows["Update Movies: Arrival"]["Preview"]                # only the empty fields
+        self.assertIn("Runtime: (empty) → 142", arrival)
+        self.assertNotIn("Rating", arrival)
+        again = letterboxd.sync(self.ws, "someone", fetcher=lambda user: FEED, tmdb=tmdb)
+        self.assertIn("already matches", again)                           # proposed once, whatever is decided
 
     def test_needs_a_username(self):
         with self.assertRaises(letterboxd.QueryError):

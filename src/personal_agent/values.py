@@ -48,8 +48,8 @@ def decode(prop: dict) -> Any:
         return value
     if kind == "place":
         return value.get("name") or value.get("address")
-    if kind == "files":
-        return [f.get("name") for f in value] or None
+    if kind == "files":                                 # files by address show their address
+        return [(f.get("external") or {}).get("url") or f.get("name") for f in value] or None
     return None
 
 

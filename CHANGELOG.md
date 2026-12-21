@@ -4,6 +4,16 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- `sync_letterboxd` can fill film details from TMDB (themoviedb.org) when `TMDB_API_KEY` is
+  set in `.env` (the v3 API key or the v4 read access token): Year, Director, Country,
+  Runtime, Genres, Original Language and Poster, where Movies has these properties and they
+  are empty. Films in Movies that aren't in the diary are looked up by name (marked "check
+  it"). Still proposals only. Imports may create new select options. Proposals can now set
+  a files property to file addresses (external files), and file properties read back as
+  their address. Structure: add those properties to Movies (Director, Country, Genres as
+  multi-select; Original Language as select; Year, Runtime as numbers; Poster as files), then
+  `overview(refresh=true)`.
+
 - New tool `sync_letterboxd(user?)`: reads your public Letterboxd diary (its RSS feed) and
   proposes the Movies changes it implies (new films; for known ones a different rating, a
   later watch, a Comment from your review, or Letterboxd's spelling of the name). Only
