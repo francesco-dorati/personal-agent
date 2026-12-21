@@ -75,7 +75,7 @@ class LetterboxdTests(unittest.TestCase):
         self.assertEqual(len(entries), 5)                       # the list is left out
         come = entries[0]
         self.assertEqual((come["title"], come["date"], come["rating"]), ("Come and See", "2026-12-12", 4.0))
-        self.assertEqual(come["review"], "Hard to watch.\n\nUnforgettable.")
+        self.assertEqual(come["review"], "Hard to watch. Unforgettable.")
         self.assertTrue(entries[3]["rewatch"])
 
     def test_proposes_only_what_differs(self):

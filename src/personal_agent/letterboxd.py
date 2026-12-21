@@ -46,8 +46,8 @@ def _local(tag: str) -> str:
 
 
 def _review(description: str) -> str:
-    """The review text from an item's description (its paragraphs, minus the poster and the
-    'Watched on …' line)."""
+    """The review text from an item's description (its paragraphs joined, minus the poster and
+    the 'Watched on …' line)."""
     paras = re.findall(r"<p>(.*?)</p>", description or "", re.S)
     out = []
     for p in paras:
@@ -55,7 +55,7 @@ def _review(description: str) -> str:
         if not text or re.match(r"^(Watched|Rewatched) on ", text) or "This review may contain spoilers" in text:
             continue
         out.append(text)
-    return "\n\n".join(out)
+    return " ".join(out)                     # one line: queue rows keep values on one line
 
 
 def parse(xml_text: str) -> list[dict]:
