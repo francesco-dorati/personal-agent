@@ -212,6 +212,7 @@ class AppState(rx.State):
         yield AboutState.load
         yield HobbiesState.load
         yield ReviewState.load
+        yield HobbiesState.sync_letterboxd(False)
         if missing:
             yield rx.toast.info(", ".join(missing), title="Not found in your workspace")
 
@@ -1307,10 +1308,16 @@ class HobbiesState(AppState):
     film_avg: str = ""
     film_month: int = 0
     per_month: list[dict[str, Any]] = []
+    syncing: bool = False
+    sync_note: str = ""
     _icons_tried: bool = False
 
     @rx.event
     def load(self):
+        note = (live.load_cache("letterboxd") or {})
+        if note.get("at") and not self.sync_note:
+            when = time.strftime("%-d %b, %H:%M", time.localtime(note["at"]))
+            self.sync_note = f"Synced {when}" if note.get("ok") else ""
         saved = live.load_cache("hobbies") if live.configured() else None
         from . import hobbies_data
         view = hobbies_data.analyze(saved, _habits_bundle()) if saved else {"has_data": False}
@@ -1336,6 +1343,44 @@ class HobbiesState(AppState):
     async def get_icons(self, names: list[str]):
         if await icons.fetch(names):
             yield HobbiesState.load
+
+    @rx.event(background=True)
+    async def sync_letterboxd(self, asked: bool = True):
+        """Letterboxd → Movies, as proposals in To review. On its own after a refresh (at most
+        every 6 hours, quietly), or when you press Sync."""
+        async with self:
+            if self.syncing or not live.configured():
+                if asked and not live.configured():
+                    yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            last = (live.load_cache("letterboxd") or {}).get("at", 0)
+            if not asked and time.time() - last < 6 * 3600:
+                return
+            self.syncing = True
+        try:
+            message = await live.sync_letterboxd()
+            ok = True
+        except live.ServerError as err:
+            message, ok = str(err), False
+        live.save_cache("letterboxd", {"at": time.time(), "message": message[:500], "ok": ok})
+        async with self:
+            self.syncing = False
+            self.sync_note = message.splitlines()[0][:140] if message else ""
+        proposed = ok and message.startswith("Proposed")
+        if proposed:
+            n = message.split()[1] if len(message.split()) > 1 else ""
+            yield rx.toast.success("Waiting in To review for your approval", title=f"Letterboxd: {n} change(s)")
+            try:
+                bundles = await live.fetch_all(["review"])
+                live.save_cache("review", bundles["review"])
+            except live.ServerError:
+                pass
+            yield ReviewState.load
+        elif asked:
+            if ok:
+                yield rx.toast.info(message.splitlines()[0][:200], title="Letterboxd")
+            else:
+                yield rx.toast.error(message[:300], title="Couldn't sync Letterboxd")
 
 
 # ── To review ──────────────────────────────────────────────────────────────

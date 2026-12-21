@@ -76,8 +76,8 @@ def _batch_when(batch: str) -> str:
 
 def _reason(text: str) -> str:
     """The reason as written when proposed (later notes, like '[time] approved …' or
-    '[source: assistant]', dropped)."""
-    keep = [line for line in (text or "").splitlines() if not re.match(r"^\[(\d{4}-\d\d-\d\d|source:)", line.strip())]
+    '[source: assistant]' or the Letterboxd sync's own bookkeeping, dropped)."""
+    keep = [line for line in (text or "").splitlines() if not re.match(r"^\[(\d{4}-\d\d-\d\d|source:|letterboxd:)", line.strip())]
     return "\n".join(keep).strip()
 
 

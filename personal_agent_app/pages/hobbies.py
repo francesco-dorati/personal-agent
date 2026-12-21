@@ -112,8 +112,15 @@ def movies() -> rx.Component:
         spacing="4", width="100%")
     right = rx.vstack(rx.foreach(s.films, film_line), spacing="0", width="100%", max_height="340px",
                       overflow_y="auto")
+    sync = rx.hstack(
+        rx.cond(s.sync_note != "", rx.text(s.sync_note, size="1", color="var(--gray-9)", max_width="420px",
+                                           white_space="nowrap", overflow="hidden", text_overflow="ellipsis")),
+        rx.button(rx.icon("refresh-cw", size=13), "Sync from Letterboxd", size="1", variant="soft",
+                  color_scheme="gray", loading=s.syncing, on_click=HobbiesState.sync_letterboxd(True),
+                  title="New films and ratings from your Letterboxd diary go to To review"),
+        align="center", spacing="3")
     return card(rx.vstack(
-        card_title("Movies"),
+        rx.hstack(card_title("Movies"), rx.spacer(), sync, width="100%", align="center"),
         rx.grid(left, right, grid_template_columns=rx.breakpoints(initial="1fr", md="2fr 3fr"),
                 gap="var(--space-6)", width="100%"),
         spacing="4", width="100%"), width="100%")

@@ -239,6 +239,11 @@ async def reject(ids: list[int], reason: str = "") -> str:
                         "The server refused to decline")
 
 
+async def sync_letterboxd() -> str:
+    """Ask the server to propose Movies changes from your Letterboxd diary (proposals only)."""
+    return await _write("sync_letterboxd", {}, "The server couldn't read Letterboxd")
+
+
 async def _guarded(result: dict, name: str, call):
     """Run one database's request: a missing database or a problem with it (say, a renamed
     property) is noted in the bundle instead of failing the whole refresh."""

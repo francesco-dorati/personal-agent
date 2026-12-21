@@ -32,7 +32,7 @@ class Review(unittest.TestCase):
 """
         bundle = {"rows": {"pending": [{"id": "AQ-7", "page_id": "a" * 32, "title": "Update Goals: Run a marathon",
                                         "properties": {"Batch ID": "B-20261201-0800-ab", "Reason / Evidence":
-                                                       "User: \"done!\"\n[source: me]\n[2026-12-02 10:00] noted"}}],
+                                                       "User: \"done!\"\n[letterboxd: e1@4]\n[source: me]\n[2026-12-02 10:00] noted"}}],
                            "done": [{"id": "AQ-6", "page_id": "b" * 32, "title": "Create Books: Dune",
                                      "properties": {"Applied At": {"start": "2026-12-01T09:00:00.000Z"},
                                                     "Reason / Evidence": "asked"}},

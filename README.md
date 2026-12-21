@@ -47,7 +47,10 @@ terminal version is on `tui`.
   linked habit and how long since you did it (click it to open the habit), and its
   goal; Reading, your Books by shelf (reading now, want to read, finished, abandoned)
   with your verdicts; Movies, the films you watched with ratings and comments, your
-  average and films per month.
+  average and films per month. "Sync from Letterboxd" (and, quietly, every refresh at
+  most every 6 hours) asks the server's `sync_letterboxd` for the Movies changes your
+  Letterboxd diary implies: they arrive in To review, nothing is written until you
+  approve. The server needs `LETTERBOXD_USER` in its .env.
 - **About me**: who you are, your four directions, what matters (priorities by
   group and time horizon), limits on a 12-month timeline, preferences, and how
   the assistant should behave; each card opens its own page.
