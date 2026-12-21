@@ -47,6 +47,9 @@ def tmdb(path, params=None):
         return {"results": [{"id": 500}]} if params["query"] == "Wong Kar-wai" else {"results": []}
     if path == "/person/500/movie_credits":
         return {"crew": [{"id": i, "job": "Director", "vote_count": 900} for i in (10, 1, 20, 21)]}
+    if path == "/movie/top_rated":
+        page = {1: [24, 13, 1, 12, 20], 2: [11]}.get(params["page"], [])
+        return {"results": [{"id": i, "vote_count": 0 if i == 11 else 5000} for i in page]}
     if path.endswith("/recommendations"):
         return {"results": [{"id": i} for i in (10, 11, 12, 13, 3)]}
     ident = int(path.split("/")[2])
@@ -83,13 +86,14 @@ class SuggestTests(unittest.TestCase):
         self.assertGreater(mood["score"], out["rows"][0]["films"][1]["score"] + 0.5)
         self.assertEqual(mood["link"], "https://boxd.it/w1")
 
-    def test_rows_by_kind(self):
+    def test_three_rows(self):
         out, rows = self.rows()
+        self.assertEqual(list(rows), ["From your watchlist", "Best matches for you",
+                                      "All-time greats you haven't seen"])
+        # seen (Come and See, Happy Together), on the watchlist (In the Mood) or too few votes: left out
+        self.assertEqual(sorted(rows["All-time greats you haven't seen"]), ["Old Love", "War Hours"])
+        self.assertFalse(set(rows["Best matches for you"]) & set(rows["All-time greats you haven't seen"]))
         self.assertEqual(rows["Best matches for you"][0], "2046")
-        self.assertIn("Because you loved Happy Together", rows)
-        self.assertEqual(rows["More from Wong Kar-wai"], ["2046"]) if "More from Wong Kar-wai" in rows else None
-        self.assertNotIn("In the Mood for Love", rows["Best matches for you"])            # on the watchlist
-        self.assertIn("Classics", rows) if len([f for f in FILMS.values() if f[1] < 1970]) >= 3 else None
         model = out["model"]
         self.assertEqual(model["films"], 6)
         self.assertIn(model["leans_on"], suggest.PRESETS)
@@ -97,7 +101,7 @@ class SuggestTests(unittest.TestCase):
 
     def test_mood_and_runtime(self):
         _, rows = self.rows(mood="intense")
-        self.assertEqual(rows["Best matches for you"][0], "War Hours")
+        self.assertEqual(rows["All-time greats you haven't seen"][0], "War Hours")
         out, _ = self.rows(max_runtime=100)
         self.assertTrue(all((f["runtime"] or 0) <= 100 for r in out["rows"] for f in r["films"]))
 

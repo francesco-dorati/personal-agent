@@ -424,8 +424,8 @@ def movie_suggestions(
     max_runtime: Annotated[int | None, Field(description="Optional: longest runtime in minutes.")] = None,
     limit: Annotated[int, Field(description="Films per row (at most 30).")] = 12,
 ) -> str:
-    """What to watch next, as JSON `rows` (From your watchlist, Best matches, Because you loved
-    …, More from …, a genre, Hidden gems, Classics), each film with `score` (the rating the user
+    """What to watch next, as JSON `rows` (From your watchlist, Best matches for you, All-time
+    greats you haven't seen: from TMDB's 500 highest-rated films), each film with `score` (the rating the user
     would likely give it) and `why` ("Like Happy Together (5★): Wong Kar-wai, Hong Kong"), plus
     `model` (how many ratings it learned from, what it leans on, its typical error). A model of
     the user's taste fitted on their Movies ratings: genres, themes (TMDB keywords), director,

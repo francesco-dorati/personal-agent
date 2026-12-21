@@ -7,8 +7,9 @@ Structure and behaviour changes that existing users need to apply.
 - `movie_suggestions` now ranks with a model that learns the user's taste: kernel ridge
   regression on their Movies ratings over what each film is made of (genres, TMDB keywords,
   director, writers, cast, cinematographer, composer, country, language, decade, length), its
-  settings chosen by leave-one-out error on every run. It answers in `rows` (From your
-  watchlist, Best matches, Because you loved …, More from …, a genre, Hidden gems, Classics)
+  settings chosen by leave-one-out error on every run. It answers in three `rows` (From your
+  watchlist, Best matches for you, All-time greats you haven't seen: from TMDB's 500
+  highest-rated films with at least 1000 votes)
   with `why` per film ("Like Happy Together (5★): Wong Kar-wai") and `model` (ratings used,
   typical error, and how far off it was on suggestions the user later rated). `watchlist` and
   `new` are still sent for older apps.

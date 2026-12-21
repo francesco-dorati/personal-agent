@@ -17,11 +17,12 @@ It learns: every film you rate refits it; "not for me" on a suggestion counts as
 and each suggestion's prediction is kept, so when you later rate a suggested film, its error
 shows how well the model has been doing (`model.track`).
 
-Candidates: your watchlist, TMDB's recommendations for your best-rated films and other films by
-the directors you rate highest; films already in Movies (and dismissed ones) are left out. They
-come back in rows: your watchlist, the best matches, "Because you loved …", "More from …", your
-best genre, hidden gems and classics. TMDB answers are cached for a week on the server, so only
-the first run is slow. Data from TMDB (themoviedb.org).
+Three rows come back: your watchlist; the best matches among new films (TMDB's recommendations
+for your best-rated films and other films by the directors you rate highest); and "All-time
+greats you haven't seen", from TMDB's 500 highest-rated films (Letterboxd has no public API for
+its Top 500), each row ranked by the model. Films already in Movies, and dismissed ones, are
+left out. TMDB answers are cached for a week on the server, so only the first run is slow.
+Data from TMDB (themoviedb.org).
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ import hashlib
 import json
 import math
 import time
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import Path
 from statistics import mean
 from typing import Any, Callable
@@ -40,6 +41,8 @@ from .values import decode
 from .workspace import Workspace
 
 CACHE_DAYS = 7
+CANON_PAGES = 25                  # TMDB's top rated, 20 a page: the 500 best-rated films
+CANON_MIN_VOTES = 1000            # a film many people have rated, not a niche favourite
 MAX_TRAIN = 150                   # most recent rated films the model fits on (pure Python: keep it quick)
 LAMBDAS = (0.3, 1.0, 3.0)
 PRESETS = {                       # how much each kind of thing counts
@@ -407,66 +410,59 @@ def suggestions(ws: Workspace, mood: str = "", max_runtime: int | None = None, l
         # new films: recommendations for your best, and your favourite directors' other films
         loved = sorted((f for f in train if f["rating"] >= 4.5 and f["tmdb"] in by_id),
                        key=lambda f: (-f["rating"], f["title"]))[:10]
-        because: dict[int, list[int]] = {}
         pool: set[int] = set()
         for f in loved:
             try:
                 recs = get(f"/movie/{f['tmdb']}/recommendations", {}).get("results") or []
             except QueryError:
                 continue
-            because[f["tmdb"]] = [r["id"] for r in recs[:10]]
-            pool.update(because[f["tmdb"]])
+            pool.update(r["id"] for r in recs[:10])
         directors: Counter = Counter()
         for f in train:
             for d in f["directors"]:
                 directors[d] += f["rating"] - model.mean
         top_dirs = [d for d, v in directors.most_common(4) if v > 0]
-        by_director: dict[str, list[int]] = {}
         for name in top_dirs:
             try:
                 people = get("/search/person", {"query": name}).get("results") or []
                 credits = (get(f"/person/{people[0]['id']}/movie_credits", {}).get("crew") or []) if people else []
             except QueryError:
                 continue
-            by_director[name] = [c["id"] for c in credits
-                                 if c.get("job") == "Director" and (c.get("vote_count") or 0) >= 50]
-            pool.update(by_director[name])
+            pool.update(c["id"] for c in credits
+                        if c.get("job") == "Director" and (c.get("vote_count") or 0) >= 50)
         pool -= watch_ids
         films = {}
         for tmdb_id in pool:
             f = _details(get, tmdb_id)
             if fits(f):
                 films[f["tmdb"]] = rate(f)
+
+        # the canon: TMDB's highest-rated films of all time, the ones you haven't seen
+        canon_ids = []
+        for page in range(1, CANON_PAGES + 1):
+            try:
+                found = get("/movie/top_rated", {"page": page}).get("results") or []
+            except QueryError:
+                break
+            canon_ids += [r["id"] for r in found if (r.get("vote_count") or 0) >= CANON_MIN_VOTES]
+            if not found:
+                break
+        canon = []
+        for tmdb_id in canon_ids:
+            if tmdb_id in seen_ids or tmdb_id in dismissed or tmdb_id in watch_ids:
+                continue
+            f = films.get(tmdb_id) or _details(get, tmdb_id)
+            if fits(f):
+                canon.append(films.get(tmdb_id) or rate(f))
     finally:
         get.save()
 
-    ranked = sorted(films.values(), key=lambda f: -f["score"])
+    canon.sort(key=lambda f: -f["score"])
+    canon_shown = {f["tmdb"] for f in canon[:limit]}
+    ranked = sorted((f for f in films.values() if f["tmdb"] not in canon_shown), key=lambda f: -f["score"])
     rows = [{"title": "From your watchlist", "kind": "watchlist", "films": watch[:limit]},
-            {"title": "Best matches for you", "kind": "best", "films": ranked[:limit]}]
-    for f in loved[:3]:
-        picks = sorted((films[i] for i in because.get(f["tmdb"], []) if i in films), key=lambda x: -x["score"])
-        if len(picks) >= 3:
-            rows.append({"title": f"Because you loved {f['title']}", "kind": "because", "films": picks[:limit]})
-    for name in top_dirs[:2]:
-        picks = sorted((films[i] for i in by_director.get(name, []) if i in films), key=lambda x: -x["score"])
-        if len(picks) >= 2:
-            rows.append({"title": f"More from {name}", "kind": "director", "films": picks[:limit]})
-    genre_ratings = defaultdict(list)
-    for f in train:
-        for g in f["genres"]:
-            genre_ratings[g].append(f["rating"])
-    best_genre = max((g for g, v in genre_ratings.items() if len(v) >= 3),
-                     key=lambda g: mean(genre_ratings[g]), default="")
-    if best_genre:
-        picks = [f for f in ranked if best_genre in f["genres"]]
-        if len(picks) >= 3:
-            rows.append({"title": f"{best_genre} for you", "kind": "genre", "films": picks[:limit]})
-    gems = [f for f in ranked if (f.get("votes") or 0) < 1500 and (f.get("vote") or 0) >= 7.2]
-    if len(gems) >= 3:
-        rows.append({"title": "Hidden gems", "kind": "gems", "films": gems[:limit]})
-    classics = [f for f in ranked if f.get("year") and f["year"] < 1970]
-    if len(classics) >= 3:
-        rows.append({"title": "Classics", "kind": "classics", "films": classics[:limit]})
+            {"title": "Best matches for you", "kind": "best", "films": ranked[:limit]},
+            {"title": "All-time greats you haven't seen", "kind": "canon", "films": canon[:limit]}]
 
     # remember what was predicted, to see later how right it was
     log = _read(ws, "movie-predictions.json", {})
