@@ -4,6 +4,12 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- `sync_letterboxd` also proposes, per film, First Watched and Times Watched (its diary
+  entries; more than one means rewatched), and for each first watch a Habits Log row for
+  your film habit (the habit whose name mentions movies or films, or `LETTERBOXD_HABIT`) on
+  that day, unless the day is already logged. Structure: add "First Watched" (date) and
+  "Times Watched" (number) to Movies, then `overview(refresh=true)`.
+
 - `sync_letterboxd` can fill film details from TMDB (themoviedb.org) when `TMDB_API_KEY` is
   set in `.env` (the v3 API key or the v4 read access token): Year, Director, Country,
   Runtime, Genres, Original Language and Poster, where Movies has these properties and they

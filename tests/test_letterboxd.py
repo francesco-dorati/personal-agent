@@ -19,11 +19,12 @@ if not any(d.data_source_id == MOVIES for d in tp.REGISTRY.databases):
         tp.prop("Last Watched", "date"), tp.prop("Comment", "rich_text"), tp.prop("Year", "number"),
         tp.prop("Director", "multi_select"), tp.prop("Country", "multi_select"), tp.prop("Runtime", "number"),
         tp.prop("Genres", "multi_select", ["Drama"]), tp.prop("Original Language", "select"),
-        tp.prop("Poster", "files")]))
+        tp.prop("Poster", "files"), tp.prop("First Watched", "date"), tp.prop("Times Watched", "number")]))
     tp.TYPES[MOVIES] = {"Name": "title", "ID": "unique_id", "Rating": "number", "Last Watched": "date",
                         "Comment": "rich_text", "Year": "number", "Director": "multi_select",
                         "Country": "multi_select", "Runtime": "number", "Genres": "multi_select",
-                        "Original Language": "select", "Poster": "files"}
+                        "Original Language": "select", "Poster": "files", "First Watched": "date",
+                        "Times Watched": "number"}
     tp.PREFIX[MOVIES] = {"ID": "MOV"}
 
 
@@ -187,6 +188,25 @@ class LetterboxdTests(unittest.TestCase):
         self.assertNotIn("Rating", arrival)
         again = letterboxd.sync(self.ws, "someone", fetcher=lambda user: FEED, tmdb=tmdb)
         self.assertIn("already matches", again)                           # proposed once, whatever is decided
+
+    def test_watch_counts_and_the_film_habit(self):
+        habit = self.ws.seed(tp.HABITS, Name="Watch a new movie", Status="ACTIVE", Target=1,
+                             **{"Target per": "WEEK", "Type": "POSITIVE", "Measure": "CHECK"})
+        self.ws.seed(tp.LOGS, Name="Watch a new movie", Date={"start": "2026-10-24"}, Habit=[{"id": habit}])
+        self.sync()
+        rows = {r["Name"]: r for r in self.queue()}
+        paris = rows["Update Movies: Paris, Texas"]["Preview"]
+        self.assertIn("Times Watched: (empty) → 2", paris)                   # two diary entries: a rewatch
+        self.assertIn("First Watched: (empty) → 2026-10-25", paris)
+        logs = sorted(r["Preview"].split("Date: ")[1][:10] for r in self.queue()
+                      if r["Name"].startswith("Create Habits Log"))
+        # first watches only (the 15 Dec Paris, Texas is a rewatch), and not 24 Oct: already logged
+        self.assertEqual(logs, ["2026-10-25", "2026-11-09", "2026-12-12"])
+        self.assertTrue(all(r["Status"] == "PENDING" for r in self.queue()))
+        self.assertEqual(len(self.ws.pages_of(tp.LOGS)), 1)                    # nothing written
+        before = len(self.queue())
+        self.assertIn("already matches", self.sync())
+        self.assertEqual(len(self.queue()), before)
 
     def test_needs_a_username(self):
         with self.assertRaises(letterboxd.QueryError):

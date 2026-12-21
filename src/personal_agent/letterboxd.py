@@ -13,6 +13,10 @@ Each diary entry is proposed once: the batch's reason lists the entries it cover
 (`[letterboxd: <entry>@<rating>, ...]`), and entries already in any Letterboxd batch
 (approved, applied or declined) are skipped. A new rating on Letterboxd is a new entry.
 
+It also keeps each film's First Watched and Times Watched (diary entries for it; more than one
+is a rewatch), and for a first watch proposes a log of your film habit ("Watch a new movie",
+or LETTERBOXD_HABIT) on that day, unless that day already has one.
+
 With a TMDB key (TMDB_API_KEY in .env: the v3 API key or the v4 read access token), each film
 also gets what Movies has room for, filled only where it's empty: Year, Director, Country,
 Runtime, Genres, Original Language and Poster (new select options are created as needed).
@@ -51,6 +55,7 @@ USER_OK = re.compile(r"^[A-Za-z0-9_]{1,40}$")
 TMDB = "https://api.themoviedb.org/3"
 POSTER = "https://image.tmdb.org/t/p/w500"
 # Movies property → candidate names in the database
+HABIT_WORDS = re.compile(r"movie|film|cinema", re.I)
 FIELDS = {"year": ("Year",), "director": ("Director", "Directors"), "country": ("Country", "Countries"),
           "runtime": ("Runtime", "Duration"), "genres": ("Genres", "Genre"),
           "language": ("Original Language", "Language"), "poster": ("Poster",)}
@@ -193,6 +198,37 @@ def _rating_text(rating: float | None) -> str:
     return "" if rating is None else f"{rating:g}"
 
 
+# -- the film habit ----------------------------------------------------------------------------
+def _film_habit(ws: Workspace, reg) -> tuple[str, str, Database, set[str]] | None:
+    """(habit page id, its name, Habits Log, days it's logged) for LETTERBOXD_HABIT or the habit
+    whose name mentions movies or films; None when there's none."""
+    try:
+        habits_db, logs_db = resolve_database(reg, "Habits"), resolve_database(reg, "Habits Log")
+    except QueryError:
+        return None
+    if not _prop(logs_db, "Habit") or not _prop(logs_db, "Date"):
+        return None
+    wanted = _env("LETTERBOXD_HABIT").strip().lower()
+    title_p = next((p.name for p in habits_db.properties if p.type == "title"), "Name")
+    found = None
+    for page in ws.api.query(habits_db.data_source_id, limit=200):
+        name = decode(page["properties"].get(title_p, {"type": "title", "title": []})) or ""
+        if (wanted and name.lower() == wanted) or (not wanted and HABIT_WORDS.search(name)):
+            found = (page["id"], name)
+            break
+    if found is None:
+        return None
+    rel = _prop(logs_db, "Habit")
+    date_p = _prop(logs_db, "Date")
+    logged = set()
+    for row in ws.api.query(logs_db.data_source_id, filter={"property": rel, "relation": {"contains": found[0]}},
+                            limit=1000):
+        when = decode(row["properties"].get(date_p, {"type": "date", "date": None})) or {}
+        if when.get("start"):
+            logged.add(when["start"][:10])
+    return found[0], found[1], logs_db, logged
+
+
 # -- the sync ----------------------------------------------------------------------------------
 def _configured_user() -> str:
     """LETTERBOXD_USER from the environment, else from the server's .env file."""
@@ -220,6 +256,8 @@ def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
     reg = ws.registry()
     movies = resolve_database(reg, "Movies")
     title_p = next((p.name for p in movies.properties if p.type == "title"), "Name")
+    first_p = _prop(movies, "First Watched")
+    times_p = _prop(movies, "Times Watched", "Watches")
     rating_p = _prop(movies, "Rating")
     date_p = _prop(movies, "Last Watched", "Watched", "Date")
     comment_p = _prop(movies, "Comment", "Review", "Notes")
@@ -245,6 +283,8 @@ def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
         rows.append({"id": page["id"], "name": val(title_p) or "", "rating": val(rating_p),
                      "date": (when or {}).get("start", "")[:10] if isinstance(when, dict) else "",
                      "comment": val(comment_p) or "", "year": val(fields.get("year")),
+                     "first": ((val(first_p) or {}).get("start") or "")[:10] if first_p else "",
+                     "times": val(times_p) if times_p else None,
                      "empty": [f for f, name in fields.items() if val(name) in (None, "", [])]})
 
     def meta_for(tmdb_id: str, entry: dict | None) -> dict:
@@ -270,6 +310,25 @@ def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
                 continue
             props[name] = [value] if f == "poster" else value
 
+    history: dict[str, list[dict]] = {}
+    for e in entries:
+        history.setdefault(e["tmdb"] or f"{_key(e['title'])}-{e['year']}", []).append(e)
+
+    def watch_props(props: dict, film: str, row: dict | None, keys: list[str]) -> None:
+        """First Watched and Times Watched from the diary, where they differ (each count proposed once)."""
+        dates = sorted(e["date"] for e in history.get(film, []))
+        if not dates:
+            return
+        count = len(dates)
+        mark = f"watch:{row['id'] if row else film}@{count}"
+        if row is not None and mark in seen:
+            return
+        if first_p and (row is None or not row["first"] or dates[0] < row["first"]):
+            props[first_p] = dates[0]
+        if times_p and (row is None or row["times"] != count):
+            props[times_p] = count
+        keys.append(mark)
+
     # one change per film: the latest diary entry decides the date and the rating
     fresh = [e for e in entries if f"{e['key']}@{_rating_text(e['rating'])}" not in seen]
     films: dict[str, list[dict]] = {}
@@ -284,6 +343,8 @@ def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
         row = _match(last["title"], rows)
         props: dict[str, Any] = {}
         keys = [f"{e['key']}@{_rating_text(e['rating'])}" for e in group]
+        film = last["tmdb"] or f"{_key(last['title'])}-{last['year']}"
+        watch_props(props, film, row, keys)
         if row is None:
             props[title_p] = last["title"]
             props[date_p] = last["date"]
@@ -315,6 +376,40 @@ def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
             items.append((change, line, keys))
         else:
             items.append(({}, "", keys))              # nothing differs: remembered all the same
+
+    done_films = set(films)
+    for film, group in history.items():
+        if film in done_films:
+            continue
+        row = _match(group[-1]["title"], rows)
+        if row is None:
+            continue
+        props, keys = {}, []
+        watch_props(props, film, row, keys)
+        if props:
+            items.append(({"operation": "UPDATE", "database": movies.name, "item": row["id"], "properties": props},
+                          f"- {row['name']}: " + ", ".join(sorted(props)), keys))
+        elif keys:
+            items.append(({}, "", keys))
+
+    # a first watch logs your film habit that day (as a proposal), unless the day has a log already
+    habit = _film_habit(ws, reg)
+    if habit is not None:
+        habit_id, habit_name, logs_db, logged = habit
+        for e in sorted(entries, key=lambda e: e["date"]):
+            mark = f"habit:{e['key']}"
+            if e["rewatch"] or mark in seen:
+                continue
+            if e["date"] in logged:
+                items.append(({}, "", [mark]))
+                continue
+            logged.add(e["date"])
+            log = {_prop(logs_db, "Habit"): habit_id, _prop(logs_db, "Date"): e["date"]}
+            notes = _prop(logs_db, "Notes", "Note")
+            if notes:
+                log[notes] = f"{e['title']} ({e['year']}), from Letterboxd"
+            items.append(({"operation": "CREATE", "database": logs_db.name, "properties": log},
+                          f"- {habit_name} on {e['date']}: {e['title']} (first watch)", [mark]))
 
     # films in Movies the diary doesn't cover (or covered earlier): fill what's empty from TMDB
     in_diary = {}
