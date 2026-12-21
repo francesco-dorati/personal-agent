@@ -176,8 +176,13 @@ class FakeAPI:
             return bool(start) and start >= cond.get("on_or_after", "") and start <= cond.get("on_or_before", "9999")
         return True
 
+    def trash_page(self, pid):
+        self.pages[pid]["in_trash"] = True
+        return self.pages[pid]
+
     def query(self, ds, *, filter=None, sorts=None, limit=None):
-        rows = [p for p in self.pages.values() if p["parent"]["data_source_id"] == ds and self._match(p, filter)]
+        rows = [p for p in self.pages.values() if p["parent"]["data_source_id"] == ds and not p.get("in_trash")
+                and self._match(p, filter)]
         rows.sort(key=lambda p: p["created_time"])
         return rows[:limit] if limit else rows
 

@@ -88,6 +88,39 @@ def log_habit(ws: Workspace, habit: str | list[str], date: str = "now", value: f
     return proposals.record(ws, changes, why, source=source, dry_run=dry_run) + "".join(f"\nNote: {w}" for w in warnings)
 
 
+# -- unlog_habit ----------------------------------------------------------------------------
+def unlog_habit(ws: Workspace, habit: str, date: str = "today", reason: str = "", source: str = "me") -> str:
+    """Move a habit's log for one day to Notion's trash, where the user can restore it for 30 days.
+    Only the user's own action (source "me"): the assistant never removes logs. If the habit was
+    logged more than once that day (a limit), the latest log goes."""
+    if source != "me":
+        raise QueryError("Only the user can remove a habit log: ask them to do it in the app or in Notion.")
+    reg = ws.registry()
+    zone = ZoneInfo(ws.settings.timezone)
+    habits_db, logs_db = resolve_database(reg, "Habits"), resolve_database(reg, "Habits Log")
+    habit_rel, date_prop = _need(logs_db, "Habit"), _need(logs_db, "Date")
+    day = _day(ws, date)
+    pid, title = proposals._resolve_item(ws, habits_db, str(habit))
+    window = [{"property": habit_rel, "relation": {"contains": pid}},     # a day either side: times in UTC
+              {"property": date_prop, "date": {"on_or_after": (day - dt.timedelta(days=1)).isoformat()}},
+              {"property": date_prop, "date": {"on_or_before": (day + dt.timedelta(days=1)).isoformat()}}]
+    found = []
+    for row in ws.api.query(logs_db.data_source_id, filter={"and": window}):
+        stamp = (decode(row["properties"][date_prop]) or {}).get("start")
+        if stamp and _local_day(stamp, zone) == day:
+            found.append((stamp, row.get("created_time", ""), row))
+    if not found:
+        raise QueryError(f"There is no {title} log on {day:%a %-d %b %Y}.")
+    _, _, row = max(found, key=lambda f: (f[0], f[1]))
+    ws.api.trash_page(row["id"])
+    label = next((str(decode(p)) for p in row["properties"].values() if p.get("type") == "unique_id"), "")
+    left = len(found) - 1
+    return (f"Moved to Notion's trash: {title} on {day:%a %-d %b %Y}" + (f" ({label})" if label else "") + ". "
+            "It can be restored from the trash in Notion for 30 days."
+            + (f"\n{left} more {title} log{'s' if left != 1 else ''} remain{'' if left != 1 else 's'} that day." if left else "")
+            + (f"\nReason: {reason.strip()}" if reason.strip() else ""))
+
+
 # -- log_checkin ----------------------------------------------------------------------------
 def _hours(label: str, raw: Any) -> float:
     if isinstance(raw, str) and ":" in raw:                       # "07:45" → 7.75

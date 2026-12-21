@@ -4,6 +4,11 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- New tool `unlog_habit(habit, date)`: when the user un-ticks a day in an app, that habit's
+  log for the day (the latest, if several) is moved to Notion's trash, where it can be
+  restored for 30 days. Only on the user's own request (source "me"); the assistant cannot
+  use it. This is the one exception to "nothing is ever deleted". No structure change.
+
 - New read-only tool `data`: the same reads as `find` (`database=`) and `get` (`item=`),
   returned as JSON for apps such as the terminal app. No structure change.
 - Proposals can carry a page **body** (Markdown) on CREATE and UPDATE (`propose`, and

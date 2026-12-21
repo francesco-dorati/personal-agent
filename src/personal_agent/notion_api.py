@@ -119,6 +119,10 @@ class NotionAPI:
     def update_page(self, page_id: str, properties: dict) -> dict:
         return self.request("PATCH", f"/pages/{page_id}", json={"properties": properties})
 
+    def trash_page(self, page_id: str) -> dict:
+        """Move a page to Notion's trash (the user can restore it there for 30 days)."""
+        return self.request("PATCH", f"/pages/{page_id}", json={"in_trash": True})
+
     def query(self, data_source_id: str, *, filter: dict | None = None,
               sorts: list | None = None, limit: int | None = None) -> list[dict]:
         body: dict[str, Any] = {}

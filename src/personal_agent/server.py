@@ -41,11 +41,13 @@ mcp = MCPServer(
         "Assistant Queue. Show the user the preview and wait for their OK; then `approve` and "
         "`apply`. Exception: habit logs and check-ins the user reported (`log_habit`, "
         "`log_checkin`) are written at once. `review` gives the weekly review. "
-        "Nothing is ever deleted."
+        "Nothing is ever deleted, except a habit log the user un-ticks in an app "
+        "(`unlog_habit`: moved to Notion's trash; never on your own initiative)."
     ),
 )
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITES = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
+REMOVES = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
 log = logging.getLogger("personal-agent")
 
 
@@ -366,6 +368,21 @@ def log_habit(
 
     Example: log_habit("Learn Mandarin", notes="lesson 12")."""
     return habits.log_habit(_workspace(), habit, date, value, notes, reason, source, dry_run)
+
+
+@mcp.tool(annotations=REMOVES)
+@_safe
+@_logged
+def unlog_habit(
+    habit: Annotated[str, Field(description="Habit name or ID like HAB-1.")],
+    date: Annotated[str, Field(description="The day of the log: YYYY-MM-DD, today or yesterday.")] = "today",
+    reason: Annotated[str, Field(description="The user's words.")] = "",
+    source: Annotated[str, Field(description='Must be "me": only the user removes logs.')] = "me",
+) -> str:
+    """For apps, when the user un-ticks a day: move that habit's log for the day to Notion's
+    trash (restorable there for 30 days). Only on the user's own request (source "me"); never
+    on your own initiative. If it was logged more than once that day, the latest log goes."""
+    return habits.unlog_habit(_workspace(), habit, date, reason, source)
 
 
 @mcp.tool(annotations=WRITES)

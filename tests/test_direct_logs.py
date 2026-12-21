@@ -74,3 +74,50 @@ class DirectLogTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnlogTests(unittest.TestCase):
+    """unlog_habit: the user un-ticks a day in the app; the log goes to Notion's trash."""
+
+    def setUp(self):
+        self.ws = FakeWS()
+        self.ws.seed(HABITS, Name="Learn Mandarin", Status="ACTIVE", Target=1, Measure="CHECK",
+                     **{"Target per": "DAY", "Type": "POSITIVE"})
+        self.ws.seed(HABITS, Name="Drink", Status="ACTIVE", Target=2, Measure="CHECK",
+                     **{"Target per": "WEEK", "Type": "NEGATIVE"})
+
+    def live_logs(self):
+        return [p for p in self.ws.pages_of(LOGS) if not p.get("in_trash")]
+
+    def test_moves_that_days_log_to_the_trash(self):
+        habits.log_habit(self.ws, "Learn Mandarin", date=TODAY)
+        habits.log_habit(self.ws, "Learn Mandarin", date="2026-10-27")
+        out = habits.unlog_habit(self.ws, "Learn Mandarin", date=TODAY)
+        self.assertIn("Moved to Notion's trash", out)
+        left = self.live_logs()
+        self.assertEqual(len(left), 1)
+        self.assertEqual(decode(left[0]["properties"]["Date"])["start"][:10], "2026-10-27")
+
+    def test_a_late_evening_log_belongs_to_its_local_day(self):
+        habits.log_habit(self.ws, "Learn Mandarin", date="2026-10-28 23:30")      # 22:30 UTC
+        habits.unlog_habit(self.ws, "Learn Mandarin", date=TODAY)
+        self.assertEqual(self.live_logs(), [])
+
+    def test_limit_logged_twice_loses_only_the_latest(self):
+        habits.log_habit(self.ws, "Drink", date="2026-10-28 18:00")
+        habits.log_habit(self.ws, "Drink", date="2026-10-28 22:00")
+        out = habits.unlog_habit(self.ws, "Drink", date=TODAY)
+        self.assertIn("1 more Drink log remains that day", out)
+        (left,) = self.live_logs()
+        self.assertTrue(decode(left["properties"]["Date"])["start"].startswith("2026-10-28T18:00"))
+
+    def test_nothing_that_day(self):
+        with self.assertRaises(Exception) as err:
+            habits.unlog_habit(self.ws, "Learn Mandarin", date=TODAY)
+        self.assertIn("no Learn Mandarin log", str(err.exception))
+
+    def test_only_the_user_removes_logs(self):
+        habits.log_habit(self.ws, "Learn Mandarin", date=TODAY)
+        with self.assertRaises(Exception):
+            habits.unlog_habit(self.ws, "Learn Mandarin", date=TODAY, source="assistant")
+        self.assertEqual(len(self.live_logs()), 1)
