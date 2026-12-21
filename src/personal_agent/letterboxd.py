@@ -26,6 +26,7 @@ import unicodedata
 import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from . import proposals
@@ -119,10 +120,19 @@ def _rating_text(rating: float | None) -> str:
 
 
 # -- the sync ----------------------------------------------------------------------------------
+def _configured_user() -> str:
+    """LETTERBOXD_USER from the environment, else from the server's .env file."""
+    if os.environ.get("LETTERBOXD_USER"):
+        return os.environ["LETTERBOXD_USER"]
+    from .config import REPO_ROOT, _read_env_file
+    path = Path(os.environ.get("PERSONAL_AGENT_ENV", REPO_ROOT / ".env"))
+    return _read_env_file(path).get("LETTERBOXD_USER", "")
+
+
 def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
          fetcher: Callable[[str], str] | None = None) -> str:
     """Propose the Movies changes your Letterboxd diary implies (nothing is written)."""
-    user = (user or os.environ.get("LETTERBOXD_USER", "")).strip().strip("/")
+    user = (user or _configured_user()).strip().strip("/")
     user = re.sub(r"^https?://(www\.)?letterboxd\.com/", "", user).split("/")[0]
     if not user:
         raise QueryError("No Letterboxd username: pass `user`, or set LETTERBOXD_USER in the server's .env.")

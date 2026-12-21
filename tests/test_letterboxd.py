@@ -114,6 +114,18 @@ class LetterboxdTests(unittest.TestCase):
         self.assertIn("Come and See", out)
         self.assertEqual(self.queue(), [])
 
+    def test_username_from_the_env_file(self):
+        import os, tempfile
+        from unittest import mock
+        with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False) as f:
+            f.write("LETTERBOXD_USER=someone\n")
+        seen = []
+        with mock.patch.dict(os.environ, {"PERSONAL_AGENT_ENV": f.name}, clear=False):
+            os.environ.pop("LETTERBOXD_USER", None)
+            letterboxd.sync(self.ws, None, dry_run=True, fetcher=lambda user: seen.append(user) or FEED)
+        os.unlink(f.name)
+        self.assertEqual(seen, ["someone"])
+
     def test_needs_a_username(self):
         with self.assertRaises(letterboxd.QueryError):
             letterboxd.sync(self.ws, "not a user!", fetcher=lambda user: FEED)
