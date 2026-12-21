@@ -353,6 +353,7 @@ def analyze(bundle: dict | None, today: dt.date | None = None, category: str | N
                         else f"{on_track} of {len(tracked)} on track")
     view["counts"] = {"habits": len(habits), "logs": sum(len(v) for v in logs.values()), "checkins": len(checkins)}
     view["today"], view["status"] = _blocks(active, today)
+    view["trends"] = _trends(chosen, bundle, today)
     view["_judged"] = active                    # for detail(); not shown
     view["_logs"] = logs
     return view
@@ -494,6 +495,64 @@ def _calendar(count_on, logged_on, shown, first: dt.date, today: dt.date, limits
     if weeks and len(weeks) > 1 and weeks[0]["label"] and weeks[1]["label"]:
         weeks[0]["label"] = ""                 # two month names side by side: keep the second
     return weeks
+
+
+TREND_WEEKS = 16
+
+
+def _trends(chosen: list[dict], bundle: dict, today: dt.date) -> dict:
+    """The charts under the cards (for the habits shown): days logged each week by category,
+    the share of weekly targets met, each habit's last 4 weeks against the 4 before, and the
+    hours of the day you log at."""
+    good = [h for h in chosen if h["kind"] != "NEGATIVE"]
+    cats = list(dict.fromkeys(h["category"] for h in good))
+    colours = {h["category"]: h["colour"] for h in good}
+    ends = [today - dt.timedelta(days=7 * w) for w in range(TREND_WEEKS - 1, -1, -1)]
+
+    stacked, met = [], []
+    for end in ends:
+        start = end - dt.timedelta(days=6)
+        row = {"week": _short(start)}
+        for c in cats:
+            row[c] = sum(int(_count(h["logs"], start, end, "CHECK")) for h in good if h["category"] == c)
+        stacked.append(row)
+        shares = []
+        for h in good:
+            begun = h["started"] or min((d for d, _ in h["logs"]), default=None)
+            if not h["ok"] or begun is None or begun > end:
+                continue
+            expected = h["target"] * 7 / PERIOD_DAYS[h["per"]]
+            shares.append(min(1.0, _count(h["logs"], start, end, h["measure"]) / expected))
+        met.append({"week": _short(start), "met": round(100 * mean(shares)) if shares else 0})
+
+    # start at the first week with anything logged
+    lead = next((i for i, row in enumerate(stacked) if any(row[c] for c in cats)), len(stacked))
+    stacked, met = stacked[lead:], met[lead:]
+
+    momentum = []
+    for h in good:
+        now = int(_count(h["logs"], today - dt.timedelta(days=27), today, "CHECK"))
+        before = int(_count(h["logs"], today - dt.timedelta(days=55), today - dt.timedelta(days=28), "CHECK"))
+        if now or before:
+            momentum.append({"name": h["name"], "now": now, "before": before, "change": now - before,
+                             "fill": C["green"] if now >= before else C["red"]})
+    momentum.sort(key=lambda x: -x["change"])
+
+    names = {_norm(h["name"]) for h in good}
+    hours = [0] * 24
+    for r in (bundle.get("rows", {}) or {}).get("Habits Log", []) or []:
+        p = r.get("properties", {}) or {}
+        linked = [_norm(n) for n in _names(_get(p, "Habit"))] or [_norm(r.get("title") or "")]
+        if not names.intersection(linked):
+            continue
+        raw = _get(p, "Date")
+        t = _time_of(raw.get("start") if isinstance(raw, dict) else "")
+        if t:
+            hours[int(t[:2])] += 1
+    by_hour = [{"hour": f"{i:02d}", "logs": n} for i, n in enumerate(hours)]
+
+    return {"series": [{"name": c, "colour": colours[c]} for c in cats], "stacked": stacked, "met": met,
+            "momentum": momentum, "hours": by_hour, "has_hours": sum(hours) > 0}
 
 
 def _weekdays(done_on, first: dt.date, today: dt.date) -> list[dict]:

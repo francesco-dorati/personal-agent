@@ -20,8 +20,10 @@ terminal version is on `tui`.
   card: tick it when done today (it's written to your Habits Log at once, as when
   you tell the assistant), or click it and the page turns to it: the other cards go grey,
   the calendar shows only that habit, and under the cards come its numbers, every week
-  against the target, which days and times, the latest logs, and "Forgot one?" to add a
-  day you missed (click it again, "All habits" or Esc to go back). Each card also shows the last 14 days: click a day to log it
+  against the target, and which days and times (click it again, "All habits" or Esc to go
+  back). With no habit selected, the charts under the cards are: week by week (days logged,
+  by category), targets met each week, momentum (each habit's last 4 weeks against the 4
+  before), best days and time of day. Each card also shows the last 14 days: click a day to log it
   or, if it's logged, to remove it (it asks first; a removed log goes to Notion's trash,
   where it can be restored for 30 days). Removing needs the server's `unlog_habit`. Hints worked
   out from the logs (habits that went quiet together and whether that happened

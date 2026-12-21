@@ -548,13 +548,6 @@ class Stat:
     value: str = ""
 
 
-@dataclasses.dataclass
-class LogLine:
-    date: str = ""
-    time: str = ""
-    note: str = ""
-
-
 
 class HabitsState(AppState):
     sample: bool = True
@@ -608,9 +601,13 @@ class HabitsState(AppState):
     weekday_share: list[dict[str, Any]] = []
     times: list[dict[str, Any]] = []
     has_times: bool = False
-    recent: list[LogLine] = []
-    add_date: str = ""
-    add_note: str = ""
+    # the charts under the cards, with no habit selected
+    trend_series: list[dict[str, str]] = []
+    trend_stacked: list[dict[str, Any]] = []
+    trend_met: list[dict[str, Any]] = []
+    momentum: list[dict[str, Any]] = []
+    hours: list[dict[str, Any]] = []
+    has_hours: bool = False
 
     @rx.event
     def load(self):
@@ -654,6 +651,9 @@ class HabitsState(AppState):
                                  for d in cmp["data"]]
         else:
             self.compare_with, self.compare_data = "", []
+        t = view["trends"]
+        self.trend_series, self.trend_stacked, self.trend_met = t["series"], t["stacked"], t["met"]
+        self.momentum, self.hours, self.has_hours = t["momentum"], t["hours"], t["has_hours"]
         if self.selected and not self._fill_detail(self.selected):
             self.selected = ""
         wanted = [r["icon"] for r in view["habits"] + view["categories"] if r["icon_kind"] == "notion"]
@@ -677,10 +677,6 @@ class HabitsState(AppState):
         self.weekly = d["weekly"]
         self.per_week = d["weekly"][-1]["target"] if d["weekly"] else 0.0
         self.weekday_share, self.times, self.has_times = d["weekdays"], d["times"], d["has_times"]
-        self.recent = [LogLine(**x) for x in d["recent"]]
-        if not self.add_date:
-            import datetime as dt
-            self.add_date = (dt.date.today() - dt.timedelta(days=1)).isoformat()
         return True
 
     @rx.event
@@ -694,27 +690,6 @@ class HabitsState(AppState):
     @rx.event
     def unselect(self):
         self.selected = ""
-
-    @rx.event
-    def set_add_date(self, value: str):
-        self.add_date = value
-
-    @rx.event
-    def set_add_note(self, value: str):
-        self.add_note = value
-
-    @rx.event
-    def add_past(self):
-        """'Forgot one?': log the selected habit on the chosen day."""
-        import datetime as dt
-        try:
-            day = dt.date.fromisoformat(self.add_date)
-        except ValueError:
-            return rx.toast.warning("Pick a day first")
-        if day > dt.date.today():
-            return rx.toast.warning("That day hasn't happened yet")
-        note, self.add_note = self.add_note, ""
-        return HabitsState.log_day(self.habit.id, self.habit.name, day.isoformat(), note)
 
     # ── logging ────────────────────────────────────────────────────────────
 

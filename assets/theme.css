@@ -25,3 +25,6 @@ html.pa-mod .pa-key { opacity: 1; }
 .pa-sidebar { animation: pa-in 360ms ease-out both; }
 .pa-main { animation: pa-in 420ms ease-out 60ms both; }
 @media (prefers-reduced-motion: reduce) { .pa-sidebar, .pa-main { animation: none; } }
+
+/* charts: no focus box when clicked */
+.recharts-wrapper *:focus, .recharts-surface:focus { outline: none; }

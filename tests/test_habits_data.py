@@ -221,3 +221,17 @@ class Blocks(unittest.TestCase):
         self.assertEqual([r["name"] for r in rows_out], ["Bob", "Zed", "Abe"])     # Health first (more logs)
         self.assertEqual({r["name"]: (r["icon_kind"], r["icon"]) for r in rows_out},
                          {"Bob": ("none", ""), "Zed": ("emoji", "🏃"), "Abe": ("notion", "book")})
+
+
+class Trends(unittest.TestCase):
+    def test_week_by_week_and_momentum(self):
+        rows = {"Habits": [habit("Run", per="DAY", cat="Health"), habit("Read", target=2, cat="Learning")],
+                "Habits Log": [log("Run", d) for d in days_back(0, 1, 2, 30, 31)] + [log("Read", d) for d in days_back(40)]}
+        t = habits_data.analyze({"rows": rows}, TODAY)["trends"]
+        self.assertEqual([c["name"] for c in t["series"]], ["Health", "Learning"])
+        self.assertEqual(t["stacked"][-1]["Health"], 3)                 # this week
+        self.assertTrue(any(row["Learning"] for row in t["stacked"]))  # the first week shown has a log
+        self.assertEqual(sum(1 for row in t["stacked"] if not any(row[c] for c in ("Health", "Learning"))
+                             and row is t["stacked"][0]), 0)
+        run = next(m for m in t["momentum"] if m["name"] == "Run")
+        self.assertEqual((run["now"], run["before"]), (3, 2))

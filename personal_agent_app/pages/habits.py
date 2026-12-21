@@ -5,7 +5,7 @@ import reflex as rx
 
 from ..layout import card, card_title, frame, page_header, sample_badge
 from ..icons import FALLBACKS
-from ..state import (CategoryChip, Cell, DayHabit, DayItem, Dot, HabitGroup, HabitRow, HabitsState, Hint, LogLine,
+from ..state import (CategoryChip, Cell, DayHabit, DayItem, Dot, HabitGroup, HabitRow, HabitsState, Hint,
                      Mini, Stat, Week)
 from ..theme import C, soft
 
@@ -361,6 +361,86 @@ def day_dialog() -> rx.Component:
 
 # ── patterns ───────────────────────────────────────────────────────────────
 
+def week_by_week() -> rx.Component:
+    """Days logged each week, stacked by category."""
+    s = HabitsState
+    return card(rx.vstack(
+        rx.hstack(card_title("Week by week"), rx.spacer(),
+                  rx.text("days logged, by category", size="1", color="var(--gray-10)", white_space="nowrap"),
+                  width="100%", align="center"),
+        rx.recharts.bar_chart(
+            rx.foreach(s.trend_series, lambda c: rx.recharts.bar(data_key=c["name"], name=c["name"], stack_id="a",
+                                                                fill=c["colour"])),
+            rx.recharts.x_axis(data_key="week", tick=TICK, axis_line=False, tick_line=False, interval=1),
+            rx.recharts.y_axis(hide=True, allow_decimals=False),
+            rx.recharts.legend(icon_type="circle", icon_size=8, wrapper_style={"fontSize": 12}),
+            rx.recharts.graphing_tooltip(cursor={"fill": "rgba(255,255,255,0.04)"}),
+            data=s.trend_stacked, width="100%", height=230, bar_category_gap="22%"),
+        spacing="2", width="100%"), height="100%")
+
+
+def targets_met() -> rx.Component:
+    """The share of weekly targets met, week after week."""
+    s = HabitsState
+    return card(rx.vstack(
+        rx.hstack(card_title("Targets met"), rx.spacer(), rx.text("% each week", size="1", color="var(--gray-10)", white_space="nowrap"),
+                  width="100%", align="center"),
+        rx.recharts.area_chart(
+            rx.recharts.area(data_key="met", name="Targets met %", stroke=C["green"], fill=C["green"] + "2e", stroke_width=2, type_="monotone"),
+            rx.recharts.x_axis(data_key="week", tick=TICK, axis_line=False, tick_line=False, interval=3),
+            rx.recharts.y_axis(hide=True, domain=[0, 100]),
+            rx.recharts.graphing_tooltip(cursor=False),
+            data=s.trend_met, width="100%", height=230),
+        spacing="2", width="100%"), height="100%")
+
+
+def momentum_chart() -> rx.Component:
+    """Each habit's last 4 weeks against the 4 before: up in green, down in red."""
+    s = HabitsState
+    return card(rx.vstack(
+        rx.hstack(card_title("Momentum"), rx.spacer(),
+                  rx.text("last 4 weeks vs 4 before", size="1", color="var(--gray-10)", white_space="nowrap"),
+                  width="100%", align="center"),
+        rx.recharts.bar_chart(
+            rx.recharts.bar(rx.foreach(s.momentum, lambda m: rx.recharts.cell(fill=m["fill"])),
+                            data_key="change", name="Days, change", radius=3),
+            rx.recharts.reference_line(x=0, stroke=C["line"]),
+            rx.recharts.x_axis(type_="number", hide=True),
+            rx.recharts.y_axis(data_key="name", type_="category", width=150, axis_line=False, tick_line=False,
+                               tick=TICK, interval=0),
+            rx.recharts.graphing_tooltip(cursor=False),
+            data=s.momentum, layout="vertical", width="100%", height=260, bar_category_gap="22%"),
+        spacing="2", width="100%"), height="100%")
+
+
+def hours_chart() -> rx.Component:
+    """The hours of the day you log at."""
+    s = HabitsState
+    return card(rx.vstack(
+        card_title("Time of day"),
+        rx.cond(s.has_hours,
+                rx.recharts.bar_chart(
+                    rx.recharts.bar(data_key="logs", name="Logs", fill=C["azure"], radius=2),
+                    rx.recharts.x_axis(data_key="hour", tick=TICK, axis_line=False, tick_line=False, interval=5),
+                    rx.recharts.y_axis(hide=True, allow_decimals=False),
+                    rx.recharts.graphing_tooltip(cursor=False),
+                    data=s.hours, width="100%", height=230, bar_category_gap="12%"),
+                rx.center(rx.text("No times on your logs yet", size="2", color="var(--gray-10)"), height="230px")),
+        spacing="2", width="100%"), height="100%")
+
+
+def overview() -> rx.Component:
+    """Under the cards, with no habit selected."""
+    two = rx.breakpoints(initial="1fr", md="3fr 2fr")
+    return rx.vstack(
+        rx.grid(week_by_week(), targets_met(), grid_template_columns=two, gap="var(--space-4)", width="100%"),
+        rx.grid(momentum_chart(), weekday_chart(), hours_chart(),
+                grid_template_columns=rx.breakpoints(initial="1fr", md="4fr 3fr 3fr"), gap="var(--space-4)",
+                width="100%"),
+        rx.cond(HabitsState.compare_ok, compare_chart()),
+        spacing="4", width="100%")
+
+
 def weekday_chart() -> rx.Component:
     return card(rx.vstack(
         card_title("Best days"),
@@ -420,16 +500,6 @@ def detail_header() -> rx.Component:
         spacing="4", align="center", width="100%")
 
 
-def forgot() -> rx.Component:
-    s = HabitsState
-    return card(rx.hstack(
-        rx.text("Forgot one?", size="3", weight="bold", white_space="nowrap"),
-        rx.input(type="date", value=s.add_date, on_change=s.set_add_date, size="2", width="170px"),
-        rx.input(placeholder="Note (optional)", value=s.add_note, on_change=s.set_add_note, size="2", flex="1"),
-        rx.button(rx.icon("plus", size=15), "Add", size="2", on_click=s.add_past, loading=s.ticking != ""),
-        align="center", spacing="3", width="100%"), width="100%")
-
-
 def weekly() -> rx.Component:
     s = HabitsState
     return card(rx.vstack(
@@ -465,26 +535,14 @@ def when() -> rx.Component:
         spacing="2", width="100%"), height="100%")
 
 
-def recent() -> rx.Component:
-    def line(x: LogLine):
-        return rx.hstack(rx.text(x.date, size="2", width="96px", flex_shrink="0"),
-                         rx.text(x.time, size="2", color="var(--gray-10)", width="44px", flex_shrink="0"),
-                         rx.text(x.note, size="2", color="var(--gray-11)"), spacing="3", align="center",
-                         padding_y="6px", border_bottom=f"1px solid {C['line']}", width="100%")
-    return card(rx.vstack(rx.text("Latest", size="3", weight="bold"), rx.foreach(HabitsState.recent, line),
-                          spacing="1", width="100%"), width="100%")
-
-
 def detail() -> rx.Component:
     """Under the cards, with a habit selected: the same as its own page used to show."""
     return rx.vstack(
         detail_header(),
-        rx.grid(rx.foreach(HabitsState.stats, stat), columns=rx.breakpoints(initial="2", md="5"),
-                spacing="4", width="100%"),
-        forgot(),
+        rx.grid(rx.foreach(HabitsState.stats, stat), grid_template_columns="repeat(auto-fit, minmax(150px, 1fr))",
+                gap="var(--space-4)", width="100%"),
         rx.grid(weekly(), when(), grid_template_columns=rx.breakpoints(initial="1fr", md="3fr 2fr"),
                 gap="var(--space-4)", width="100%"),
-        recent(),
         spacing="4", width="100%", class_name="pa-in")
 
 
@@ -501,6 +559,5 @@ def habits() -> rx.Component:
         rx.grid(rx.foreach(HabitsState.rows, habit_card), columns=rx.breakpoints(initial="2", md="3", lg="4"),
                 spacing="4", width="100%"),
         rx.cond(HabitsState.selected != "", detail(),
-                rx.grid(weekday_chart(), compare_chart(), columns=rx.breakpoints(initial="1", md="2"),
-                        spacing="4", width="100%")),
+                overview()),
     )
