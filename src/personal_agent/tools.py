@@ -311,6 +311,22 @@ DATA_MAX_ROWS = 200
 DATA_MAX_CHARS = 60000
 
 
+def _icon_json(page: dict) -> dict | None:
+    """A page's icon, for apps: {"emoji": "🏃"}, {"notion": "pizza", "color": "red"} (Notion's own
+    icon set), or {"url": ...} (an uploaded or linked image; uploaded ones expire after an hour)."""
+    icon = page.get("icon") or {}
+    kind = icon.get("type")
+    if kind == "emoji" and icon.get("emoji"):
+        return {"emoji": icon["emoji"]}
+    if kind == "icon" and (icon.get("icon") or {}).get("name"):
+        return {"notion": icon["icon"]["name"], "color": icon["icon"].get("color") or "gray"}
+    if kind in ("external", "file", "custom_emoji"):
+        url = (icon.get(kind) or {}).get("url")
+        if url:
+            return {"url": url, **({"expires": True} if kind == "file" else {})}
+    return None
+
+
 def _row_json(db: Database, page: dict, values: dict) -> dict:
     title_prop = next((p for p in db.properties if p.type == "title"), None)
     label = next((values[p.name] for p in db.properties if p.type == "unique_id" and values.get(p.name)), None)
@@ -319,6 +335,7 @@ def _row_json(db: Database, page: dict, values: dict) -> dict:
         "page_id": norm_id(page["id"]),
         "title": (values.get(title_prop.name) if title_prop else None) or "Untitled",
         "last_edited": page.get("last_edited_time", ""),
+        "icon": _icon_json(page),
         "properties": {p.name: values.get(p.name) for p in db.properties if p.type not in ("title", "unique_id")},
     }
 

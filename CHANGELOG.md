@@ -4,6 +4,9 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- `data` rows now carry the page's `icon`: `{"emoji": …}`, `{"notion": name, "color": …}` for
+  Notion's own icon set, or `{"url": …}`; `null` without one. No structure change.
+
 - New tool `unlog_habit(habit, date)`: when the user un-ticks a day in an app, that habit's
   log for the day (the latest, if several) is moved to Notion's trash, where it can be
   restored for 30 days. Only on the user's own request (source "me"); the assistant cannot

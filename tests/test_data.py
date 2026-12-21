@@ -34,6 +34,16 @@ class DataTests(unittest.TestCase):
         habit = json.loads(tools.data(self.ws, database="Habits"))["rows"][0]
         self.assertEqual(habit["properties"]["Target"], 2)
 
+    def test_rows_carry_their_icon(self):
+        pid = self.ws.seed(HABITS, Name="Eat out", Status="ACTIVE")
+        self.ws.api.pages[pid]["icon"] = {"type": "icon", "icon": {"name": "pizza", "color": "red"}}
+        other = self.ws.seed(HABITS, Name="Run", Status="ACTIVE")
+        self.ws.api.pages[other]["icon"] = {"type": "emoji", "emoji": "🏃"}
+        rows = {r["title"]: r["icon"] for r in json.loads(tools.data(self.ws, database="Habits"))["rows"]}
+        self.assertEqual(rows["Eat out"], {"notion": "pizza", "color": "red"})
+        self.assertEqual(rows["Run"], {"emoji": "🏃"})
+        self.assertIsNone(rows["Read papers"])
+
     def test_limit_and_more(self):
         for i in range(3):
             self.ws.seed(HABITS, Name=f"Habit {i}", Status="ACTIVE")
