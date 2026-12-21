@@ -155,32 +155,46 @@ async def fetch_all(names: list[str] | None = None) -> dict[str, dict]:
     return out
 
 
-async def log_habit(habit: str, day: str = "now", notes: str = "") -> str:
-    """Log a habit through the server's log_habit. It's the user's own tick, so the server
-    writes it at once (source "me"), not as a proposal. day: "now" or YYYY-MM-DD.
-    Returns the server's message (it notes e.g. "already logged that day"). Raises ServerError."""
+async def _write(tool: str, args: dict, refused: str) -> str:
+    """One call to a writing tool. Returns the server's message; raises ServerError."""
     from mcp.client.client import Client
     from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
     url, token = settings()
     if not url or not token:
         raise ServerError("Not set up: add the server address and token to .env")
-    args = {"habit": habit, "date": day, "source": "me",
-            "reason": "Ticked in the app" if day == "now" else f"Added in the app for {day}"}
-    if notes.strip():
-        args["notes"] = notes.strip()
     try:
         async with create_mcp_http_client(headers={"Authorization": f"Bearer {token}"}) as http:
             async with Client(streamable_http_client(url, http_client=http)) as client:
-                res = await client.call_tool("log_habit", args)
+                res = await client.call_tool(tool, args)
     except BaseException as err:
         if isinstance(err, (KeyboardInterrupt, SystemExit)):
             raise
         raise ServerError(_short(_leaf(err))) from None
     text = "".join(getattr(c, "text", "") for c in res.content).strip()
     if res.is_error:
-        raise ServerError(text.splitlines()[0][:200] if text else "The server refused the log")
+        if "Unknown tool" in text:
+            raise ServerError(f"The server has no `{tool}` yet: update it (git pull on main) and restart it")
+        first = text.splitlines()[0] if text else refused
+        raise ServerError(first.removeprefix("Error executing tool " + tool + ": ")[:200])
     return text
+
+
+async def log_habit(habit: str, day: str = "now", notes: str = "") -> str:
+    """Log a habit through the server's log_habit. It's the user's own tick, so the server
+    writes it at once (source "me"), not as a proposal. day: "now" or YYYY-MM-DD."""
+    args = {"habit": habit, "date": day, "source": "me",
+            "reason": "Ticked in the app" if day == "now" else f"Added in the app for {day}"}
+    if notes.strip():
+        args["notes"] = notes.strip()
+    return await _write("log_habit", args, "The server refused the log")
+
+
+async def unlog_habit(habit: str, day: str) -> str:
+    """Un-tick a day: the server moves that habit's log for the day to Notion's trash
+    (restorable there for 30 days). day: YYYY-MM-DD."""
+    return await _write("unlog_habit", {"habit": habit, "date": day, "source": "me",
+                                        "reason": "Un-ticked in the app"}, "The server refused to remove the log")
 
 
 async def _guarded(result: dict, name: str, call):

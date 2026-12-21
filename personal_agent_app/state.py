@@ -380,6 +380,29 @@ def _habits_bundle() -> dict:
     return saved if saved and (saved.get("rows") or {}).get("Habits") else sample.bundle()
 
 
+def _forget_log(name: str, day: str) -> None:
+    """Take a just-removed log out of the saved data (the latest of that habit on that day)."""
+    import datetime as dt
+    saved = live.load_cache("habits")
+    if not saved:
+        return
+    logs = saved.get("rows", {}).get("Habits Log", [])
+
+    def local_day(stamp: str) -> str:
+        if not stamp or len(stamp) <= 10:
+            return stamp or ""
+        moment = dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        return (moment.astimezone() if moment.tzinfo else moment).date().isoformat()
+
+    mine = [i for i, r in enumerate(logs)
+            if name in (r.get("properties", {}).get("Habit") or [r.get("title")])
+            and local_day(((r.get("properties", {}).get("Date") or {}).get("start")) or "") == day]
+    if mine:
+        latest = max(mine, key=lambda i: (logs[i]["properties"]["Date"].get("start") or ""))
+        del logs[latest]
+        live.save_cache("habits", saved)
+
+
 def _day_label(day: str) -> str:
     import datetime as dt
     try:
@@ -500,6 +523,14 @@ class HabitsState(AppState):
     day_label: str = ""
     day_future: bool = False
     day_items: list[DayItem] = []
+    # "Log Gym on Tue 8 Dec?" / "Remove…?"
+    confirm_open: bool = False
+    confirm_remove: bool = False
+    confirm_id: str = ""
+    confirm_name: str = ""
+    confirm_iso: str = ""
+    confirm_text: str = ""
+    confirm_colour: str = ""
 
     @rx.event
     def load(self):
@@ -548,6 +579,88 @@ class HabitsState(AppState):
         """'Forgot one?': done on a past day."""
         async for out in self._log(habit_id, name, day, note):
             yield out
+
+    # ── confirming a day ───────────────────────────────────────────────────
+
+    @rx.event
+    def ask(self, habit_id: str, name: str, iso: str, state: str, colour: str):
+        """A day on a card, or a ticked tick: ask before logging or removing."""
+        if state == "future":
+            return
+        if not iso:
+            iso = _today_iso()
+        remove = state == "done"
+        self.confirm_id, self.confirm_name, self.confirm_iso = habit_id, name, iso
+        self.confirm_remove, self.confirm_colour = remove, colour
+        when = "today" if iso == _today_iso() else "on " + _day_label(iso)
+        self.confirm_text = (f"Remove {name} {when}?" if remove else f"Log {name} {when}?")
+        self.confirm_open = True
+
+    @rx.event
+    def set_confirm_open(self, value: bool):
+        self.confirm_open = value
+
+    @rx.event
+    def confirm(self):
+        self.confirm_open = False
+        if self.confirm_remove:
+            return HabitsState.unlog(self.confirm_id, self.confirm_name, self.confirm_iso)
+        return HabitsState.log_day(self.confirm_id, self.confirm_name,
+                                   "now" if self.confirm_iso == _today_iso() else self.confirm_iso, "")
+
+    @rx.event
+    def press(self, habit_id: str, name: str, colour: str):
+        """The round tick: log today at once; if already ticked, ask before removing."""
+        row = next((r for r in self.rows if r.id == habit_id), None)
+        if row is not None and row.done_today and not row.limit:
+            return HabitsState.ask(habit_id, name, _today_iso(), "done", colour)
+        return HabitsState.tick(habit_id, name)
+
+    @rx.event
+    def press_in_day(self, habit_id: str, name: str, colour: str):
+        """In the day window: an empty one logs at once; a ticked one asks before removing."""
+        item = next((i for i in self.day_items if i.id == habit_id), None)
+        if item is not None and item.done and not item.limit:
+            return HabitsState.ask(habit_id, name, self.day_iso, "done", colour)
+        return HabitsState.log_on_day(habit_id, name)
+
+    @rx.event
+    def ask_remove_in_day(self, habit_id: str, name: str, colour: str):
+        """In the day window: a ticked habit asks before it's removed."""
+        return HabitsState.ask(habit_id, name, self.day_iso, "done", colour)
+
+    @rx.event(background=True)
+    async def unlog(self, habit_id: str, name: str, day: str):
+        """Remove a day's log: the server moves it to Notion's trash (restorable for 30 days)."""
+        async with self:
+            if self.ticking:
+                return
+            if not live.configured():
+                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            self.ticking = habit_id
+        try:
+            await live.unlog_habit(habit_id or name, day)
+        except live.ServerError as err:
+            async with self:
+                self.ticking = ""
+            yield rx.toast.error(str(err), title=f"Couldn't remove {name}")
+            return
+        _forget_log(name, day)
+        async with self:
+            self.ticking = ""
+        when = "today" if day == _today_iso() else _day_label(day)
+        yield rx.toast.success("In Notion's trash: restore it there within 30 days if needed",
+                               title=f"Removed {name}, {when}")
+        yield HabitsState.load
+        yield HabitPage.open
+        try:
+            bundles = await live.fetch_all(["habits"])
+            live.save_cache("habits", bundles["habits"])
+        except live.ServerError:
+            return
+        yield HabitsState.load
+        yield HabitPage.open
 
     async def _log(self, habit_id: str, name: str, day: str, note: str):
         """Log a habit (today, or a past day you forgot): written at once by the server."""

@@ -4,7 +4,7 @@ import reflex as rx
 from ..layout import card, frame, sample_badge
 from ..state import HabitPage, HabitsState, LogLine, Stat
 from ..theme import C
-from .habits import TICK, check_button, day_dialog, state_badge, year_grid
+from .habits import TICK, check_button, confirm_dialog, day_dialog, state_badge, year_grid
 
 
 def stat(x: Stat) -> rx.Component:
@@ -27,7 +27,7 @@ def header() -> rx.Component:
             rx.spacer(),
             rx.cond(HabitsState.sample, sample_badge()),
             rx.hstack(rx.text(rx.cond(h.limit, "Log one now",
-                                      rx.cond(h.done_today, "Done today", "Done today?")),
+                                      rx.cond(h.done_today, "Done today ✓", "Done today?")),
                               size="2", color="var(--gray-11)"),
                       check_button(h, big=True), align="center", spacing="3"),
             spacing="4", align="center", width="100%"),
@@ -102,6 +102,7 @@ def habit_page() -> rx.Component:
             HabitPage.found,
             rx.vstack(
                 day_dialog(),
+                confirm_dialog(),
                 header(),
                 rx.grid(rx.foreach(HabitPage.stats, stat), columns=rx.breakpoints(initial="2", md="5"),
                         spacing="4", width="100%"),

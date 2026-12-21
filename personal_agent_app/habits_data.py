@@ -367,8 +367,8 @@ def _rows(active: list[dict], today: dt.date) -> list[dict]:
                      else "today" if day == today else "miss")
             fortnight.append({"iso": day.isoformat(), "state": state,
                               "colour": h["colour"] if state == "done" else C["line"] if state == "miss" else "transparent",
-                              "tip": f"{day:%a} {_short(day)}" + (" · done" if state == "done" else
-                                                                   "" if state == "future" else " · click to log")})
+                              "tip": f"{day:%a} {_short(day)}" + (" · done, click to remove" if state == "done"
+                                                                   else "" if state == "future" else " · click to log")})
         row = {"name": h["name"], "colour": h["colour"], "id": h["id"], "slug": slug(h["name"]), "fortnight": fortnight,
                "limit": h["kind"] == "NEGATIVE",
                "done_today": today in days_done, "big": "—", "big_label": "",

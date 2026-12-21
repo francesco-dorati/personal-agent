@@ -1,6 +1,7 @@
 """The habit analysis, on small hand-made bundles.   python -m unittest discover tests"""
 import datetime as dt
 import unittest
+import unittest.mock
 
 from personal_agent_app import habits_data, sample
 
@@ -182,3 +183,17 @@ class Days(unittest.TestCase):
         cells = [c for w in habits_data.analyze({"rows": self.rows}, TODAY)["calendar"] for c in w["cells"]
                  if not c["blank"]]
         self.assertEqual(cells[-1]["iso"], TODAY.isoformat())
+
+
+class Forget(unittest.TestCase):
+    def test_removing_drops_the_latest_log_of_that_day_from_saved_data(self):
+        import tempfile, os
+        from personal_agent_app import live, state
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict(os.environ, {"XDG_CACHE_HOME": tmp}):
+            live.save_cache("habits", {"rows": {"Habits Log": [
+                {"title": "Run", "properties": {"Habit": ["Run"], "Date": {"start": "2026-12-15T08:00:00+01:00"}}},
+                {"title": "Run", "properties": {"Habit": ["Run"], "Date": {"start": "2026-12-15T19:00:00+01:00"}}},
+                {"title": "Run", "properties": {"Habit": ["Run"], "Date": {"start": "2026-12-16"}}}]}})
+            state._forget_log("Run", "2026-12-15")
+            left = [r["properties"]["Date"]["start"] for r in live.load_cache("habits")["rows"]["Habits Log"]]
+            self.assertEqual(left, ["2026-12-15T08:00:00+01:00", "2026-12-16"])

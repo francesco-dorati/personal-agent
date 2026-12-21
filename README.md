@@ -14,7 +14,9 @@ terminal version is on `tui`.
   card: tick it when done today (it's written to your Habits Log at once, as when
   you tell the assistant), or open it for its own page: its calendar, every week
   against the target, which days and times, the latest logs, and "Forgot one?"
-  to add a day you missed. A log can only be removed in Notion. Hints worked
+  to add a day you missed. Each card also shows the last 14 days: click a day to log it
+  or, if it's logged, to remove it (it asks first; a removed log goes to Notion's trash,
+  where it can be restored for 30 days). Removing needs the server's `unlog_habit`. Hints worked
   out from the logs (habits that went quiet together and whether that happened
   before, your anchor habit, limits, your steadiest habit), a calendar of every
   day, each habit's last 12 weeks and state, your best weekdays, and how your

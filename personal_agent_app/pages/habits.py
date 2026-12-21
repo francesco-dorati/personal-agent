@@ -137,22 +137,22 @@ def check_button(r: HabitRow, big: bool = False) -> rx.Component:
                                 rx.icon("check", size=18 if big else 16, color=r.colour)))),
         width=size, height=size, border_radius="50%", display="flex", align_items="center", justify_content="center",
         flex_shrink="0", background=rx.cond(done, r.colour, "transparent"), border="2px solid", border_color=r.colour,
-        cursor=rx.cond(done, "default", "pointer"), opacity=rx.cond(busy, "0.7", "1"),
+        cursor="pointer", opacity=rx.cond(busy, "0.7", "1"),
         _hover={"filter": "brightness(1.15)"},
-        title=rx.cond(done, "Done today", rx.cond(r.limit, "Log one now", "Done today?")),
-        on_click=HabitsState.tick(r.id, r.name).stop_propagation.prevent_default,
+        title=rx.cond(done, "Done today: click to remove", rx.cond(r.limit, "Log one now", "Done today?")),
+        on_click=HabitsState.press(r.id, r.name, r.colour).stop_propagation.prevent_default,
     )
 
 
 def dot(r: HabitRow, d: Dot) -> rx.Component:
-    """One of the last 14 days: filled if logged, outlined today; click an empty one to log it."""
+    """One of the last 14 days: filled if logged, outlined today; click to log it or remove it (asks first)."""
     return rx.box(
         width="100%", aspect_ratio="1", border_radius="25%", background=d.colour,
         border=rx.cond(d.state == "today", "1.5px dashed", "1.5px solid"),
         border_color=rx.cond(d.state == "done", d.colour, rx.cond(d.state == "today", r.colour, "transparent")),
-        cursor=rx.cond(d.state == "done", "default", "pointer"), title=d.tip,
+        cursor=rx.cond(d.state == "future", "default", "pointer"), title=d.tip,
         _hover={"filter": "brightness(1.25)"},
-        on_click=HabitsState.log_day(r.id, r.name, d.iso, "").stop_propagation.prevent_default,
+        on_click=HabitsState.ask(r.id, r.name, d.iso, d.state, r.colour).stop_propagation.prevent_default,
     )
 
 
@@ -161,7 +161,8 @@ def fortnight(r: HabitRow) -> rx.Component:
         rx.foreach(HabitsState.fortnight_heads,
                    lambda h: rx.text(h, size="1", color="var(--gray-9)", text_align="center", line_height="1")),
         rx.foreach(r.fortnight, lambda d: dot(r, d)),
-        columns="7", gap="4px", width="100%")
+        grid_template_columns="repeat(7, minmax(0, 22px))", justify_content="space-between",
+        row_gap="4px", column_gap="4px", width="100%")
 
 
 def habit_card(r: HabitRow) -> rx.Component:
@@ -170,17 +171,35 @@ def habit_card(r: HabitRow) -> rx.Component:
             rx.hstack(rx.text(r.name, size="3", weight="bold", white_space="nowrap", overflow="hidden",
                               text_overflow="ellipsis", flex="1", min_width="0"),
                       check_button(r), align="center", width="100%", spacing="2"),
-            state_badge(r),
-            rx.spacer(),
+            rx.hstack(state_badge(r), rx.spacer(),
+                      rx.text(r.big, size="1", weight="bold", color="var(--gray-11)"),
+                      rx.text(r.big_label, size="1", color="var(--gray-9)"), align="center", spacing="1",
+                      width="100%"),
             fortnight(r),
-            rx.hstack(rx.text(r.big, size="2", weight="bold"), rx.text(r.big_label, size="1", color="var(--gray-10)"),
-                      spacing="2", align="baseline"),
-            spacing="3", height="100%"),
-            aspect_ratio="1", border_top="3px solid", border_top_color=r.colour,
+            spacing="3"),
+            padding="14px 16px", border_top="3px solid", border_top_color=r.colour,
             _hover={"background": "#353532"}, transition="background 120ms"),
         href="/habits/" + r.slug, underline="none", display="block", color="var(--gray-12)",
         _hover={"color": "var(--gray-12)"}, _focus={"color": "var(--gray-12)"},
     )
+
+
+def confirm_dialog() -> rx.Component:
+    """'Log Gym on Tue 8 Dec?' / 'Remove…?' before a day on a card changes."""
+    return rx.alert_dialog.root(rx.alert_dialog.content(
+        rx.hstack(rx.box(width="10px", height="10px", border_radius="50%", background=HabitsState.confirm_colour),
+                  rx.alert_dialog.title(HabitsState.confirm_text, size="4", margin="0"), align="center", spacing="3"),
+        rx.cond(HabitsState.confirm_remove,
+                rx.alert_dialog.description("It goes to Notion's trash, where you can restore it for 30 days.",
+                                            size="2", color="var(--gray-11)", padding_top="8px")),
+        rx.hstack(
+            rx.alert_dialog.cancel(rx.button("Cancel", variant="soft", color_scheme="gray")),
+            rx.alert_dialog.action(rx.button(rx.cond(HabitsState.confirm_remove, "Remove", "Log it"),
+                                             color_scheme=rx.cond(HabitsState.confirm_remove, "red", "orange"),
+                                             on_click=HabitsState.confirm)),
+            justify="end", spacing="3", padding_top="16px", width="100%"),
+        max_width="400px", background=C["box"]),
+        open=HabitsState.confirm_open, on_open_change=HabitsState.set_confirm_open)
 
 
 # ── one day ────────────────────────────────────────────────────────────────
@@ -191,7 +210,11 @@ def day_item(i: DayItem) -> rx.Component:
     return rx.hstack(
         rx.box(width="8px", height="8px", border_radius="50%", background=i.colour, flex_shrink="0"),
         rx.text(i.name, size="3", flex="1"),
-        rx.cond(i.limit & (i.count > 0), rx.text(i.count.to_string() + "×", size="1", color="var(--gray-10)")),
+        rx.cond(i.limit & (i.count > 0), rx.hstack(
+            rx.text(i.count.to_string() + "×", size="1", color="var(--gray-10)"),
+            rx.icon("minus", size=14, color="var(--gray-10)", cursor="pointer", title="Remove one",
+                    on_click=HabitsState.ask_remove_in_day(i.id, i.name, i.colour)),
+            spacing="2", align="center")),
         rx.box(
             rx.cond(busy, rx.spinner(size="1"),
                     rx.cond(locked, rx.icon("check", size=14, color=C["ink"]),
@@ -200,8 +223,8 @@ def day_item(i: DayItem) -> rx.Component:
             width="28px", height="28px", border_radius="50%", display="flex", align_items="center",
             justify_content="center", border="2px solid", border_color=i.colour,
             background=rx.cond(locked, i.colour, "transparent"),
-            cursor=rx.cond(locked, "default", "pointer"),
-            on_click=HabitsState.log_on_day(i.id, i.name),
+            cursor="pointer", title=rx.cond(locked, "Logged: click to remove", "Click to log"),
+            on_click=HabitsState.press_in_day(i.id, i.name, i.colour),
             _hover={"filter": "brightness(1.2)"}),
         align="center", spacing="3", width="100%", padding_y="6px", border_bottom=f"1px solid {C['line']}")
 
@@ -213,7 +236,7 @@ def day_dialog() -> rx.Component:
                 rx.text("That day hasn't happened yet.", size="2", color="var(--gray-11)"),
                 rx.vstack(rx.foreach(HabitsState.day_items, day_item), spacing="0", width="100%",
                           max_height="60vh", overflow_y="auto")),
-        rx.hstack(rx.text("Logs are removed only in Notion.", size="1", color="var(--gray-9)"), rx.spacer(),
+        rx.hstack(rx.text("Click a ticked one to remove it.", size="1", color="var(--gray-9)"), rx.spacer(),
                   rx.dialog.close(rx.button("Done", size="2")), width="100%", align="center", padding_top="14px"),
         max_width="420px", background=C["box"]),
         open=HabitsState.day_open, on_open_change=HabitsState.set_day_open)
@@ -264,6 +287,7 @@ def habits() -> rx.Component:
         rx.grid(rx.foreach(HabitsState.hints, hint), columns=rx.breakpoints(initial="1", md="3"),
                 spacing="4", width="100%"),
         day_dialog(),
+        confirm_dialog(),
         filters(),
         calendar(),
         rx.grid(rx.foreach(HabitsState.rows, habit_card), columns=rx.breakpoints(initial="2", md="3", lg="4"),
