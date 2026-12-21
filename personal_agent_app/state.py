@@ -371,6 +371,31 @@ def _remember_log(name: str, day: str, note: str) -> None:
     live.save_cache("habits", saved)
 
 
+def _remember_checkin(day: str, fields: dict) -> None:
+    """Put a just-written check-in into the saved data, so it shows before the refetch."""
+    saved = live.load_cache("habits")
+    if not saved:
+        return
+    names = {"sleep_hours": "Sleep hours", "wakeup_time": "Wake-up time", "morning_energy": "Morning Energy",
+             "evening_energy": "Evening Energy", "satisfaction": "Satisfaction", "note": "Note",
+             "log_complete": "Log Complete"}
+    rows = saved.setdefault("rows", {}).setdefault("Daily Check-In", [])
+    row = next((r for r in rows if ((r.get("properties", {}).get("Date") or {}).get("start") or "")[:10] == day), None)
+    if row is None:
+        row = {"id": "", "page_id": f"local-{time.time()}", "title": day, "last_edited": "",
+               "properties": {"Date": {"start": day, "end": None}}}
+        rows.append(row)
+    for key, value in fields.items():
+        if key == "sleep_hours":
+            try:
+                h, _, m = str(value).partition(":")
+                value = float(h) + (float(m) / 60 if m else 0)
+            except ValueError:
+                continue
+        row["properties"][names[key]] = value
+    live.save_cache("habits", saved)
+
+
 def _face(d: dict) -> dict:
     """The icon as the page shows it (emoji, image, or a stand-in for the category)."""
     kind, value = icons.show(d.get("icon_kind", ""), d.get("icon", ""), d.get("colour", ""), d.get("category", ""))
@@ -455,6 +480,15 @@ class DayItem:
 
 
 @dataclasses.dataclass
+class DayNote:
+    """Something Notion holds for a day: a journal entry, an interaction, a film."""
+    kind: str = ""
+    title: str = ""
+    meta: str = ""
+    url: str = ""
+
+
+@dataclasses.dataclass
 class Mini:
     """A habit in one of the blocks at the top."""
     id: str = ""
@@ -513,6 +547,7 @@ class DayHabit:
 @dataclasses.dataclass
 class Cell:
     blank: bool = False
+    checked: bool = False
     iso: str = ""
     colour: str = ""
     date: str = ""
@@ -575,12 +610,40 @@ class HabitsState(AppState):
     slipping: list[Mini] = []
     quiet: list[Mini] = []
     _icons_tried: bool = False
-    # the day window (click a day in the calendar)
-    day_open: bool = False
+    # the day at the top: today, or the day clicked in the calendar
     day_iso: str = ""
-    day_label: str = ""
+    day_title: str = ""
+    day_date: str = ""
+    day_is_today: bool = True
     day_future: bool = False
     day_items: list[DayItem] = []
+    day_done: list[DayItem] = []
+    day_todo: list[DayItem] = []
+    day_notes: list[DayNote] = []
+    _day_pinned: bool = False             # False: follow today (also past midnight)
+    # its check-in
+    ci_has: bool = False
+    ci_sleep: str = ""
+    ci_wake: str = ""
+    ci_morning: str = ""
+    ci_evening: str = ""
+    ci_satisfaction: str = ""
+    ci_note: str = ""
+    ci_complete: bool = False
+    ci_url: str = ""
+    # the check-in form
+    ci_open: bool = False
+    ci_saving: bool = False
+    f_sleep: str = ""
+    f_wake: str = ""
+    f_morning: int = 0
+    f_evening: int = 0
+    f_satisfaction: int = 0
+    f_note: str = ""
+    f_complete: bool = False
+    _f_start: dict[str, Any] = {}
+    # where each habit stands (the slim line under the day)
+    behind: list[Mini] = []
     # "Log Gym on Tue 8 Dec?" / "Remove…?"
     confirm_open: bool = False
     confirm_remove: bool = False
@@ -633,8 +696,8 @@ class HabitsState(AppState):
         self.on_track = [_mini(i) for i in view["status"]["track"]]
         self.slipping = [_mini(i) for i in view["status"]["slipping"]]
         self.quiet = [_mini(i) for i in view["status"]["quiet"]]
-        if self.day_open:
-            self._fill_day()
+        self.behind = self.slipping + self.quiet
+        self._fill_day()
         self.weeks = [Week(label=w["label"],
                            cells=[Cell(**{**c, "habits": [DayHabit(**x) for x in c["habits"]]}) for c in w["cells"]])
                       for w in view["calendar"]]
@@ -741,19 +804,6 @@ class HabitsState(AppState):
             return HabitsState.ask(habit_id, name, _today_iso(), "done", colour)
         return HabitsState.tick(habit_id, name)
 
-    @rx.event
-    def press_in_day(self, habit_id: str, name: str, colour: str):
-        """In the day window: an empty one logs at once; a ticked one asks before removing."""
-        item = next((i for i in self.day_items if i.id == habit_id), None)
-        if item is not None and item.done and not item.limit:
-            return HabitsState.ask(habit_id, name, self.day_iso, "done", colour)
-        return HabitsState.log_on_day(habit_id, name)
-
-    @rx.event
-    def ask_remove_in_day(self, habit_id: str, name: str, colour: str):
-        """In the day window: a ticked habit asks before it's removed."""
-        return HabitsState.ask(habit_id, name, self.day_iso, "done", colour)
-
     @rx.event(background=True)
     async def unlog(self, habit_id: str, name: str, day: str):
         """Remove a day's log: the server moves it to Notion's trash (restorable for 30 days)."""
@@ -778,14 +828,12 @@ class HabitsState(AppState):
         yield rx.toast.success("In Notion's trash: restore it there within 30 days if needed",
                                title=f"Removed {name}, {when}")
         yield HabitsState.load
-        yield HabitPage.open
         try:
             bundles = await live.fetch_all(["habits"])
             live.save_cache("habits", bundles["habits"])
         except live.ServerError:
             return
         yield HabitsState.load
-        yield HabitPage.open
 
     async def _log(self, habit_id: str, name: str, day: str, note: str):
         """Log a habit (today, or a past day you forgot): written at once by the server."""
@@ -819,14 +867,12 @@ class HabitsState(AppState):
         notes = [line[6:] for line in message.splitlines() if line.startswith("Note: ")]
         yield rx.toast.success(" ".join(notes) or "Saved to your Habits Log", title=f"{name}: {when}")
         yield HabitsState.load
-        yield HabitPage.open
         try:
             bundles = await live.fetch_all(["habits"])
             live.save_cache("habits", bundles["habits"])
         except live.ServerError:
             return
         yield HabitsState.load
-        yield HabitPage.open
 
     @rx.event(background=True)
     async def get_icons(self, names: list[str]):
@@ -834,31 +880,168 @@ class HabitsState(AppState):
         if await icons.fetch(names):
             yield HabitsState.load
 
-    # ── the day window ─────────────────────────────────────────────────────
+    # ── the day at the top ─────────────────────────────────────────────────
 
     def _fill_day(self):
-        d = habits_data.day_items(_habits_bundle(), self.day_iso)
-        self.day_label, self.day_future = d["label"], d["future"]
+        import datetime as dt
+        today = dt.date.today()
+        if not self._day_pinned or not self.day_iso or self.day_iso > today.isoformat():
+            self.day_iso, self._day_pinned = today.isoformat(), False
+        d = habits_data.day_view(_habits_bundle(), self.day_iso)
+        day = dt.date.fromisoformat(self.day_iso)
+        self.day_is_today, self.day_future = day == today, d["future"]
+        self.day_title = ("Today" if day == today else "Yesterday" if day == today - dt.timedelta(days=1)
+                          else f"{day:%A}")
+        self.day_date = f"{day.day} {day:%B}" + (f" {day.year}" if day.year != today.year else "")
         self.day_items = [DayItem(**{k: v for k, v in _face(i).items() if k in DayItem.__dataclass_fields__})
                           for i in d["items"]]
+        self.day_done = [i for i in self.day_items if i.done]
+        self.day_todo = [i for i in self.day_items if not i.done or i.limit]
+        self.day_notes = ([DayNote(kind="journal", **x) for x in d["journal"]]
+                          + [DayNote(kind="people", **x) for x in d["people"]]
+                          + [DayNote(kind="movie", **x) for x in d["movies"]])
+        c = d["checkin"] or {}
+        num = lambda v: "" if v is None else f"{v:g}"        # noqa: E731
+        self.ci_has = bool(c)
+        self.ci_sleep, self.ci_wake = num(c.get("sleep")), c.get("wake", "")
+        self.ci_morning, self.ci_evening = num(c.get("morning")), num(c.get("evening"))
+        self.ci_satisfaction, self.ci_note = num(c.get("satisfaction")), c.get("note", "")
+        self.ci_complete, self.ci_url = bool(c.get("complete")), c.get("url", "")
 
     @rx.event
     def open_day(self, iso: str):
+        """A day in the calendar: the panel at the top shows it."""
         if not iso:
             return
-        self.day_iso, self.day_open = iso, True
+        self.day_iso, self._day_pinned = iso, True
         self._fill_day()
 
     @rx.event
-    def set_day_open(self, value: bool):
-        self.day_open = value
+    def shift_day(self, days: int):
+        import datetime as dt
+        day = dt.date.fromisoformat(self.day_iso or _today_iso()) + dt.timedelta(days=days)
+        if day > dt.date.today():
+            return
+        self.day_iso, self._day_pinned = day.isoformat(), True
+        self._fill_day()
+
+    @rx.event
+    def go_today(self):
+        self._day_pinned = False
+        self._fill_day()
 
     @rx.event
     def log_on_day(self, habit_id: str, name: str):
+        """'+ Log habit' on the day at the top."""
         item = next((i for i in self.day_items if i.id == habit_id), None)
         if self.day_future or (item is not None and item.done and not item.limit):
             return                                  # nothing to do: a future day, or already logged
-        return HabitsState.log_day(habit_id, name, self.day_iso, "")
+        return HabitsState.log_day(habit_id, name, "now" if self.day_is_today else self.day_iso, "")
+
+    @rx.event
+    def ask_remove_in_day(self, habit_id: str, name: str, colour: str):
+        """A habit on the day at the top: ask before it's removed."""
+        return HabitsState.ask(habit_id, name, self.day_iso, "done", colour)
+
+    # ── the check-in form ──────────────────────────────────────────────────
+
+    @staticmethod
+    def _level(value: str) -> int:
+        try:
+            return max(1, min(5, int(float(value) / 20 + 0.5)))
+        except ValueError:
+            return 0
+
+    @rx.event
+    def open_checkin(self):
+        self.f_sleep, self.f_wake, self.f_note = self.ci_sleep, self.ci_wake, self.ci_note
+        if self.f_wake and len(self.f_wake.split(":")[0]) == 1:
+            self.f_wake = "0" + self.f_wake               # the time field wants 08:00
+        self.f_morning, self.f_evening = self._level(self.ci_morning), self._level(self.ci_evening)
+        self.f_satisfaction, self.f_complete = self._level(self.ci_satisfaction), self.ci_complete
+        self._f_start = self._form()
+        self.ci_open = True
+
+    def _form(self) -> dict:
+        return {"sleep_hours": self.f_sleep, "wakeup_time": self.f_wake, "morning_energy": self.f_morning,
+                "evening_energy": self.f_evening, "satisfaction": self.f_satisfaction, "note": self.f_note,
+                "log_complete": self.f_complete}
+
+    @rx.event
+    def set_ci_open(self, value: bool):
+        self.ci_open = value
+
+    @rx.event
+    def set_f_sleep(self, value: str):
+        self.f_sleep = value
+
+    @rx.event
+    def set_f_wake(self, value: str):
+        self.f_wake = value
+
+    @rx.event
+    def set_f_note(self, value: str):
+        self.f_note = value
+
+    @rx.event
+    def set_f_complete(self, value: bool):
+        self.f_complete = value
+
+    @rx.event
+    def set_f_level(self, field: str, level: int):
+        """The 1–5 taps (energy, satisfaction); tapping the chosen one again clears it."""
+        current = getattr(self, f"f_{field}")
+        setattr(self, f"f_{field}", 0 if current == level else level)
+
+    @rx.event(background=True)
+    async def save_checkin(self):
+        """Write the fields that changed to the day's Daily Check-In (at once: it's your entry)."""
+        async with self:
+            if self.ci_saving:
+                return
+            if not live.configured():
+                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            form, start, day = self._form(), dict(self._f_start), self.day_iso
+            changed = {k: v for k, v in form.items() if v != start.get(k)}
+            if not changed:
+                self.ci_open = False
+                return
+            fields: dict[str, Any] = {}
+            for key, value in changed.items():
+                if key in ("morning_energy", "evening_energy", "satisfaction"):
+                    if value:
+                        fields[key] = value * 20
+                elif key == "sleep_hours":
+                    if str(value).strip():
+                        fields[key] = str(value).strip()
+                elif key == "wakeup_time":
+                    if value:
+                        fields[key] = value
+                else:
+                    fields[key] = value
+            if not fields:
+                self.ci_open = False
+                return
+            self.ci_saving = True
+        try:
+            await live.log_checkin(day, fields)
+        except live.ServerError as err:
+            async with self:
+                self.ci_saving = False
+            yield rx.toast.error(str(err), title="Couldn't save the check-in")
+            return
+        _remember_checkin(day, fields)
+        async with self:
+            self.ci_saving, self.ci_open = False, False
+        yield rx.toast.success("Saved to your Daily Check-In", title=f"Check-in: {_day_label(day)}")
+        yield HabitsState.load
+        try:
+            bundles = await live.fetch_all(["habits"])
+            live.save_cache("habits", bundles["habits"])
+        except live.ServerError:
+            return
+        yield HabitsState.load
 
     @rx.event
     def set_category(self, name: str):

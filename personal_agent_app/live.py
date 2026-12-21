@@ -30,7 +30,7 @@ BUNDLES: dict[str, dict] = {
     "about": {"rows": ["Priorities", "Constraints", "Preferences", "Operating Rules"],
               "pages": ["Profile", "Personal Direction", "Professional Direction",
                         "Academic Direction", "Financial Direction"]},
-    "habits": {"rows": ["Habits", "Habit Categories"],
+    "habits": {"rows": ["Habits", "Habit Categories", "Journaling", "Interactions", "Movies"],
                "dated": {"Habits Log": "Date", "Daily Check-In": "Date"}},
 }
 PAGE_ROWS = 200          # the server's most per request
@@ -195,6 +195,14 @@ async def unlog_habit(habit: str, day: str) -> str:
     (restorable there for 30 days). day: YYYY-MM-DD."""
     return await _write("unlog_habit", {"habit": habit, "date": day, "source": "me",
                                         "reason": "Un-ticked in the app"}, "The server refused to remove the log")
+
+
+async def log_checkin(day: str, fields: dict) -> str:
+    """Write a day's Daily Check-In through the server's log_checkin (only the fields given).
+    It's the user's own entry, so the server writes it at once (source "me"). day: YYYY-MM-DD."""
+    args = {"date": day, "source": "me", "reason": f"Check-in entered in the app for {day}",
+            **{k: v for k, v in fields.items() if v is not None}}
+    return await _write("log_checkin", args, "The server refused the check-in")
 
 
 async def _guarded(result: dict, name: str, call):

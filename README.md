@@ -10,10 +10,15 @@ terminal version is on `tui`.
 ## What's in it so far
 
 - **Home**: a greeting, where your data comes from, what has moved over.
-- **Habits**: from your Habits, Habits Log and Daily Check-In. At the top: three cards
-  splitting your habits into On track, Slipping and Gone quiet, each with how long since
-  you last did it (quietly, in small grey), the longest first. Under the calendar, a small Today line: what you've
-  logged today (click one to remove it). The calendar's squares keep
+- **Habits**: from your Habits, Habits Log and Daily Check-In (plus Journaling,
+  Interactions and Movies for the day panel). At the top, one day: today, or any day
+  clicked in the calendar or reached with ← →. It shows the habits logged that day (click
+  one to remove it; "Log habit" adds one for that day), its check-in (sleep, wake-up,
+  energy, satisfaction, a note; "Check in" fills or edits it for that day, written at
+  once through the server's `log_checkin`), and what Notion holds for that date: journal
+  entries, interactions and who was there, films watched. Under it, one line lists the
+  habits behind (slipping or gone quiet) with how long since each. Calendar days with a
+  check-in carry a small dot. The calendar's squares keep
   one size: a long history scrolls sideways and opens on the newest weeks. Each
   habit shows its Notion page icon in its colour (its category's icon, from Habit Categories, when it
   has none; the category filters show those icons too); the cards are ordered by category. Each habit is a

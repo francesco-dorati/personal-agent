@@ -5,6 +5,7 @@
 //   ⌘9        Connection
 //   ⌘R        refresh your data                 (⇧⌘R reloads the page)
 //   Esc       back, on a detail page
+//   ← →       the day before / after (Habits)
 //   ?         the list of shortcuts
 // Holding ⌘ (Ctrl) shows the keys next to the tabs.
 (function () {
@@ -51,6 +52,10 @@
     if (e.key === "Escape") {
       if (document.querySelector("[role=dialog]")) return;   // a dialog closes itself
       if (click("pa-back")) e.preventDefault();
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      if (document.querySelector("[role=dialog]")) return;
+      const b = document.getElementById(e.key === "ArrowLeft" ? "pa-prev-day" : "pa-next-day");
+      if (b && !b.disabled) { b.click(); e.preventDefault(); }
     } else if (e.key === "?") {
       if (click("pa-shortcuts")) e.preventDefault();
     }

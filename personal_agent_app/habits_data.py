@@ -338,7 +338,7 @@ def analyze(bundle: dict | None, today: dt.date | None = None, category: str | N
         "category": category or "",
         "categories": cats,
         "habits": _rows(chosen, today),
-        "calendar": _calendar(count_on, logged_on, shown, first, today, limits_only),
+        "calendar": _calendar(count_on, logged_on, shown, first, today, limits_only, set(checkins)),
         "calendar_limits": limits_only,
         "fortnight_heads": [(today - dt.timedelta(days=13 - i)).strftime("%a")[:2] for i in range(7)],
         "weekdays": _weekdays(count_on, first, today),
@@ -467,7 +467,8 @@ def _categories(active: list[dict]) -> list[dict]:
             for c in sorted(out.values(), key=lambda c: (c["limits"], -c["logs"], c["name"]))]
 
 
-def _calendar(count_on, logged_on, shown, first: dt.date, today: dt.date, limits: bool) -> list[dict]:
+def _calendar(count_on, logged_on, shown, first: dt.date, today: dt.date, limits: bool,
+              checked: set | None = None) -> list[dict]:
     start = max(first, today - dt.timedelta(weeks=CAL_MAX_WEEKS - 1))
     monday = start - dt.timedelta(days=start.weekday())
     scale = REDS if limits else GREENS
@@ -480,13 +481,15 @@ def _calendar(count_on, logged_on, shown, first: dt.date, today: dt.date, limits
         for i in range(7):
             day = d + dt.timedelta(days=i)
             if day < start or day > today:
-                cells.append({"blank": True, "colour": "transparent", "date": "", "count": "", "habits": [], "iso": ""})
+                cells.append({"blank": True, "colour": "transparent", "date": "", "count": "", "habits": [], "iso": "",
+                              "checked": False})
                 continue
             n = len(count_on.get(day, ()))
             level = 0 if n == 0 else min(4, max(1, math.ceil(4 * n / top)))
             unit = ("limit" if limits else "good habit") + ("" if n == 1 else "s")
             done = [x for x in logged_on.get(day, []) if x["name"] in shown]
             cells.append({"blank": False, "colour": scale[level], "date": f"{day:%a} {_short(day)}", "iso": day.isoformat(),
+                          "checked": day in (checked or ()),
                           "count": f"{n} {unit}" if n else ("Nothing logged" if not done else f"No {unit}"),
                           "habits": [{"name": x["name"], "colour": C["red"] if x["limit"] else x["colour"]}
                                      for x in sorted(done, key=lambda x: (x["limit"], x["name"].lower()))]})
@@ -829,3 +832,58 @@ def day_items(bundle: dict | None, iso: str, today: dt.date | None = None) -> di
     when = "Today" if day == today else "Yesterday" if day == today - dt.timedelta(days=1) else f"{day:%A}"
     return {"label": f"{when}, {day.day} {day:%B}" + (f" {day.year}" if day.year != today.year else ""),
             "future": day > today, "items": items}
+
+def _url(r: dict) -> str:
+    pid = (r.get("page_id") or r.get("id") or "").replace("-", "")
+    return f"https://www.notion.so/{pid}" if re.fullmatch(r"[0-9a-f]{32}", pid) else ""
+
+
+def _hours_text(value) -> str:
+    """8 → '8:00', 7.75 → '7:45'; text ('7:30') stays as it is."""
+    if value is None or value == "":
+        return ""
+    if isinstance(value, str):
+        return value
+    h = int(value)
+    return f"{h}:{round((value - h) * 60):02d}"
+
+
+def day_view(bundle: dict | None, iso: str, today: dt.date | None = None) -> dict:
+    """Everything known about one day, for the day panel: the habits logged, the check-in,
+    and what Notion holds for that date (journal entries, interactions, films watched)."""
+    today = today or dt.date.today()
+    base = day_items(bundle, iso, today)
+    empty = {**base, "iso": iso, "is_today": False, "checkin": None, "journal": [], "people": [], "movies": []}
+    try:
+        day = dt.date.fromisoformat(iso)
+    except ValueError:
+        return empty
+    rows = (bundle or {}).get("rows", {}) or {}
+
+    checkin = None
+    for r in rows.get("Daily Check-In", []) or []:
+        p = r.get("properties", {}) or {}
+        if (_date_of(_get(p, "Date")) or _date_of(r.get("title"))) != day:
+            continue
+        wake = _get(p, "Wake-up time", "Wakeup Time")
+        checkin = {"sleep": _number(_get(p, "Sleep hours")), "wake": _hours_text(wake),
+                   "morning": _number(_get(p, "Morning Energy")), "evening": _number(_get(p, "Evening Energy")),
+                   "satisfaction": _number(_get(p, "Satisfaction")), "note": str(_get(p, "Note") or ""),
+                   "complete": bool(_get(p, "Log Complete")), "url": _url(r)}
+        break
+
+    def dated(name: str, prop: str):
+        for r in rows.get(name, []) or []:
+            p = r.get("properties", {}) or {}
+            if _date_of(_get(p, prop)) == day:
+                yield r, p
+
+    journal = [{"title": r.get("title") or "Untitled", "url": _url(r),
+                "meta": str(_get(p, "Category") or "").title()} for r, p in dated("Journaling", "Date")]
+    people = [{"title": r.get("title") or "Untitled", "url": _url(r),
+               "meta": ", ".join(_names(_get(p, "People"))) or str(_get(p, "Type") or "").title()}
+              for r, p in dated("Interactions", "Date")]
+    movies = [{"title": r.get("title") or "Untitled", "url": _url(r),
+               "meta": "★" * int(_number(_get(p, "Rating")) or 0)} for r, p in dated("Movies", "Last Watched")]
+    return {**empty, "is_today": day == today, "checkin": checkin, "journal": journal, "people": people,
+            "movies": movies}

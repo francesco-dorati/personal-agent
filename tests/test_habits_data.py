@@ -235,3 +235,28 @@ class Trends(unittest.TestCase):
                              and row is t["stacked"][0]), 0)
         run = next(m for m in t["momentum"] if m["name"] == "Run")
         self.assertEqual((run["now"], run["before"]), (3, 2))
+
+
+class DayView(unittest.TestCase):
+    def test_what_happened_on_a_day(self):
+        day = days_back(3)[0]
+        iso = day.isoformat()
+        pid = "4" * 32
+        rows = {"Habits": [habit("Run", per="DAY")],
+                "Habits Log": [log("Run", day)],
+                "Daily Check-In": [{"title": iso, "page_id": pid, "properties": {
+                    "Date": {"start": iso}, "Sleep hours": 7.5, "Wake-up time": 7.75, "Satisfaction": 60}}],
+                "Journaling": [{"title": "On leaving", "page_id": pid, "properties": {"Date": {"start": iso}}}],
+                "Interactions": [{"title": "Call", "page_id": pid,
+                                  "properties": {"Date": {"start": iso}, "People": ["Ana", "Bo"]}}],
+                "Movies": [{"title": "Yi Yi", "page_id": pid, "properties": {"Last Watched": {"start": iso},
+                                                                             "Rating": 5}},
+                           {"title": "Other", "page_id": pid, "properties": {"Last Watched": None}}]}
+        v = habits_data.day_view({"rows": rows}, iso, TODAY)
+        self.assertEqual([i["name"] for i in v["items"] if i["done"]], ["Run"])
+        self.assertEqual((v["checkin"]["sleep"], v["checkin"]["wake"], v["checkin"]["satisfaction"]), (7.5, "7:45", 60))
+        self.assertEqual(v["journal"][0]["title"], "On leaving")
+        self.assertEqual(v["people"][0]["meta"], "Ana, Bo")
+        self.assertEqual([(m["title"], m["meta"]) for m in v["movies"]], [("Yi Yi", "★★★★★")])
+        self.assertTrue(v["movies"][0]["url"].startswith("https://www.notion.so/"))
+        self.assertIsNone(habits_data.day_view({"rows": rows}, TODAY.isoformat(), TODAY)["checkin"])

@@ -5,8 +5,8 @@ import reflex as rx
 
 from ..layout import card, card_title, frame, page_header, sample_badge
 from ..icons import FALLBACKS
-from ..state import (CategoryChip, Cell, DayHabit, DayItem, Dot, HabitGroup, HabitRow, HabitsState, Hint,
-                     Mini, Stat, Week)
+from ..state import (CategoryChip, Cell, DayHabit, DayItem, DayNote, Dot, HabitRow, HabitsState, Hint, Mini,
+                     Stat, Week)
 from ..theme import C, soft
 
 GREENS = [C["line"], "#3f5a3a", "#5b8a4f", "#7bb469", C["green"]]
@@ -25,81 +25,6 @@ def habit_icon(h, size: int = 18) -> rx.Component:
                  ("img", rx.image(src=h.icon, width=px, height=px)),
                  lucide),
         width=px, height=px, flex_shrink="0")
-
-
-# ── on track, slipping, gone quiet; today under the calendar ─────────────────────────────────────
-
-def tick(h, done=False) -> rx.Component:
-    busy = HabitsState.ticking == h.id
-    return rx.box(
-        rx.cond(busy, rx.spinner(size="1"),
-                rx.cond(done, rx.icon("check", size=13, color=C["ink"]), rx.icon("check", size=13, color=h.colour))),
-        width="24px", height="24px", border_radius="50%", display="flex", align_items="center",
-        justify_content="center", flex_shrink="0", border="2px solid", border_color=h.colour,
-        background=rx.cond(done, h.colour, "transparent"), cursor="pointer", title="Done today?",
-        _hover={"filter": "brightness(1.2)"},
-        on_click=HabitsState.press(h.id, h.name, h.colour).stop_propagation.prevent_default)
-
-
-def status_line(m: Mini) -> rx.Component:
-    """A habit in a status card: icon and name, its rhythm, how long since it was last done."""
-    return rx.hstack(
-        habit_icon(m, 15),
-        rx.text(m.name, size="2", color="var(--gray-12)", flex="1", min_width="0", white_space="nowrap",
-                overflow="hidden", text_overflow="ellipsis", cursor="pointer",
-                _hover={"text_decoration": "underline"}, on_click=HabitsState.select(m.slug)),
-        rx.text(m.text, size="1", color="var(--gray-8)", white_space="nowrap"),
-        rx.text(m.big, size="1", color="var(--gray-10)", white_space="nowrap", min_width="34px", text_align="right"),
-        align="center", spacing="2", width="100%")
-
-
-def status_card(title: str, colour: str, items, empty: str) -> rx.Component:
-    return card(rx.vstack(
-        rx.hstack(rx.text(title, size="2", weight="bold", color=colour), rx.spacer(),
-                  rx.text(items.length(), size="2", color="var(--gray-10)"), width="100%", align="center"),
-        rx.cond(items.length() == 0, rx.text(empty, size="2", color="var(--gray-9)")),
-        rx.foreach(items[:5], status_line),
-        rx.cond(items.length() > 5,
-                rx.text("+" + (items.length() - 5).to_string() + " more", size="1", color="var(--gray-9)")),
-        spacing="2", width="100%"), height="100%", border_top="3px solid", border_top_color=colour)
-
-
-def blocks() -> rx.Component:
-    s = HabitsState
-    return rx.grid(
-        status_card("On track", C["green"], s.on_track, "None yet"),
-        status_card("Slipping", C["amber"], s.slipping, "Nothing slipping"),
-        status_card("Gone quiet", C["red"], s.quiet, "Nothing gone quiet"),
-        columns=rx.breakpoints(initial="1", md="3"), spacing="4", width="100%")
-
-
-def today_chip(m: Mini) -> rx.Component:
-    return rx.hstack(
-        habit_icon(m, 14),
-        rx.text(m.name, size="2", color="var(--gray-12)", white_space="nowrap"),
-        rx.icon("check", size=13, color=m.colour),
-        align="center", spacing="2", padding="5px 10px", border_radius="999px", cursor="pointer",
-        border="1px solid", border_color=m.colour, background=C["box"],
-        title="Done today · click to remove", _hover={"filter": "brightness(1.2)"},
-        on_click=HabitsState.press(m.id, m.name, m.colour))
-
-
-def today_strip() -> rx.Component:
-    """A small line under the calendar: what's done today."""
-    s = HabitsState
-    return rx.hstack(
-        rx.text("Today", size="2", weight="bold", color=C["green"], margin_right="6px"),
-        rx.foreach(s.today_items, today_chip),
-        rx.cond(s.today_items.length() == 0, rx.text("Nothing logged yet", size="2", color="var(--gray-9)")),
-        align="center", spacing="2", flex_wrap="wrap", width="100%")
-
-
-def hint(h: Hint) -> rx.Component:
-    return card(rx.vstack(
-        rx.text(h.title, size="2", weight="bold", color=h.colour),
-        rx.heading(h.lead, size="5", weight="medium"),
-        rx.text(h.body, size="2", color="var(--gray-11)"),
-        spacing="2"), height="100%", border_top="3px solid", border_top_color=h.colour)
 
 
 # ── filter ─────────────────────────────────────────────────────────────────
@@ -138,9 +63,14 @@ SQ = "15px"
 
 
 def cell(c: Cell) -> rx.Component:
-    square = rx.box(width=SQ, height=SQ, border_radius="3px", background=c.colour, cursor="pointer",
-                    on_click=HabitsState.open_day(c.iso),
-                    _hover={"outline": f"1px solid {C['muted']}", "outline_offset": "1px"})
+    focused = HabitsState.day_iso == c.iso
+    square = rx.box(
+        rx.cond(c.checked, rx.box(width="4px", height="4px", border_radius="50%", background="rgba(255,255,255,0.7)")),
+        width=SQ, height=SQ, border_radius="3px", background=c.colour, cursor="pointer", display="flex",
+        align_items="center", justify_content="center",
+        outline=rx.cond(focused, "2px solid var(--gray-12)", "none"), outline_offset="1px",
+        on_click=HabitsState.open_day(c.iso),
+        _hover={"outline": f"1px solid {C['muted']}", "outline_offset": "1px"})
     return rx.cond(
         c.blank, rx.box(width=SQ, height=SQ),
         rx.hover_card.root(
@@ -150,7 +80,8 @@ def cell(c: Cell) -> rx.Component:
                     rx.hstack(rx.text(c.date, size="2", weight="bold"), rx.spacer(),
                               rx.text(c.count, size="1", color="var(--gray-10)"), width="100%", align="center"),
                     rx.foreach(c.habits, day_habit),
-                    rx.text("Click to log this day", size="1", color="var(--gray-9)"),
+                    rx.cond(c.checked, rx.text("Check-in done", size="1", color="var(--gray-10)")),
+                    rx.text("Click to see this day", size="1", color="var(--gray-9)"),
                     spacing="2", min_width="180px"),
                 side="top", size="1", background=C["box"], border=f"1px solid {C['line']}",
                 padding="10px 12px"),
@@ -180,7 +111,7 @@ def year_grid(weeks) -> rx.Component:
                       grid_auto_columns=SQ, gap="3px", direction="ltr", width="max-content")
     return rx.hstack(
         labels,
-        rx.box(squares, overflow_x="auto", direction="rtl", flex="1", min_width="0", padding_bottom="6px",
+        rx.box(squares, overflow_x="auto", direction="rtl", flex="1", min_width="0", padding="3px 3px 6px",
                class_name="pa-scroll"),
         spacing="2", width="100%", align="start")
 
@@ -214,20 +145,6 @@ def state_badge(r: HabitRow) -> rx.Component:
         return rx.badge(r.state, color_scheme=scheme, variant="soft", radius="full")
     return rx.box(rx.match(r.scheme, ("red", badge("red")), ("amber", badge("amber")), ("blue", badge("blue")),
                            ("grass", badge("grass")), badge("gray")), title=r.note)
-
-
-def trend(r: HabitRow) -> rx.Component:
-    return rx.match(r.trend_icon,
-                    ("arrow-up-right", rx.icon("arrow-up-right", size=14, color=r.trend_colour)),
-                    ("arrow-down-right", rx.icon("arrow-down-right", size=14, color=r.trend_colour)),
-                    ("arrow-right", rx.icon("arrow-right", size=14, color=r.trend_colour)),
-                    rx.box(width="14px"))
-
-
-def pct(value, text) -> rx.Component:
-    return rx.hstack(rx.progress(value=value, width="64px", size="1", color_scheme="gray"),
-                     rx.text(text, size="1", color="var(--gray-11)", width="44px", text_align="right"),
-                     align="center", spacing="2")
 
 
 def check_button(r: HabitRow, big: bool = False) -> rx.Component:
@@ -311,52 +228,174 @@ def confirm_dialog() -> rx.Component:
         open=HabitsState.confirm_open, on_open_change=HabitsState.set_confirm_open)
 
 
-def group(g: HabitGroup) -> rx.Component:
-    return rx.vstack(
-        rx.text(g.name, size="2", weight="bold", color="var(--gray-10)"),
-        rx.grid(rx.foreach(g.rows, habit_card), columns=rx.breakpoints(initial="2", md="3", lg="4"),
-                spacing="4", width="100%"),
-        spacing="2", width="100%")
+# ── one day, at the top ────────────────────────────────────────────────────
+
+def section(title: str, *children, **props) -> rx.Component:
+    return rx.vstack(rx.text(title, size="1", weight="medium", color="var(--gray-9)", text_transform="uppercase",
+                             letter_spacing="0.04em"),
+                     *children, spacing="2", width="100%", **props)
 
 
-# ── one day ────────────────────────────────────────────────────────────────
-
-def day_item(i: DayItem) -> rx.Component:
-    busy = HabitsState.ticking == i.id
-    locked = i.done & ~i.limit
+def done_chip(i: DayItem) -> rx.Component:
+    """A habit logged on the day: click to remove (it asks first)."""
+    chosen = HabitsState.selected == i.slug
     return rx.hstack(
-        habit_icon(i, 16),
-        rx.text(i.name, size="3", flex="1"),
-        rx.cond(i.limit & (i.count > 0), rx.hstack(
-            rx.text(i.count.to_string() + "×", size="1", color="var(--gray-10)"),
-            rx.icon("minus", size=14, color="var(--gray-10)", cursor="pointer", title="Remove one",
-                    on_click=HabitsState.ask_remove_in_day(i.id, i.name, i.colour)),
-            spacing="2", align="center")),
-        rx.box(
-            rx.cond(busy, rx.spinner(size="1"),
-                    rx.cond(locked, rx.icon("check", size=14, color=C["ink"]),
-                            rx.cond(i.limit, rx.icon("plus", size=14, color=i.colour),
-                                    rx.icon("check", size=14, color=i.colour)))),
-            width="28px", height="28px", border_radius="50%", display="flex", align_items="center",
-            justify_content="center", border="2px solid", border_color=i.colour,
-            background=rx.cond(locked, i.colour, "transparent"),
-            cursor="pointer", title=rx.cond(locked, "Logged: click to remove", "Click to log"),
-            on_click=HabitsState.press_in_day(i.id, i.name, i.colour),
-            _hover={"filter": "brightness(1.2)"}),
-        align="center", spacing="3", width="100%", padding_y="6px", border_bottom=f"1px solid {C['line']}")
+        habit_icon(i, 14),
+        rx.text(i.name, size="2", color="var(--gray-12)", white_space="nowrap"),
+        rx.cond(i.count > 1, rx.text(i.count.to_string() + "×", size="1", color="var(--gray-10)")),
+        rx.icon("check", size=13, color=i.colour),
+        align="center", spacing="2", padding="4px 10px", border_radius="999px", cursor="pointer",
+        border=rx.cond(chosen, "2px solid", "1px solid"), border_color=i.colour, background=C["box"],
+        title="Logged · click to remove", _hover={"filter": "brightness(1.2)"},
+        on_click=HabitsState.ask_remove_in_day(i.id, i.name, i.colour))
 
 
-def day_dialog() -> rx.Component:
+def log_menu() -> rx.Component:
+    """'+ Log habit': every habit not logged that day (limits can be logged again)."""
+    s = HabitsState
+    def option(i: DayItem):
+        return rx.hstack(habit_icon(i, 15), rx.text(i.name, size="2", flex="1"),
+                         rx.cond(i.limit, rx.icon("plus", size=13, color="var(--gray-9)")),
+                         align="center", spacing="2", width="100%", padding="6px 8px", border_radius="6px",
+                         cursor="pointer", _hover={"background": "var(--gray-a4)"},
+                         on_click=s.log_on_day(i.id, i.name))
+    return rx.popover.root(
+        rx.popover.trigger(rx.button(rx.icon("plus", size=14), "Log habit", size="1", variant="soft",
+                                     color_scheme="gray", loading=s.ticking != "", disabled=s.day_future)),
+        rx.popover.content(rx.vstack(rx.foreach(s.day_todo, option), spacing="0", width="230px",
+                                     max_height="320px", overflow_y="auto"),
+                           side="bottom", align="start", background=C["box"], padding="6px"),
+    )
+
+
+def ci_value(label: str, value, unit: str = "") -> rx.Component:
+    return rx.cond(value != "", rx.vstack(
+        rx.text(value + unit, size="4", weight="bold", line_height="1"),
+        rx.text(label, size="1", color="var(--gray-10)"), spacing="1"))
+
+
+def checkin_summary() -> rx.Component:
+    s = HabitsState
+    return rx.cond(
+        s.ci_has,
+        rx.vstack(
+            rx.hstack(ci_value("sleep", s.ci_sleep, "h"), ci_value("woke up", s.ci_wake),
+                      ci_value("energy, morning", s.ci_morning), ci_value("energy, evening", s.ci_evening),
+                      ci_value("satisfaction", s.ci_satisfaction), spacing="6", wrap="wrap", align="end"),
+            rx.cond(s.ci_note != "", rx.text(s.ci_note, size="2", color="var(--gray-11)")),
+            rx.cond(s.ci_complete, rx.hstack(rx.icon("circle-check", size=13, color=C["green"]),
+                                             rx.text("All habits logged", size="1", color="var(--gray-10)"),
+                                             spacing="1", align="center")),
+            spacing="3", width="100%"),
+        rx.text("No check-in", size="2", color="var(--gray-9)"))
+
+
+NOTE_ICONS = {"journal": "notebook-pen", "people": "users", "movie": "clapperboard"}
+
+
+def note_line(n: DayNote) -> rx.Component:
+    icon = rx.match(n.kind, *[(k, rx.icon(v, size=15, color="var(--gray-10)")) for k, v in NOTE_ICONS.items()],
+                    rx.icon("file-text", size=15, color="var(--gray-10)"))
+    return rx.link(
+        rx.hstack(icon, rx.text(n.title, size="2", color="var(--gray-12)", flex="1", min_width="0",
+                                white_space="nowrap", overflow="hidden", text_overflow="ellipsis"),
+                  rx.text(n.meta, size="1", color="var(--gray-10)", white_space="nowrap", max_width="45%",
+                          overflow="hidden", text_overflow="ellipsis"),
+                  align="center", spacing="2", width="100%"),
+        href=n.url, is_external=True, underline="none", width="100%", padding="5px 6px", border_radius="6px",
+        _hover={"background": "var(--gray-a3)"})
+
+
+def day_panel() -> rx.Component:
+    """Today by default; any day clicked in the calendar, or ← → from here."""
+    s = HabitsState
+    arrow = lambda name, delta, pid, off=False: rx.icon_button(            # noqa: E731
+        rx.icon(name, size=16), size="1", variant="ghost", color_scheme="gray", id=pid,
+        on_click=s.shift_day(delta), disabled=off)
+    head = rx.hstack(
+        arrow("chevron-left", -1, "pa-prev-day"),
+        rx.vstack(rx.text(s.day_title, size="5", weight="bold", line_height="1.1"),
+                  rx.text(s.day_date, size="1", color="var(--gray-10)"), spacing="0", min_width="120px"),
+        arrow("chevron-right", 1, "pa-next-day", s.day_is_today),
+        rx.cond(~s.day_is_today, rx.button("Today", size="1", variant="soft", color_scheme="gray",
+                                           on_click=s.go_today)),
+        rx.spacer(),
+        log_menu(),
+        rx.button(rx.cond(s.ci_has, rx.icon("pencil", size=14), rx.icon("plus", size=14)),
+                  rx.cond(s.ci_has, "Edit check-in", "Check in"), size="1", variant="soft", color_scheme="gray",
+                  on_click=s.open_checkin, disabled=s.day_future),
+        align="center", spacing="3", width="100%")
+    left = rx.vstack(
+        section("Habits",
+                rx.cond(s.day_done.length() > 0,
+                        rx.hstack(rx.foreach(s.day_done, done_chip), spacing="2", wrap="wrap"),
+                        rx.text("Nothing logged", size="2", color="var(--gray-9)"))),
+        section("Check-in", checkin_summary()),
+        spacing="5", width="100%")
+    right = section("In Notion",
+                    rx.cond(s.day_notes.length() > 0,
+                            rx.vstack(rx.foreach(s.day_notes, note_line), spacing="0", width="100%"),
+                            rx.text("Nothing else for this day", size="2", color="var(--gray-9)")))
+    return card(rx.vstack(
+        head,
+        rx.grid(left, right, grid_template_columns=rx.breakpoints(initial="1fr", md="3fr 2fr"),
+                gap="var(--space-6)", width="100%"),
+        spacing="5", width="100%"), width="100%", border_top="3px solid", border_top_color=C["green"])
+
+
+def behind_line() -> rx.Component:
+    """Under the day: the habits slipping or gone quiet, with how long since each; click one to open it."""
+    s = HabitsState
+    def one(m: Mini):
+        return rx.hstack(habit_icon(m, 13), rx.text(m.name, size="1", color="var(--gray-11)"),
+                         rx.text(m.big, size="1", color="var(--gray-9)"),
+                         align="center", spacing="1", cursor="pointer", padding="2px 8px", border_radius="999px",
+                         _hover={"background": "var(--gray-a3)"}, on_click=s.select(m.slug))
+    return rx.cond(s.behind.length() > 0, rx.hstack(
+        rx.text("Behind", size="1", weight="medium", color=C["amber"]),
+        rx.foreach(s.behind, one),
+        rx.cond(s.on_track.length() > 0,
+                rx.text("· " + s.on_track.length().to_string() + " on track", size="1", color="var(--gray-9)")),
+        align="center", spacing="1", wrap="wrap", width="100%"))
+
+
+def level_taps(field: str, value) -> rx.Component:
+    """Five taps, 1 (low) to 5 (high)."""
+    return rx.hstack(*[rx.box(rx.text(str(n), size="1", color=rx.cond(value == n, C["ink"], "var(--gray-11)")),
+                              width="30px", height="30px", border_radius="50%", display="flex",
+                              align_items="center", justify_content="center", cursor="pointer",
+                              border=f"1px solid {C['line']}",
+                              background=rx.cond(value == n, C["green"], "transparent"),
+                              _hover={"border_color": C["green"]},
+                              on_click=HabitsState.set_f_level(field, n)) for n in range(1, 6)], spacing="2")
+
+
+def checkin_dialog() -> rx.Component:
+    s = HabitsState
+    def row(label: str, control) -> rx.Component:
+        return rx.hstack(rx.text(label, size="2", color="var(--gray-11)", width="130px", flex_shrink="0"),
+                         control, align="center", width="100%")
     return rx.dialog.root(rx.dialog.content(
-        rx.dialog.title(HabitsState.day_label),
-        rx.cond(HabitsState.day_future,
-                rx.text("That day hasn't happened yet.", size="2", color="var(--gray-11)"),
-                rx.vstack(rx.foreach(HabitsState.day_items, day_item), spacing="0", width="100%",
-                          max_height="60vh", overflow_y="auto")),
-        rx.hstack(rx.text("Click a ticked one to remove it.", size="1", color="var(--gray-9)"), rx.spacer(),
-                  rx.dialog.close(rx.button("Done", size="2")), width="100%", align="center", padding_top="14px"),
-        max_width="420px", background=C["box"]),
-        open=HabitsState.day_open, on_open_change=HabitsState.set_day_open)
+        rx.dialog.title("Check-in · " + s.day_title + ", " + s.day_date, size="4"),
+        rx.vstack(
+            row("Sleep", rx.hstack(rx.input(type="number", step="0.5", min="0", max="24", value=s.f_sleep,
+                                            on_change=s.set_f_sleep, size="2", width="80px"),
+                                   rx.text("hours", size="2", color="var(--gray-10)"), align="center")),
+            row("Woke up", rx.input(type="time", value=s.f_wake, on_change=s.set_f_wake, size="2", width="120px")),
+            row("Energy, morning", level_taps("morning", s.f_morning)),
+            row("Energy, evening", level_taps("evening", s.f_evening)),
+            row("Satisfaction", level_taps("satisfaction", s.f_satisfaction)),
+            rx.text_area(placeholder="Note (optional)", value=s.f_note, on_change=s.set_f_note, size="2",
+                         width="100%", rows="2"),
+            rx.hstack(rx.switch(checked=s.f_complete, on_change=s.set_f_complete, size="1"),
+                      rx.text("All habits logged for this day", size="2", color="var(--gray-11)"),
+                      align="center", spacing="2"),
+            spacing="4", width="100%", padding_top="8px"),
+        rx.hstack(rx.dialog.close(rx.button("Cancel", variant="soft", color_scheme="gray")),
+                  rx.button("Save", on_click=s.save_checkin, loading=s.ci_saving),
+                  justify="end", spacing="3", padding_top="18px", width="100%"),
+        max_width="440px", background=C["box"]),
+        open=s.ci_open, on_open_change=s.set_ci_open)
 
 
 # ── patterns ───────────────────────────────────────────────────────────────
@@ -550,12 +589,12 @@ def habits() -> rx.Component:
     return frame(
         "habits",
         page_header("habits", "Since " + HabitsState.since, rx.cond(HabitsState.sample, sample_badge())),
-        blocks(),
-        day_dialog(),
+        day_panel(),
+        behind_line(),
+        checkin_dialog(),
         confirm_dialog(),
         filters(),
         calendar(),
-        today_strip(),
         rx.grid(rx.foreach(HabitsState.rows, habit_card), columns=rx.breakpoints(initial="2", md="3", lg="4"),
                 spacing="4", width="100%"),
         rx.cond(HabitsState.selected != "", detail(),
