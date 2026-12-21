@@ -1,15 +1,15 @@
 """The frame every page sits in: sidebar on the left, the page on the right."""
 import reflex as rx
 
-from .state import AppState, HabitsState
+from .state import AppState, HabitsState, HobbiesState, ReviewState
 from .theme import C, CONNECTION, TAB, TABS, soft
 
 # One short line under each tab name (sample numbers until each tab uses your data).
 SUBTITLE = {
     "home": "Your day",
-    "review": "4 waiting",
+    "review": ReviewState.subtitle,
     "work": "4 areas",
-    "hobbies": "4 hobbies",
+    "hobbies": HobbiesState.subtitle,
     "people": "5 people",
     "habits": HabitsState.subtitle,
     "chat": "Ask anything",

@@ -35,6 +35,19 @@ terminal version is on `tui`.
   before, your anchor habit, limits, your steadiest habit), a calendar of every
   day, each habit's last 12 weeks and state, your best weekdays, and how your
   check-ins compare on anchor days. Invented sample data until yours is fetched.
+- **To review**: what the assistant proposed (your Assistant Queue), grouped by the
+  conversation it came from, with the reason. Each change shows its properties (old →
+  new for updates), its page text, and any warning from the server (an edit in the row
+  that can't be used, a similar item that already exists). Approve writes it to Notion
+  at once (approve, then apply); Decline writes nothing and takes an optional reason.
+  "Approve all" / "Decline all" for a batch; a change that closes something or moves a
+  date asks for an explicit yes. To change a proposal first, use "Edit in Notion": the
+  preview then shows your version. Below: what was applied lately.
+- **Hobbies**: your Hobbies by status (active, want to try, paused), each with its
+  linked habit and how long since you did it (click it to open the habit), and its
+  goal; Reading, your Books by shelf (reading now, want to read, finished, abandoned)
+  with your verdicts; Movies, the films you watched with ratings and comments, your
+  average and films per month.
 - **About me**: who you are, your four directions, what matters (priorities by
   group and time horizon), limits on a 12-month timeline, preferences, and how
   the assistant should behave; each card opens its own page.
@@ -107,10 +120,12 @@ personal_agent_app/
   live.py                    settings, saved data, talking to the server
   theme.py                   colours and tabs
   habits_data.py             the habit analysis (pure Python, tested)
+  review_data.py             To review: the Assistant Queue, ready to show (tested)
+  hobbies_data.py            Hobbies, Books and Movies, ready to show (tested)
   about_data.py              About me: profile and direction pages, priorities, limits
-  sample.py                  invented habits, in the server's format
+  sample.py                  invented data for every tab, in the server's format
   launch.py                  what the Mac app runs
-  pages/                     home, habits, connection, placeholders
+  pages/                     home, habits, review, hobbies, about, connection, placeholders
 tests/                       python -m unittest discover tests
 macos/                       the Mac window (Swift), its build script, the icon
                              (make_logo.py draws it; icon-pixel.png is the original)

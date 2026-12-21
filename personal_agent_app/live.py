@@ -32,6 +32,13 @@ BUNDLES: dict[str, dict] = {
                         "Academic Direction", "Financial Direction"]},
     "habits": {"rows": ["Habits", "Habit Categories", "Journaling", "Interactions", "Movies"],
                "dated": {"Habits Log": "Date", "Daily Check-In": "Date"}},
+    "hobbies": {"rows": ["Hobbies", "Books", "Movies"]},
+    # the Assistant Queue: what's waiting (rows, and the server's own preview of each), and
+    # what was applied lately
+    "review": {"queries": {"pending": {"database": "Assistant Queue", "where": {"Status": "PENDING"}},
+                           "done": {"database": "Assistant Queue", "where": {"Status": "APPLIED"},
+                                    "sort": "-Applied At", "limit": 60}},
+               "texts": {"queue": ("queue", {"status": "PENDING", "limit": 100})}},
 }
 PAGE_ROWS = 200          # the server's most per request
 MAX_PAGES = 40
@@ -137,6 +144,14 @@ async def fetch_all(names: list[str] | None = None) -> dict[str, dict]:
                         rows = await _guarded(result, name, _all_by_date(client, name, date_prop))
                         if rows is not None:
                             result["rows"][name] = rows
+                    for key, query in spec.get("queries", {}).items():
+                        data = await _guarded(result, key, _call(client, {"limit": PAGE_ROWS, **query}))
+                        if data is not None:
+                            result["rows"][key] = data.get("rows", [])
+                    for key, (tool, args) in spec.get("texts", {}).items():
+                        res = await client.call_tool(tool, args)
+                        if not res.is_error:
+                            result.setdefault("texts", {})[key] = "".join(getattr(c, "text", "") for c in res.content)
                     for title in spec.get("pages", []):
                         data = await _call(client, {"item": title})
                         if data is None:
@@ -203,6 +218,25 @@ async def log_checkin(day: str, fields: dict) -> str:
     args = {"date": day, "source": "me", "reason": f"Check-in entered in the app for {day}",
             **{k: v for k, v in fields.items() if v is not None}}
     return await _write("log_checkin", args, "The server refused the check-in")
+
+
+async def approve(ids: list[int], confirmed: bool = False) -> str:
+    """Approve Assistant Queue rows. The user clicked Approve on exactly what the preview showed."""
+    args = {"ids": ids, "approved_by": "Approved in the Personal Agent app, after reading the preview"}
+    if confirmed:
+        args["confirmed"] = True
+    return await _write("approve", args, "The server refused to approve")
+
+
+async def apply(ids: list[int]) -> str:
+    """Carry out approved Assistant Queue rows."""
+    return await _write("apply", {"ids": ids}, "The server couldn't apply it")
+
+
+async def reject(ids: list[int], reason: str = "") -> str:
+    """Decline Assistant Queue rows: nothing is written."""
+    return await _write("reject", {"ids": ids, "reason": reason or "Declined in the Personal Agent app"},
+                        "The server refused to decline")
 
 
 async def _guarded(result: dict, name: str, call):

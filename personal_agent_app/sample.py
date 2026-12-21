@@ -181,3 +181,79 @@ Rules:
 """),
     }
     return {"fetched_at": 0, "sample": True, "missing": [], "problems": [], "rows": rows, "pages": pages}
+
+
+# ── Hobbies ────────────────────────────────────────────────────────────────
+
+def hobbies_bundle(today: dt.date | None = None) -> dict:
+    """Invented hobbies, books and films, in the server's format."""
+    today = today or dt.date.today()
+
+    def row(i, title, icon=None, **props):
+        return {"id": f"SH-{i}", "page_id": f"sample-hobby-{i}", "title": title, "last_edited": "",
+                "icon": icon, "properties": props}
+    hobbies = [
+        row(1, "Running", {"emoji": "🏃"}, Category="PHYSICAL", Status="ACTIVE",
+            Habits=["Exercise"]),
+        row(2, "Reading", {"notion": "book", "color": "blue"}, Category="INTELLECTUAL", Status="ACTIVE",
+            Habits=["Read"]),
+        row(3, "Films", {"notion": "movie-camera", "color": "purple"}, Category="INTELLECTUAL", Status="ACTIVE"),
+        row(4, "Sailing", {"emoji": "⛵"}, Category="EXPLORATION", Status="INTERESTED", Goals=["Get a sailing licence"]),
+        row(6, "Hiking", {"notion": "mountains", "color": "green"}, Category="EXPLORATION", Status="ACTIVE",
+            Habits=["Hike"]),
+        row(5, "Pottery", None, Category="CREATIVE", Status="PAUSED"),
+    ]
+    books = [row(10 + i, t, Author=a, Status=s, Verdict=v, Category=c) for i, (t, a, s, v, c) in enumerate([
+        ("The Pragmatic Programmer", "A. Hunt", "Reading", "GOOD", "TECH"),
+        ("Sapiens", "Y. N. Harari", "Reading", "GOOD", "HISTORY"),
+        ("Dune", "F. Herbert", "Finished", "ESSENTIAL", "FICTION"),
+        ("Thinking, Fast and Slow", "D. Kahneman", "Finished", "GOOD", "PSYCHOLOGY"),
+        ("Ulysses", "J. Joyce", "Abandoned", "MEDIUM", "FICTION"),
+        ("The Left Hand of Darkness", "U. K. Le Guin", "Want to read", None, "FICTION"),
+    ])]
+    films = [("Spirited Away", 5, 3), ("Heat", 4, 9), ("Amélie", 4.5, 16), ("Tenet", 3, 24), ("Parasite", 5, 38),
+             ("Arrival", 4, 51), ("The Matrix", 4.5, 70)]
+    movies = [row(30 + i, t, Rating=r, **{"Last Watched": {"start": (today - dt.timedelta(days=d)).isoformat()}})
+              for i, (t, r, d) in enumerate(films)]
+    return {"fetched_at": 0, "sample": True, "missing": [], "problems": [],
+            "rows": {"Hobbies": hobbies, "Books": books, "Movies": movies}}
+
+
+# ── To review ──────────────────────────────────────────────────────────────
+
+def review_bundle(today: dt.date | None = None) -> dict:
+    """An invented Assistant Queue: one batch of three changes waiting."""
+    today = today or dt.date.today()
+    batch = f"B-{today:%Y%m%d}-0930-a1b2"
+    reason = 'User: "add the two courses I picked and move the thesis deadline" (call this morning)'
+
+    def row(n, title, op):
+        return {"id": f"AQ-{n}", "page_id": f"sample-aq-{n}", "title": title, "last_edited": "",
+                "properties": {"Status": "PENDING", "Operation": op, "Batch ID": batch, "Proposed By": "claude",
+                               "Reason / Evidence": reason}}
+    pending = [row(41, "Create University Courses: Statistical Learning", "CREATE"),
+               row(42, "Create University Courses: Data Visualisation", "CREATE"),
+               row(43, "Update Goals: Finish the thesis", "UPDATE")]
+    text = f"""Assistant Queue: 3 item(s) PENDING
+
+#41 · PENDING · Create University Courses: Statistical Learning  [collection; batch {batch}; by claude]
+      Name: Statistical Learning
+      Credits: 6
+      Semester: Spring
+      Status: PLANNED
+      Body: 2 line(s)
+        | ## Why
+        | Fills the statistics gap from the academic direction.
+
+#42 · PENDING · Create University Courses: Data Visualisation  [collection; batch {batch}; by claude]
+      Name: Data Visualisation
+      Credits: 5
+      Semester: Spring
+      Status: PLANNED
+
+#43 · PENDING · Update Goals: Finish the thesis  [context; batch {batch}; by claude]
+      Target Date: 2027-06-30 → 2027-07-15
+      ⚠ needs the user's explicit confirmation: changes Target Date
+"""
+    return {"fetched_at": 0, "sample": True, "missing": [], "problems": [],
+            "rows": {"pending": pending, "done": []}, "texts": {"queue": text}}

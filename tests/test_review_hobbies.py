@@ -1,0 +1,69 @@
+"""review_data and hobbies_data, on the app's own sample data and small hand-made cases."""
+import datetime as dt
+import unittest
+
+from personal_agent_app import hobbies_data, review_data, sample
+
+TODAY = dt.date(2026, 12, 17)
+
+
+class Review(unittest.TestCase):
+    def test_sample_queue(self):
+        v = review_data.analyze(sample.review_bundle(TODAY))
+        self.assertEqual(v["count"], 3)
+        b = v["batches"][0]
+        self.assertEqual(b["when"], "17 Dec, 09:30")
+        first, last = b["items"][0], b["items"][2]
+        self.assertEqual((first["op"], first["db"], first["name"]), ("Create", "University Courses",
+                                                                    "Statistical Learning"))
+        self.assertNotIn("Name", [f["key"] for f in first["fields"]])        # the title already says it
+        self.assertIn("## Why", first["body"])
+        self.assertEqual(last["fields"][0], {"key": "Target Date", "before": "2027-06-30", "value": "2027-07-15",
+                                             "edited": False})
+        self.assertTrue(last["one_at_a_time"])
+        self.assertEqual(last["warnings"], ["Needs your explicit yes: changes Target Date"])
+
+    def test_edits_warnings_and_done(self):
+        text = """Assistant Queue: 1 item(s) PENDING
+
+#7 · PENDING · Update Goals: Run a marathon  [context; batch B-20261201-0800-ab; by claude]
+      Status: ACTIVE → DONE   ✎ edited by you
+      ⚠ the user's edit in the row cannot be applied: no option 'DONE'. Properties: A, B.
+"""
+        bundle = {"rows": {"pending": [{"id": "AQ-7", "page_id": "a" * 32, "title": "Update Goals: Run a marathon",
+                                        "properties": {"Batch ID": "B-20261201-0800-ab", "Reason / Evidence":
+                                                       "User: \"done!\"\n[source: me]\n[2026-12-02 10:00] noted"}}],
+                           "done": [{"id": "AQ-6", "page_id": "b" * 32, "title": "Create Books: Dune",
+                                     "properties": {"Applied At": {"start": "2026-12-01T09:00:00.000Z"},
+                                                    "Reason / Evidence": "asked"}},
+                                    {"id": "AQ-5", "title": "Create Habits Log: Gym",
+                                     "properties": {"Reason / Evidence": "[auto-approved: direct log]"}}]},
+                  "texts": {"queue": text}}
+        v = review_data.analyze(bundle)
+        i = v["batches"][0]["items"][0]
+        self.assertTrue(i["edited"])
+        self.assertEqual(i["fields"], [{"key": "Status", "before": "ACTIVE", "value": "DONE", "edited": True}])
+        self.assertEqual(i["warnings"], ["Your edit in the Notion row can't be used: no option 'DONE'."])
+        self.assertEqual(v["batches"][0]["reason"], 'User: "done!"')
+        self.assertEqual([(d["n"], d["name"], d["when"]) for d in v["done"]], [(6, "Dune", "1 Dec")])
+        self.assertEqual(i["url"], "https://www.notion.so/" + "a" * 32)
+
+
+class Hobbies(unittest.TestCase):
+    def test_sample_hobbies(self):
+        v = hobbies_data.analyze(sample.hobbies_bundle(TODAY), sample.bundle(TODAY), TODAY)
+        self.assertEqual([g["title"] for g in v["groups"]], ["Active", "Want to try", "Paused"])
+        running = next(h for g in v["groups"] for h in g["hobbies"] if h["name"] == "Running")
+        self.assertEqual((running["habit_name"], running["habit_slug"]), ("Exercise", "exercise"))
+        sailing = next(h for g in v["groups"] for h in g["hobbies"] if h["name"] == "Sailing")
+        self.assertEqual((sailing["goal"], sailing["icon_kind"]), ("Get a sailing licence", "emoji"))
+        self.assertEqual([(s["title"], s["count"]) for s in v["shelves"]],
+                         [("Reading now", 2), ("Want to read", 1), ("Finished", 2), ("Abandoned", 1)])
+        self.assertEqual(v["films"][0]["title"], "Spirited Away")                # the latest first
+        self.assertEqual(v["film_count"], 7)
+        self.assertEqual(len(v["per_month"]), 6)
+
+    def test_stars(self):
+        self.assertEqual(hobbies_data.stars(3.5), "★★★½")
+        self.assertEqual(hobbies_data.stars(5), "★★★★★")
+        self.assertEqual(hobbies_data.stars(None), "")

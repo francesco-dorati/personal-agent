@@ -210,6 +210,8 @@ class AppState(rx.State):
             missing = list(self.missing)
         yield HabitsState.load
         yield AboutState.load
+        yield HobbiesState.load
+        yield ReviewState.load
         if missing:
             yield rx.toast.info(", ".join(missing), title="Not found in your workspace")
 
@@ -1240,3 +1242,265 @@ class HabitPage(HabitsState):
         key = str(self.router.page.params.get("habit", "") or "")
         self.selected = key if key and self._fill_detail(key) else ""
         return rx.redirect("/habits")
+
+
+# ── Hobbies ────────────────────────────────────────────────────────────────
+
+@dataclasses.dataclass
+class Hobby:
+    name: str = ""
+    url: str = ""
+    status_label: str = ""
+    scheme: str = "gray"
+    category: str = ""
+    colour: str = ""
+    icon_kind: str = ""
+    icon: str = ""
+    goal: str = ""
+    extra: str = ""
+    habit_name: str = ""
+    habit_slug: str = ""
+    habit_text: str = ""
+    habit_scheme: str = "gray"
+
+
+@dataclasses.dataclass
+class HobbyGroup:
+    title: str = ""
+    hobbies: list[Hobby] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class Book:
+    title: str = ""
+    author: str = ""
+    verdict: str = ""
+    scheme: str = "gray"
+    category: str = ""
+    url: str = ""
+
+
+@dataclasses.dataclass
+class Shelf:
+    title: str = ""
+    size: int = 0
+    books: list[Book] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class Film:
+    title: str = ""
+    url: str = ""
+    stars: str = ""
+    date: str = ""
+    comment: str = ""
+
+
+class HobbiesState(AppState):
+    sample: bool = True
+    subtitle: str = ""
+    groups: list[HobbyGroup] = []
+    shelves: list[Shelf] = []
+    book_count: int = 0
+    films: list[Film] = []
+    film_count: int = 0
+    film_avg: str = ""
+    film_month: int = 0
+    per_month: list[dict[str, Any]] = []
+    _icons_tried: bool = False
+
+    @rx.event
+    def load(self):
+        saved = live.load_cache("hobbies") if live.configured() else None
+        from . import hobbies_data
+        view = hobbies_data.analyze(saved, _habits_bundle()) if saved else {"has_data": False}
+        self.sample = not view.get("has_data")
+        if self.sample:
+            view = hobbies_data.analyze(sample.hobbies_bundle(), sample.bundle())
+        self.subtitle = view["subtitle"]
+        self.groups = [HobbyGroup(title=g["title"], hobbies=[
+            Hobby(**{k: v for k, v in _face(h).items() if k in Hobby.__dataclass_fields__}) for h in g["hobbies"]])
+                       for g in view["groups"]]
+        self.shelves = [Shelf(title=s["title"], size=s["count"], books=[Book(**b) for b in s["books"]])
+                        for s in view["shelves"]]
+        self.book_count = view["books"]
+        self.films = [Film(**{k: v for k, v in f.items() if k in Film.__dataclass_fields__}) for f in view["films"]]
+        self.film_count, self.film_avg, self.film_month = view["film_count"], view["avg"], view["this_month"]
+        self.per_month = view["per_month"]
+        wanted = [h["icon"] for g in view["groups"] for h in g["hobbies"] if h["icon_kind"] == "notion"]
+        if icons.missing(wanted) and not self._icons_tried:
+            self._icons_tried = True
+            return HobbiesState.get_icons(wanted)
+
+    @rx.event(background=True)
+    async def get_icons(self, names: list[str]):
+        if await icons.fetch(names):
+            yield HobbiesState.load
+
+
+# ── To review ──────────────────────────────────────────────────────────────
+
+@dataclasses.dataclass
+class Field:
+    key: str = ""
+    before: str = ""
+    value: str = ""
+    edited: bool = False
+
+
+@dataclasses.dataclass
+class ReviewItem:
+    n: int = 0
+    op: str = ""
+    db: str = ""
+    name: str = ""
+    fields: list[Field] = dataclasses.field(default_factory=list)
+    body: str = ""
+    body_count: str = ""
+    warnings: list[str] = dataclasses.field(default_factory=list)
+    edited: bool = False
+    needs_confirm: bool = False
+    url: str = ""
+
+
+@dataclasses.dataclass
+class Batch:
+    id: str = ""
+    when: str = ""
+    by: str = ""
+    reason: str = ""
+    size: int = 0
+    ids: list[int] = dataclasses.field(default_factory=list)
+    changes: list[ReviewItem] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class DoneItem:
+    n: int = 0
+    op: str = ""
+    db: str = ""
+    name: str = ""
+    when: str = ""
+    url: str = ""
+
+
+class ReviewState(AppState):
+    sample: bool = True
+    count: int = 0
+    subtitle: str = ""
+    batches: list[Batch] = []
+    done: list[DoneItem] = []
+    busy: list[int] = []                       # queue numbers being approved or declined
+    # the confirmation window (approve all, a guarded change, or decline with a reason)
+    ask_open: bool = False
+    ask_action: str = ""                       # approve | approve-confirmed | reject
+    ask_ids: list[int] = []
+    ask_title: str = ""
+    ask_text: str = ""
+    ask_reason: str = ""
+
+    @rx.event
+    def load(self):
+        from . import review_data
+        saved = live.load_cache("review") if live.configured() else None
+        view = review_data.analyze(saved) if saved else {"has_data": False}
+        self.sample = not view.get("has_data")
+        if self.sample:
+            view = review_data.analyze(sample.review_bundle())
+        self.count = view["count"]
+        self.subtitle = f"{view['count']} waiting" if view["count"] else "Nothing waiting"
+        self.batches = [Batch(id=b["id"], when=b["when"], by=b["by"], reason=b["reason"], size=len(b["items"]),
+                              ids=[i["n"] for i in b["items"]],
+                              changes=[ReviewItem(**{k: v for k, v in i.items()
+                                                     if k in ReviewItem.__dataclass_fields__ and k != "fields"},
+                                                  fields=[Field(**f) for f in i["fields"]],
+                                                needs_confirm=any("explicit yes" in w for w in i["warnings"]))
+                                     for i in b["items"]])
+                        for b in view["batches"]]
+        self.done = [DoneItem(**d) for d in view["done"]]
+
+    # ── deciding ──────────────────────────────────────────────────────────
+
+    @rx.event
+    def approve_one(self, n: int, name: str, needs_confirm: bool):
+        if needs_confirm:
+            self.ask_action, self.ask_ids = "approve-confirmed", [n]
+            self.ask_title = f"Approve #{n}?"
+            self.ask_text = (f"“{name}” closes something or changes a date, so it needs your explicit yes. "
+                             "It's written to Notion as soon as you approve.")
+            self.ask_open = True
+            return
+        return ReviewState.decide("approve", [n], "")
+
+    @rx.event
+    def approve_batch(self, ids: list[int]):
+        self.ask_action, self.ask_ids = "approve", list(ids)
+        self.ask_title = f"Approve all {len(ids)}?"
+        self.ask_text = "Each change is written to Notion as its preview shows."
+        self.ask_open = True
+
+    @rx.event
+    def reject_some(self, ids: list[int], label: str):
+        self.ask_action, self.ask_ids, self.ask_reason = "reject", list(ids), ""
+        self.ask_title = f"Decline {label}?"
+        self.ask_text = "Nothing is written. A reason helps the assistant next time (optional)."
+        self.ask_open = True
+
+    @rx.event
+    def set_ask_open(self, value: bool):
+        self.ask_open = value
+
+    @rx.event
+    def set_ask_reason(self, value: str):
+        self.ask_reason = value
+
+    @rx.event
+    def ask_yes(self):
+        self.ask_open = False
+        return ReviewState.decide(self.ask_action, list(self.ask_ids), self.ask_reason)
+
+    @rx.event(background=True)
+    async def decide(self, action: str, ids: list[int], reason: str):
+        """Approve (then apply) or decline queue rows: your own decision, made on this page."""
+        async with self:
+            if set(ids) & set(self.busy):
+                return
+            if not live.configured():
+                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            self.busy = self.busy + list(ids)
+        label = f"#{ids[0]}" if len(ids) == 1 else f"{len(ids)} changes"
+        try:
+            if action == "reject":
+                await live.reject(ids, reason.strip())
+                title, message = f"Declined {label}", "Nothing was written"
+            else:
+                await live.approve(ids, confirmed=action == "approve-confirmed")
+                result = await live.apply(ids)
+                title = f"Applied {label}"
+                message = " ".join(line.strip() for line in result.splitlines()[:3] if line.strip())[:300]
+        except live.ServerError as err:
+            async with self:
+                self.busy = [n for n in self.busy if n not in ids]
+            yield rx.toast.error(str(err)[:400], title=f"Couldn't finish {label}", duration=12000)
+            yield ReviewState.reload
+            return
+        yield rx.toast.success(message, title=title)
+        try:
+            bundles = await live.fetch_all(["review"])
+            live.save_cache("review", bundles["review"])
+        except live.ServerError:
+            pass
+        async with self:
+            self.busy = [n for n in self.busy if n not in ids]
+        yield ReviewState.load
+
+    @rx.event(background=True)
+    async def reload(self):
+        """Fetch the queue again (after a refusal, so the page shows what's really there)."""
+        try:
+            bundles = await live.fetch_all(["review"])
+            live.save_cache("review", bundles["review"])
+        except live.ServerError:
+            return
+        yield ReviewState.load

@@ -6,9 +6,7 @@ from ..state import AppState
 from ..theme import CONNECTION, TAB, soft
 
 NEXT = {
-    "review": "What the assistant proposed for your workspace, to approve or decline.",
     "work": "Your areas and goals, and how each is going.",
-    "hobbies": "Your hobbies, books and movies.",
     "people": "The people in your life and when you last talked.",
     "chat": "Talking to the assistant.",
 }
@@ -47,7 +45,9 @@ def home() -> rx.Component:
         ),
         rx.text("Ready in the new app", size="2", weight="bold", color="var(--gray-10)"),
         rx.grid(
-            shortcut("habits", "Hints from your logs, a calendar, and every habit"),
+            shortcut("habits", "Your day, a calendar, and every habit"),
+            shortcut("review", "What the assistant proposed, to approve or decline"),
+            shortcut("hobbies", "Your hobbies, books and films"),
             shortcut("about", "Who you are, direction, what matters, limits and preferences"),
             shortcut(CONNECTION.id, "Your server, what was fetched, and settings"),
             columns=rx.breakpoints(initial="1", md="3"), spacing="4", width="100%"),
