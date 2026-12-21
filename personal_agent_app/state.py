@@ -542,6 +542,20 @@ class Week:
     cells: list[Cell] = dataclasses.field(default_factory=list)
 
 
+@dataclasses.dataclass
+class Stat:
+    label: str = ""
+    value: str = ""
+
+
+@dataclasses.dataclass
+class LogLine:
+    date: str = ""
+    time: str = ""
+    note: str = ""
+
+
+
 class HabitsState(AppState):
     sample: bool = True
     category: str = ""
@@ -582,6 +596,21 @@ class HabitsState(AppState):
     confirm_iso: str = ""
     confirm_text: str = ""
     confirm_colour: str = ""
+    # the selected habit ("" = all of them)
+    selected: str = ""
+    habit: HabitRow = HabitRow()
+    habit_meta: str = ""
+    habit_limit: bool = False
+    stats: list[Stat] = []
+    days: list[Week] = []
+    weekly: list[dict[str, Any]] = []
+    per_week: float = 0.0
+    weekday_share: list[dict[str, Any]] = []
+    times: list[dict[str, Any]] = []
+    has_times: bool = False
+    recent: list[LogLine] = []
+    add_date: str = ""
+    add_note: str = ""
 
     @rx.event
     def load(self):
@@ -609,10 +638,6 @@ class HabitsState(AppState):
         self.quiet = [_mini(i) for i in view["status"]["quiet"]]
         if self.day_open:
             self._fill_day()
-        wanted = [r["icon"] for r in view["habits"] + view["categories"] if r["icon_kind"] == "notion"]
-        if icons.missing(wanted) and not self._icons_tried:
-            self._icons_tried = True
-            return HabitsState.get_icons(wanted)
         self.weeks = [Week(label=w["label"],
                            cells=[Cell(**{**c, "habits": [DayHabit(**x) for x in c["habits"]]}) for c in w["cells"]])
                       for w in view["calendar"]]
@@ -629,6 +654,67 @@ class HabitsState(AppState):
                                  for d in cmp["data"]]
         else:
             self.compare_with, self.compare_data = "", []
+        if self.selected and not self._fill_detail(self.selected):
+            self.selected = ""
+        wanted = [r["icon"] for r in view["habits"] + view["categories"] if r["icon_kind"] == "notion"]
+        if icons.missing(wanted) and not self._icons_tried:
+            self._icons_tried = True
+            return HabitsState.get_icons(wanted)
+
+    # ── one habit, selected on the page ─────────────────────────────────────
+
+    def _fill_detail(self, key: str) -> bool:
+        d = habits_data.detail(_habits_bundle(), key)
+        if not d.get("found"):
+            return False
+        r = d["row"]
+        self.habit = _row(r)
+        self.habit_meta, self.habit_limit = d["meta"], d["limit"]
+        self.stats = [Stat(**x) for x in d["stats"]]
+        self.days = [Week(label=w["label"],
+                          cells=[Cell(**{**c, "habits": [DayHabit(**x) for x in c["habits"]]}) for c in w["cells"]])
+                     for w in d["calendar"]]
+        self.weekly = d["weekly"]
+        self.per_week = d["weekly"][-1]["target"] if d["weekly"] else 0.0
+        self.weekday_share, self.times, self.has_times = d["weekdays"], d["times"], d["has_times"]
+        self.recent = [LogLine(**x) for x in d["recent"]]
+        if not self.add_date:
+            import datetime as dt
+            self.add_date = (dt.date.today() - dt.timedelta(days=1)).isoformat()
+        return True
+
+    @rx.event
+    def select(self, key: str):
+        """Click a habit: the page turns to it (click it again, or Esc, for all of them)."""
+        if key == self.selected or not self._fill_detail(key):
+            self.selected = ""
+        else:
+            self.selected = key
+
+    @rx.event
+    def unselect(self):
+        self.selected = ""
+
+    @rx.event
+    def set_add_date(self, value: str):
+        self.add_date = value
+
+    @rx.event
+    def set_add_note(self, value: str):
+        self.add_note = value
+
+    @rx.event
+    def add_past(self):
+        """'Forgot one?': log the selected habit on the chosen day."""
+        import datetime as dt
+        try:
+            day = dt.date.fromisoformat(self.add_date)
+        except ValueError:
+            return rx.toast.warning("Pick a day first")
+        if day > dt.date.today():
+            return rx.toast.warning("That day hasn't happened yet")
+        note, self.add_note = self.add_note, ""
+        return HabitsState.log_day(self.habit.id, self.habit.name, day.isoformat(), note)
 
     # ── logging ────────────────────────────────────────────────────────────
 
@@ -772,7 +858,6 @@ class HabitsState(AppState):
         """Save Notion's icons on this computer (once), then draw them in the habits' colours."""
         if await icons.fetch(names):
             yield HabitsState.load
-            yield HabitPage.open
 
     # ── the day window ─────────────────────────────────────────────────────
 
@@ -989,76 +1074,11 @@ class AboutState(AppState):
 
 # ── one habit's page ───────────────────────────────────────────────────────
 
-@dataclasses.dataclass
-class Stat:
-    label: str = ""
-    value: str = ""
-
-
-@dataclasses.dataclass
-class LogLine:
-    date: str = ""
-    time: str = ""
-    note: str = ""
-
-
 class HabitPage(HabitsState):
-    found: bool = False
-    habit: HabitRow = HabitRow()
-    habit_meta: str = ""
-    habit_limit: bool = False
-    stats: list[Stat] = []
-    days: list[Week] = []
-    weekly: list[dict[str, Any]] = []
-    per_week: float = 0.0
-    weekday_share: list[dict[str, Any]] = []
-    times: list[dict[str, Any]] = []
-    has_times: bool = False
-    recent: list[LogLine] = []
-    add_date: str = ""
-    add_note: str = ""
+    """/habits/<name> (old links): open Habits with that habit selected."""
 
     @rx.event
     def open(self):
         key = str(self.router.page.params.get("habit", "") or "")
-        if not key:
-            return
-        d = habits_data.detail(_habits_bundle(), key)
-        self.found = d.get("found", False)
-        if not self.found:
-            return
-        r = d["row"]
-        self.habit = _row(r)
-        self.habit_meta, self.habit_limit = d["meta"], d["limit"]
-        self.stats = [Stat(**x) for x in d["stats"]]
-        self.days = [Week(label=w["label"],
-                          cells=[Cell(**{**c, "habits": [DayHabit(**x) for x in c["habits"]]}) for c in w["cells"]])
-                     for w in d["calendar"]]
-        self.weekly = d["weekly"]
-        self.per_week = d["weekly"][-1]["target"] if d["weekly"] else 0.0
-        self.weekday_share, self.times, self.has_times = d["weekdays"], d["times"], d["has_times"]
-        self.recent = [LogLine(**x) for x in d["recent"]]
-        if not self.add_date:
-            import datetime as dt
-            self.add_date = (dt.date.today() - dt.timedelta(days=1)).isoformat()
-
-    @rx.event
-    def set_add_date(self, value: str):
-        self.add_date = value
-
-    @rx.event
-    def set_add_note(self, value: str):
-        self.add_note = value
-
-    @rx.event
-    def add_past(self):
-        """'Forgot one?': log the habit on the chosen day."""
-        import datetime as dt
-        try:
-            day = dt.date.fromisoformat(self.add_date)
-        except ValueError:
-            return rx.toast.warning("Pick a day first")
-        if day > dt.date.today():
-            return rx.toast.warning("That day hasn't happened yet")
-        note, self.add_note = self.add_note, ""
-        return HabitsState.log_day(self.habit.id, self.habit.name, day.isoformat(), note)
+        self.selected = key if key and self._fill_detail(key) else ""
+        return rx.redirect("/habits")

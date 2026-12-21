@@ -1,10 +1,12 @@
-"""Habits: hints from your logs, a calendar, every habit, and patterns.
+"""Habits: where each habit stands, a calendar, every habit, and patterns. Click a habit and the
+page turns to it: its own calendar, and its numbers and charts under the cards.
 Everything shown comes from HabitsState (your data once fetched, invented samples until then)."""
 import reflex as rx
 
 from ..layout import card, card_title, frame, page_header, sample_badge
 from ..icons import FALLBACKS
-from ..state import CategoryChip, Cell, DayHabit, DayItem, Dot, HabitGroup, HabitRow, HabitsState, Hint, Mini, Week
+from ..state import (CategoryChip, Cell, DayHabit, DayItem, Dot, HabitGroup, HabitRow, HabitsState, Hint, LogLine,
+                     Mini, Stat, Week)
 from ..theme import C, soft
 
 GREENS = [C["line"], "#3f5a3a", "#5b8a4f", "#7bb469", C["green"]]
@@ -42,28 +44,24 @@ def tick(h, done=False) -> rx.Component:
 def status_line(m: Mini) -> rx.Component:
     """A habit in a status card: icon and name, its rhythm, how long since it was last done."""
     return rx.hstack(
-        habit_icon(m, 14),
-        rx.link(m.name, href="/habits/" + m.slug, size="2", color="var(--gray-11)", underline="none",
-                flex="1", min_width="0", white_space="nowrap", overflow="hidden", text_overflow="ellipsis",
-                _hover={"color": "var(--gray-12)", "text_decoration": "underline"}),
+        habit_icon(m, 15),
+        rx.text(m.name, size="2", color="var(--gray-12)", flex="1", min_width="0", white_space="nowrap",
+                overflow="hidden", text_overflow="ellipsis", cursor="pointer",
+                _hover={"text_decoration": "underline"}, on_click=HabitsState.select(m.slug)),
         rx.text(m.text, size="1", color="var(--gray-8)", white_space="nowrap"),
-        rx.text(m.big, size="1", color="var(--gray-10)", white_space="nowrap", min_width="34px",
-                text_align="right"),
+        rx.text(m.big, size="1", color="var(--gray-10)", white_space="nowrap", min_width="34px", text_align="right"),
         align="center", spacing="2", width="100%")
 
 
 def status_card(title: str, colour: str, items, empty: str) -> rx.Component:
-    return rx.vstack(
-        rx.hstack(rx.box(width="7px", height="7px", border_radius="50%", background=colour, flex_shrink="0"),
-                  rx.text(title, size="1", weight="medium", color="var(--gray-11)"), rx.spacer(),
-                  rx.text(items.length(), size="1", color="var(--gray-9)"),
-                  width="100%", align="center", spacing="2"),
-        rx.cond(items.length() == 0, rx.text(empty, size="1", color="var(--gray-8)")),
+    return card(rx.vstack(
+        rx.hstack(rx.text(title, size="2", weight="bold", color=colour), rx.spacer(),
+                  rx.text(items.length(), size="2", color="var(--gray-10)"), width="100%", align="center"),
+        rx.cond(items.length() == 0, rx.text(empty, size="2", color="var(--gray-9)")),
         rx.foreach(items[:5], status_line),
         rx.cond(items.length() > 5,
-                rx.text("+" + (items.length() - 5).to_string() + " more", size="1", color="var(--gray-8)")),
-        spacing="2", width="100%", height="100%", padding="12px 14px", border_radius="10px",
-        border=f"1px solid {C['line']}")
+                rx.text("+" + (items.length() - 5).to_string() + " more", size="1", color="var(--gray-9)")),
+        spacing="2", width="100%"), height="100%", border_top="3px solid", border_top_color=colour)
 
 
 def blocks() -> rx.Component:
@@ -72,7 +70,7 @@ def blocks() -> rx.Component:
         status_card("On track", C["green"], s.on_track, "None yet"),
         status_card("Slipping", C["amber"], s.slipping, "Nothing slipping"),
         status_card("Gone quiet", C["red"], s.quiet, "Nothing gone quiet"),
-        columns=rx.breakpoints(initial="1", md="3"), spacing="3", width="100%")
+        columns=rx.breakpoints(initial="1", md="3"), spacing="4", width="100%")
 
 
 def today_chip(m: Mini) -> rx.Component:
@@ -188,14 +186,24 @@ def year_grid(weeks) -> rx.Component:
 
 
 def calendar() -> rx.Component:
+    """Every habit's days, or, with a habit selected, that habit's own."""
+    s = HabitsState
     legend = rx.hstack(
         rx.text("Less", size="1", color="var(--gray-10)"),
         *[rx.box(width="11px", height="11px", border_radius="3px",
-                 background=rx.cond(HabitsState.calendar_limits, r, g)) for g, r in zip(GREENS, REDS)],
+                 background=rx.cond(s.calendar_limits, r, g)) for g, r in zip(GREENS, REDS)],
         rx.text("More", size="1", color="var(--gray-10)"), spacing="1", align="center")
+    close = rx.hstack(rx.text("All habits", size="1"), rx.icon("x", size=14), id="pa-back", align="center",
+                      spacing="1", cursor="pointer", color="var(--gray-10)", padding="3px 8px",
+                      border_radius="999px", border=f"1px solid {C['line']}",
+                      _hover={"color": "var(--gray-12)"}, on_click=s.unselect)
+    title = rx.cond(s.selected != "",
+                    rx.hstack(habit_icon(s.habit, 16), rx.text(s.habit.name, size="3", weight="bold"),
+                              align="center", spacing="2"),
+                    rx.text("Every day", size="3", weight="bold"))
     return card(rx.vstack(
-        rx.hstack(rx.text("Every day", size="3", weight="bold"), rx.spacer(), legend, width="100%", align="center"),
-        year_grid(HabitsState.weeks),
+        rx.hstack(title, rx.spacer(), rx.cond(s.selected != "", close, legend), width="100%", align="center"),
+        rx.cond(s.selected != "", year_grid(s.days), year_grid(s.weeks)),
         spacing="4"), width="100%")
 
 
@@ -263,23 +271,26 @@ def fortnight(r: HabitRow) -> rx.Component:
 
 
 def habit_card(r: HabitRow) -> rx.Component:
-    return rx.link(
-        card(rx.vstack(
-            rx.hstack(habit_icon(r, 18),
-                      rx.text(r.name, size="3", weight="bold", white_space="nowrap", overflow="hidden",
-                              text_overflow="ellipsis", flex="1", min_width="0"),
-                      check_button(r), align="center", width="100%", spacing="2"),
-            rx.hstack(state_badge(r), rx.spacer(),
-                      rx.text(r.big, size="1", weight="bold", color="var(--gray-11)"),
-                      rx.text(r.big_label, size="1", color="var(--gray-9)"), align="center", spacing="1",
-                      width="100%"),
-            fortnight(r),
-            spacing="3"),
-            padding="14px 16px", border_top="3px solid", border_top_color=r.colour,
-            _hover={"background": "#353532"}, transition="background 120ms"),
-        href="/habits/" + r.slug, underline="none", display="block", color="var(--gray-12)",
-        _hover={"color": "var(--gray-12)"}, _focus={"color": "var(--gray-12)"},
-    )
+    s = HabitsState
+    chosen = s.selected == r.slug
+    dim = (s.selected != "") & ~chosen
+    return card(rx.vstack(
+        rx.hstack(habit_icon(r, 18),
+                  rx.text(r.name, size="3", weight="bold", white_space="nowrap", overflow="hidden",
+                          text_overflow="ellipsis", flex="1", min_width="0"),
+                  check_button(r), align="center", width="100%", spacing="2"),
+        rx.hstack(state_badge(r), rx.spacer(),
+                  rx.text(r.big, size="1", weight="bold", color="var(--gray-11)"),
+                  rx.text(r.big_label, size="1", color="var(--gray-9)"), align="center", spacing="1",
+                  width="100%"),
+        fortnight(r),
+        spacing="3"),
+        padding="14px 16px", border_top="3px solid", border_top_color=r.colour, cursor="pointer",
+        outline=rx.cond(chosen, "2px solid " + r.colour, "none"), outline_offset="-1px",
+        opacity=rx.cond(dim, "0.35", "1"), filter=rx.cond(dim, "grayscale(1)", "none"),
+        _hover={"background": "#353532", "opacity": "1", "filter": "none"},
+        transition="background 120ms, opacity 160ms, filter 160ms",
+        on_click=s.select(r.slug))
 
 
 def confirm_dialog() -> rx.Component:
@@ -386,6 +397,97 @@ def compare_chart() -> rx.Component:
         spacing="2", width="100%"), height="100%")
 
 
+# ── one habit, selected ────────────────────────────────────────────────────
+
+def stat(x: Stat) -> rx.Component:
+    return card(rx.vstack(rx.text(x.value, size="7", weight="bold", line_height="1"),
+                          rx.text(x.label, size="1", color="var(--gray-10)"), spacing="2"),
+                padding="16px 18px")
+
+
+def detail_header() -> rx.Component:
+    h = HabitsState.habit
+    return rx.hstack(
+        rx.center(habit_icon(h, 22), width="40px", height="40px", border_radius="var(--radius-3)",
+                  background=h.colour + "1f"),
+        rx.vstack(rx.heading(h.name, size="6", weight="bold"),
+                  rx.text(HabitsState.habit_meta, size="2", color="var(--gray-11)"), spacing="1"),
+        state_badge(h),
+        rx.spacer(),
+        rx.text(rx.cond(h.limit, "Log one now", rx.cond(h.done_today, "Done today ✓", "Done today?")),
+                size="2", color="var(--gray-11)"),
+        check_button(h, big=True),
+        spacing="4", align="center", width="100%")
+
+
+def forgot() -> rx.Component:
+    s = HabitsState
+    return card(rx.hstack(
+        rx.text("Forgot one?", size="3", weight="bold", white_space="nowrap"),
+        rx.input(type="date", value=s.add_date, on_change=s.set_add_date, size="2", width="170px"),
+        rx.input(placeholder="Note (optional)", value=s.add_note, on_change=s.set_add_note, size="2", flex="1"),
+        rx.button(rx.icon("plus", size=15), "Add", size="2", on_click=s.add_past, loading=s.ticking != ""),
+        align="center", spacing="3", width="100%"), width="100%")
+
+
+def weekly() -> rx.Component:
+    s = HabitsState
+    return card(rx.vstack(
+        rx.hstack(rx.text("Each week", size="3", weight="bold"), rx.spacer(),
+                  rx.text("dashed: " + rx.cond(s.habit_limit, "limit", "target"), size="1",
+                          color="var(--gray-10)"), width="100%", align="center"),
+        rx.recharts.bar_chart(
+            rx.recharts.bar(data_key="count", name="Logged", fill=s.habit.colour, radius=3),
+            rx.recharts.reference_line(y=s.per_week.to_string(), stroke=C["muted"], stroke_dasharray="4 4"),
+            rx.recharts.x_axis(data_key="week", tick=TICK, axis_line=False, tick_line=False, interval=3),
+            rx.recharts.y_axis(hide=True, allow_decimals=False),
+            rx.recharts.graphing_tooltip(cursor=False),
+            data=s.weekly, width="100%", height=220, bar_category_gap="18%"),
+        spacing="3", width="100%"), height="100%")
+
+
+def when() -> rx.Component:
+    s = HabitsState
+    return card(rx.vstack(
+        rx.text("When", size="3", weight="bold"),
+        rx.recharts.bar_chart(
+            rx.recharts.bar(data_key="share", name="% of those days", fill=s.habit.colour, radius=3),
+            rx.recharts.x_axis(data_key="day", tick=TICK, axis_line=False, tick_line=False),
+            rx.recharts.y_axis(hide=True),
+            rx.recharts.graphing_tooltip(cursor=False),
+            data=s.weekday_share, width="100%", height=110),
+        rx.cond(s.has_times, rx.recharts.bar_chart(
+            rx.recharts.bar(data_key="count", name="Logs", fill=C["faint"], radius=3),
+            rx.recharts.x_axis(data_key="part", tick=TICK, axis_line=False, tick_line=False),
+            rx.recharts.y_axis(hide=True, allow_decimals=False),
+            rx.recharts.graphing_tooltip(cursor=False),
+            data=s.times, width="100%", height=100)),
+        spacing="2", width="100%"), height="100%")
+
+
+def recent() -> rx.Component:
+    def line(x: LogLine):
+        return rx.hstack(rx.text(x.date, size="2", width="96px", flex_shrink="0"),
+                         rx.text(x.time, size="2", color="var(--gray-10)", width="44px", flex_shrink="0"),
+                         rx.text(x.note, size="2", color="var(--gray-11)"), spacing="3", align="center",
+                         padding_y="6px", border_bottom=f"1px solid {C['line']}", width="100%")
+    return card(rx.vstack(rx.text("Latest", size="3", weight="bold"), rx.foreach(HabitsState.recent, line),
+                          spacing="1", width="100%"), width="100%")
+
+
+def detail() -> rx.Component:
+    """Under the cards, with a habit selected: the same as its own page used to show."""
+    return rx.vstack(
+        detail_header(),
+        rx.grid(rx.foreach(HabitsState.stats, stat), columns=rx.breakpoints(initial="2", md="5"),
+                spacing="4", width="100%"),
+        forgot(),
+        rx.grid(weekly(), when(), grid_template_columns=rx.breakpoints(initial="1fr", md="3fr 2fr"),
+                gap="var(--space-4)", width="100%"),
+        recent(),
+        spacing="4", width="100%", class_name="pa-in")
+
+
 def habits() -> rx.Component:
     return frame(
         "habits",
@@ -398,6 +500,7 @@ def habits() -> rx.Component:
         today_strip(),
         rx.grid(rx.foreach(HabitsState.rows, habit_card), columns=rx.breakpoints(initial="2", md="3", lg="4"),
                 spacing="4", width="100%"),
-        rx.grid(weekday_chart(), compare_chart(), columns=rx.breakpoints(initial="1", md="2"),
-                spacing="4", width="100%"),
+        rx.cond(HabitsState.selected != "", detail(),
+                rx.grid(weekday_chart(), compare_chart(), columns=rx.breakpoints(initial="1", md="2"),
+                        spacing="4", width="100%")),
     )
