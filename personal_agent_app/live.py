@@ -267,6 +267,15 @@ async def import_letterboxd(diary_csv: str, reviews_csv: str = "") -> str:
     return await _write("import_letterboxd", args, "The server couldn't import the export")
 
 
+async def letterboxd_status() -> dict:
+    """How the last whole-diary import is going: {state, message, proposed, error} ({} if none)."""
+    text = await _write("letterboxd_status", {}, "The server couldn't say")
+    try:
+        return json.loads(text)
+    except ValueError:
+        return {}
+
+
 async def sync_letterboxd() -> str:
     """Ask the server to propose Movies changes from your Letterboxd diary (proposals only)."""
     return await _write("sync_letterboxd", {}, "The server couldn't read Letterboxd")

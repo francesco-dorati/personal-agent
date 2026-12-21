@@ -34,7 +34,11 @@ def header() -> rx.Component:
             rx.button(rx.icon("upload", size=13), "Import whole diary", size="2", variant="soft",
                       color_scheme="gray", on_click=s.set_import_open(True)),
             align="center", spacing="3", width="100%"),
-        rx.text("Film details and posters from TMDB (themoviedb.org)", size="1", color="var(--gray-8)"),
+        rx.hstack(rx.text("Film details and posters from TMDB (themoviedb.org)", size="1", color="var(--gray-8)"),
+                  rx.spacer(),
+                  rx.cond(s.import_note != "", rx.text(s.import_note, size="1",
+                                                       color=rx.cond(s.import_failed, C["amber"], "var(--gray-10)"))),
+                  width="100%", align="center"),
         spacing="3", width="100%")
 
 
@@ -56,6 +60,12 @@ def import_window() -> rx.Component:
             on_drop=s.handle_export(rx.upload_files(upload_id="letterboxd-export")),
             border=f"1px dashed {C['line']}", border_radius="10px", padding="28px", width="100%",
             margin_top="14px", cursor="pointer"),
+        rx.cond(s.import_note != "", rx.hstack(
+            rx.cond(s.import_failed, rx.icon("triangle-alert", size=14, color=C["amber"]),
+                    rx.cond(s.import_note.contains("Importing"), rx.spinner(size="1"),
+                            rx.icon("circle-check", size=14, color=C["green"]))),
+            rx.text(s.import_note, size="2", color=rx.cond(s.import_failed, C["amber"], "var(--gray-11)")),
+            spacing="2", align="center", padding_top="12px")),
         rx.hstack(rx.spacer(), rx.dialog.close(rx.button("Close", variant="soft", color_scheme="gray")),
                   width="100%", padding_top="14px"),
         max_width="460px", background=C["box"]),

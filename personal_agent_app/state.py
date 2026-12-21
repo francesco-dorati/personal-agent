@@ -1660,6 +1660,8 @@ class MoviesState(AppState):
 
     import_open: bool = False
     importing: bool = False
+    import_note: str = ""
+    import_failed: bool = False
     _diary: str = ""
     _reviews: str = ""
 
@@ -1715,12 +1717,45 @@ class MoviesState(AppState):
         async with self:
             self.importing = False
             if ok:
-                self.import_open = False
                 self._diary = self._reviews = ""
-        if ok:
-            yield rx.toast.success(message[:300], title="Letterboxd export", duration=10000)
-        else:
+        if not ok:
+            async with self:
+                self.import_note, self.import_failed = message[:300], True
             yield rx.toast.error(message[:300], title="Couldn't import the export")
+            return
+        async with self:
+            self.import_note, self.import_failed = message.split(":")[0][:200], False
+        yield rx.toast.success(message[:300], title="Letterboxd export", duration=10000)
+        # follow the server's background job until it's done
+        import asyncio
+        for _ in range(240):                                  # up to 20 minutes
+            await asyncio.sleep(5)
+            try:
+                st = await live.letterboxd_status()
+            except live.ServerError:
+                continue
+            state = st.get("state", "")
+            async with self:
+                if state == "running":
+                    self.import_note = "Importing… " + (st.get("message") or "")
+                elif state == "done":
+                    self.import_note = (f"Done: {st.get('proposed', 0)} changes are waiting in To review"
+                                        if st.get("proposed") else "Done: " + (st.get("message") or "nothing new"))
+                elif state == "failed":
+                    self.import_note, self.import_failed = "The import stopped: " + (st.get("message") or "?"), True
+            if state in ("done", "failed"):
+                if state == "done" and st.get("proposed"):
+                    try:
+                        bundles = await live.fetch_all(["review"])
+                        live.save_cache("review", bundles["review"])
+                    except live.ServerError:
+                        pass
+                    yield ReviewState.load
+                    yield rx.toast.success(f"{st.get('proposed')} changes in To review", title="Letterboxd import")
+                elif state == "failed":
+                    yield rx.toast.error(st.get("message", "")[:300], title="The Letterboxd import stopped",
+                                         duration=15000)
+                return
 
     @rx.event(background=True)
     async def load_notes(self, film_id: str):
