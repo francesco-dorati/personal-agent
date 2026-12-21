@@ -531,6 +531,9 @@ class HabitGroup:
 class CategoryChip:
     name: str = ""
     colour: str = ""
+    category: str = ""
+    icon_kind: str = ""
+    icon: str = ""
 
 
 @dataclasses.dataclass
@@ -589,7 +592,7 @@ class HabitsState(AppState):
             view = habits_data.analyze(sample.bundle(), category=self.category or None)
         self.category = view["category"]
         self.calendar_limits = view["calendar_limits"]
-        self.categories = [CategoryChip(**c) for c in view["categories"]]
+        self.categories = [CategoryChip(**_face(c)) for c in view["categories"]]
         self.since = view["since"]
         self.subtitle = view["subtitle"]
         self.hints = [Hint(**h) for h in view["hints"]]
@@ -606,7 +609,7 @@ class HabitsState(AppState):
         self.quiet = [_mini(i) for i in view["status"]["quiet"]]
         if self.day_open:
             self._fill_day()
-        wanted = [r["icon"] for r in view["habits"] if r["icon_kind"] == "notion"]
+        wanted = [r["icon"] for r in view["habits"] + view["categories"] if r["icon_kind"] == "notion"]
         if icons.missing(wanted) and not self._icons_tried:
             self._icons_tried = True
             return HabitsState.get_icons(wanted)

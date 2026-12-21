@@ -12,11 +12,11 @@ terminal version is on `tui`.
 - **Home**: a greeting, where your data comes from, what has moved over.
 - **Habits**: from your Habits, Habits Log and Daily Check-In. At the top: three cards
   splitting your habits into On track, Slipping and Gone quiet, each with how long since
-  you last did it, the longest first. Under the calendar, a small Today line: what you've
-  logged today, then the daily habits still open (click one to log it). The calendar's squares keep
+  you last did it (quietly, in small grey), the longest first. Under the calendar, a small Today line: what you've
+  logged today (click one to remove it). The calendar's squares keep
   one size: a long history scrolls sideways and opens on the newest weeks. Each
-  habit shows its Notion page icon in its colour (a stand-in for its category when it
-  has none); the cards are ordered by category. Each habit is a
+  habit shows its Notion page icon in its colour (its category's icon, from Habit Categories, when it
+  has none; the category filters show those icons too); the cards are ordered by category. Each habit is a
   card: tick it when done today (it's written to your Habits Log at once, as when
   you tell the assistant), or open it for its own page: its calendar, every week
   against the target, which days and times, the latest logs, and "Forgot one?"

@@ -206,7 +206,7 @@ class Blocks(unittest.TestCase):
                 "Habits Log": [log("Run", TODAY)] + [log("Paint", d) for d in days_back(*range(40, 120, 7))]
                               + [log("Draw", d) for d in days_back(*range(60, 120, 7))]}
         view = habits_data.analyze({"rows": rows}, TODAY)
-        self.assertEqual([(i["name"], i["done"]) for i in view["today"]["items"]], [("Run", True), ("Swim", False)])
+        self.assertEqual([(i["name"], i["done"]) for i in view["today"]["items"]], [("Run", True)])
         self.assertEqual(view["today"]["done"], 1)
         quiet = view["status"]["quiet"]
         self.assertEqual([(i["name"], i["big"]) for i in quiet][:2], [("Draw", "60d"), ("Paint", "40d")])

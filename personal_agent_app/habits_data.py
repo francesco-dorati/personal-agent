@@ -90,12 +90,16 @@ def _since(day: dt.date, today: dt.date) -> str:
     return _short(day) + (f" {day.year}" if day.year != today.year else "")
 
 
+def _icon(icon: dict | None) -> tuple[str, str]:
+    icon = icon or {}
+    return ("emoji", icon["emoji"]) if icon.get("emoji") else \
+           ("notion", icon["notion"]) if icon.get("notion") else \
+           ("url", icon["url"]) if icon.get("url") and not icon.get("expires") else ("none", "")
+
+
 def face(h: dict) -> dict:
     """What every place showing a habit needs: name, colour, address, icon."""
-    icon = h.get("icon") or {}
-    kind, value = ("emoji", icon["emoji"]) if icon.get("emoji") else \
-                  ("notion", icon["notion"]) if icon.get("notion") else \
-                  ("url", icon["url"]) if icon.get("url") and not icon.get("expires") else ("none", "")
+    kind, value = _icon(h.get("icon"))
     return {"id": h.get("id", ""), "name": h["name"], "colour": h.get("colour", C["muted"]), "slug": slug(h["name"]),
             "category": h.get("category", ""), "icon_kind": kind, "icon": value}
 
@@ -218,6 +222,11 @@ def _parse(bundle: dict, today: dt.date):
             "started": _date_of(_get(p, "Started")),
             "icon": r.get("icon") or None,
         })
+    # A habit without its own icon takes its category's (the Habit Categories page icon).
+    cat_icons = {_norm(r.get("title") or ""): r.get("icon") for r in rows.get("Habit Categories", []) or []}
+    for h in habits:
+        h["cat_icon"] = cat_icons.get(_norm(h["category"]))
+        h["icon"] = h["icon"] or h["cat_icon"]
     by_name = {_norm(h["name"]): h for h in habits}
 
     # One log per (habit, moment): a log without its habit link counts by its title,
@@ -427,16 +436,11 @@ def _rhythm(gap: float) -> str:
 
 
 def _blocks(active: list[dict], today: dt.date):
-    """Today: what's logged today, then the daily habits still open (a strip under the
-    calendar). Status: the good habits split into on track, slipping and gone quiet, each
+    """Today: what's logged today (a line under the calendar). Status: the good habits split into on track, slipping and gone quiet, each
     list the longest since its last log first."""
-    done, still = [], []
-    for h in sorted(active, key=lambda h: h["name"].lower()):
-        if any(d == today and v > 0 for d, v in h["logs"]):
-            done.append({**face(h), "done": True})
-        elif h["kind"] != "NEGATIVE" and h["ok"] and h["per"] == "DAY":
-            still.append({**face(h), "done": False})
-    today_block = {"done": len(done), "items": done + still}
+    done = [{**face(h), "done": True} for h in sorted(active, key=lambda h: h["name"].lower())
+            if any(d == today and v > 0 for d, v in h["logs"])]
+    today_block = {"done": len(done), "items": done}
 
     status = {"track": [], "slipping": [], "quiet": []}
     good = [h for h in active if h["kind"] != "NEGATIVE" and h["ok"] and h["level"] is not None]
@@ -453,10 +457,12 @@ def _categories(active: list[dict]) -> list[dict]:
     """The filter chips: good-habit categories by how much they're logged, then limits."""
     out = {}
     for h in active:
-        c = out.setdefault(h["category"], {"name": h["category"], "colour": h["colour"], "logs": 0, "limits": True})
+        kind, value = _icon(h.get("cat_icon"))
+        c = out.setdefault(h["category"], {"name": h["category"], "colour": h["colour"], "logs": 0, "limits": True,
+                                           "category": h["category"], "icon_kind": kind, "icon": value})
         c["logs"] += len(h["logs"])
         c["limits"] = c["limits"] and h["kind"] == "NEGATIVE"
-    return [{"name": c["name"], "colour": c["colour"]}
+    return [{k: c[k] for k in ("name", "colour", "category", "icon_kind", "icon")}
             for c in sorted(out.values(), key=lambda c: (c["limits"], -c["logs"], c["name"]))]
 
 

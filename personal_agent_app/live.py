@@ -30,7 +30,7 @@ BUNDLES: dict[str, dict] = {
     "about": {"rows": ["Priorities", "Constraints", "Preferences", "Operating Rules"],
               "pages": ["Profile", "Personal Direction", "Professional Direction",
                         "Academic Direction", "Financial Direction"]},
-    "habits": {"rows": ["Habits"],
+    "habits": {"rows": ["Habits", "Habit Categories"],
                "dated": {"Habits Log": "Date", "Daily Check-In": "Date"}},
 }
 PAGE_ROWS = 200          # the server's most per request

@@ -39,29 +39,31 @@ def tick(h, done=False) -> rx.Component:
         on_click=HabitsState.press(h.id, h.name, h.colour).stop_propagation.prevent_default)
 
 
-def status_line(m: Mini, colour: str) -> rx.Component:
-    """A habit in a status card: icon and name, how long since it was last done (big), its rhythm."""
+def status_line(m: Mini) -> rx.Component:
+    """A habit in a status card: icon and name, its rhythm, how long since it was last done."""
     return rx.hstack(
-        habit_icon(m, 16),
-        rx.link(m.name, href="/habits/" + m.slug, size="2", color="var(--gray-12)", underline="none",
+        habit_icon(m, 14),
+        rx.link(m.name, href="/habits/" + m.slug, size="2", color="var(--gray-11)", underline="none",
                 flex="1", min_width="0", white_space="nowrap", overflow="hidden", text_overflow="ellipsis",
                 _hover={"color": "var(--gray-12)", "text_decoration": "underline"}),
-        rx.text(m.text, size="1", color="var(--gray-9)", white_space="nowrap"),
-        rx.text(m.big, size="4", weight="bold", color=colour, white_space="nowrap", min_width="52px",
+        rx.text(m.text, size="1", color="var(--gray-8)", white_space="nowrap"),
+        rx.text(m.big, size="1", color="var(--gray-10)", white_space="nowrap", min_width="34px",
                 text_align="right"),
         align="center", spacing="2", width="100%")
 
 
 def status_card(title: str, colour: str, items, empty: str) -> rx.Component:
-    return card(rx.vstack(
-        rx.hstack(rx.text(title, size="2", weight="bold", color=colour), rx.spacer(),
-                  rx.text(items.length(), size="5", weight="bold", color=colour),
-                  width="100%", align="center"),
-        rx.cond(items.length() == 0, rx.text(empty, size="2", color="var(--gray-9)")),
-        rx.foreach(items[:5], lambda m: status_line(m, colour)),
+    return rx.vstack(
+        rx.hstack(rx.box(width="7px", height="7px", border_radius="50%", background=colour, flex_shrink="0"),
+                  rx.text(title, size="1", weight="medium", color="var(--gray-11)"), rx.spacer(),
+                  rx.text(items.length(), size="1", color="var(--gray-9)"),
+                  width="100%", align="center", spacing="2"),
+        rx.cond(items.length() == 0, rx.text(empty, size="1", color="var(--gray-8)")),
+        rx.foreach(items[:5], status_line),
         rx.cond(items.length() > 5,
-                rx.text("+" + (items.length() - 5).to_string() + " more", size="1", color="var(--gray-9)")),
-        spacing="2", width="100%"), height="100%", border_top="3px solid", border_top_color=colour)
+                rx.text("+" + (items.length() - 5).to_string() + " more", size="1", color="var(--gray-8)")),
+        spacing="2", width="100%", height="100%", padding="12px 14px", border_radius="10px",
+        border=f"1px solid {C['line']}")
 
 
 def blocks() -> rx.Component:
@@ -70,28 +72,25 @@ def blocks() -> rx.Component:
         status_card("On track", C["green"], s.on_track, "None yet"),
         status_card("Slipping", C["amber"], s.slipping, "Nothing slipping"),
         status_card("Gone quiet", C["red"], s.quiet, "Nothing gone quiet"),
-        columns=rx.breakpoints(initial="1", md="3"), spacing="4", width="100%")
+        columns=rx.breakpoints(initial="1", md="3"), spacing="3", width="100%")
 
 
 def today_chip(m: Mini) -> rx.Component:
     return rx.hstack(
         habit_icon(m, 14),
-        rx.text(m.name, size="2", color=rx.cond(m.done, "var(--gray-12)", "var(--gray-10)"), white_space="nowrap"),
-        rx.cond(m.done, rx.icon("check", size=13, color=m.colour), rx.icon("plus", size=13, color="var(--gray-9)")),
+        rx.text(m.name, size="2", color="var(--gray-12)", white_space="nowrap"),
+        rx.icon("check", size=13, color=m.colour),
         align="center", spacing="2", padding="5px 10px", border_radius="999px", cursor="pointer",
-        border="1px solid", border_color=rx.cond(m.done, m.colour, C["line"]),
-        background=rx.cond(m.done, C["box"], "transparent"),
-        title=rx.cond(m.done, "Done today · click to remove", "Click to log today"),
-        _hover={"filter": "brightness(1.2)"},
+        border="1px solid", border_color=m.colour, background=C["box"],
+        title="Done today · click to remove", _hover={"filter": "brightness(1.2)"},
         on_click=HabitsState.press(m.id, m.name, m.colour))
 
 
 def today_strip() -> rx.Component:
-    """A small line under the calendar: what's done today, then the daily habits still open."""
+    """A small line under the calendar: what's done today."""
     s = HabitsState
     return rx.hstack(
-        rx.text("Today", size="2", weight="bold", color=C["green"]),
-        rx.text(s.today_done.to_string() + " done", size="1", color="var(--gray-9)", margin_right="6px"),
+        rx.text("Today", size="2", weight="bold", color=C["green"], margin_right="6px"),
         rx.foreach(s.today_items, today_chip),
         rx.cond(s.today_items.length() == 0, rx.text("Nothing logged yet", size="2", color="var(--gray-9)")),
         align="center", spacing="2", flex_wrap="wrap", width="100%")
@@ -107,9 +106,10 @@ def hint(h: Hint) -> rx.Component:
 
 # ── filter ─────────────────────────────────────────────────────────────────
 
-def chip(label, colour, active) -> rx.Component:
+def chip(label, active, c=None) -> rx.Component:
+    """A filter chip; a category chip shows its category's icon."""
     return rx.hstack(
-        rx.cond(colour != "", rx.box(width="8px", height="8px", border_radius="50%", background=colour)),
+        habit_icon(c, 14) if c is not None else rx.fragment(),
         rx.text(label, size="2", weight=rx.cond(active, "medium", "regular")),
         align="center", spacing="2", padding="5px 12px", border_radius="999px", cursor="pointer",
         background=rx.cond(active, "var(--gray-a5)", "transparent"),
@@ -121,10 +121,10 @@ def chip(label, colour, active) -> rx.Component:
 
 def filters() -> rx.Component:
     def one(c: CategoryChip):
-        return rx.box(chip(c.name, c.colour, HabitsState.category == c.name),
+        return rx.box(chip(c.name, HabitsState.category == c.name, c),
                       on_click=HabitsState.set_category(c.name))
     return rx.hstack(
-        rx.box(chip("All", "", HabitsState.category == ""), on_click=HabitsState.set_category("")),
+        rx.box(chip("All", HabitsState.category == ""), on_click=HabitsState.set_category("")),
         rx.foreach(HabitsState.categories, one),
         spacing="2", wrap="wrap", align="center")
 
