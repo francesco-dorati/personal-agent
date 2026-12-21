@@ -56,8 +56,11 @@ terminal version is on `tui`.
   Letterboxd's data export (Settings → Data → Export) for everything before. Both only propose:
   the changes wait in To review. "What to watch next" (from the server's `movie_suggestions`):
   films from your Letterboxd watchlist (kept on the server when you import the export) and new
-  ones from TMDB, ranked by what your ratings say you like, each with why; filters for mood
-  (intense, light, mind-bending, romantic, funny) and under 2 hours. "All films" shows the
+  ones from TMDB, in rows (watchlist, best matches, because you loved…, more from a director,
+  hidden gems, classics), at the bottom of the page. A model fitted on your ratings ranks them
+  and says why; it refits as you rate, and "Not for me" in a film's window teaches it ("Seen
+  it" only leaves the film out). Filters for mood (intense, light, mind-bending, romantic,
+  funny), under 2 hours, and genre. "All films" shows the
   first rows, with Show all. "Sync from Letterboxd" (and, quietly, every refresh at
   most every 6 hours) asks the server's `sync_letterboxd` for the Movies changes your
   Letterboxd diary implies: they arrive in To review, nothing is written until you

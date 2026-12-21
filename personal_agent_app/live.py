@@ -260,7 +260,7 @@ async def fetch_item(item: str) -> dict | None:
 
 
 async def movie_suggestions(mood: str = "", max_runtime: int | None = None, limit: int = 12) -> dict:
-    """What to watch next (the server's movie_suggestions): {watchlist, new, taste, mean}."""
+    """What to watch next (the server's movie_suggestions): {rows, model, watchlist_size}."""
     args: dict = {"limit": limit}
     if mood:
         args["mood"] = mood
@@ -271,6 +271,13 @@ async def movie_suggestions(mood: str = "", max_runtime: int | None = None, limi
         return json.loads(text)
     except ValueError:
         raise ServerError("The server's suggestions were not JSON") from None
+
+
+async def movie_feedback(tmdb: int, verdict: str, title: str = "") -> str:
+    """The user's verdict on a suggested film: "not-for-me" (left out, and the model learns from
+    it), "seen" (left out) or "clear"."""
+    return await _write("movie_feedback", {"tmdb_id": tmdb, "verdict": verdict, "title": title},
+                        "The server couldn't note that")
 
 
 async def import_letterboxd(diary_csv: str, reviews_csv: str = "", watchlist_csv: str = "") -> str:

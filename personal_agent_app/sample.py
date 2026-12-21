@@ -265,20 +265,27 @@ def review_bundle(today: dt.date | None = None) -> dict:
 # ── Suggestions ────────────────────────────────────────────────────────────
 
 def suggestions() -> dict:
-    """Invented-looking but real films, as the server's movie_suggestions returns them."""
-    def film(title, year, director, genres, runtime, why, score, overview):
-        return {"tmdb": 0, "title": title, "year": year, "directors": [director], "genres": genres,
-                "countries": [], "language": "", "runtime": runtime, "vote": None, "overview": overview,
-                "poster": "", "link": "", "score": score, "why": why}
+    """Real films, shaped as the server's movie_suggestions returns them."""
+    def film(tmdb, title, year, director, genres, runtime, why, score, overview, votes=5000):
+        return {"tmdb": tmdb, "title": title, "year": year, "directors": [director], "genres": genres,
+                "countries": [], "language": "", "runtime": runtime, "vote": 7.8, "votes": votes,
+                "overview": overview, "poster": "", "link": "", "score": score, "base": score, "why": why}
+    perfect = film(1, "Perfect Days", 2023, "Wim Wenders", ["Drama"], 124,
+                   ["Like Paris, Texas (5★): Wim Wenders, Drama"], 4.4,
+                   "A Tokyo toilet cleaner finds quiet joy in his routines.")
+    stalker = film(2, "Stalker", 1979, "Andrei Tarkovsky", ["Drama", "Science Fiction"], 162,
+                   ["Like Solaris (4.5★): Andrei Tarkovsky"], 4.1, "A guide leads two men through the Zone.")
+    close = film(3, "Close-Up", 1990, "Abbas Kiarostami", ["Drama"], 98, ["Like Taste of Cherry (4.5★): Drama"],
+                 4.3, "A man is tried for impersonating a famous film director.", 900)
+    ran = film(4, "Ran", 1985, "Akira Kurosawa", ["War", "Drama"], 162, ["Like Come and See (5★): War"], 4.3,
+               "An ageing warlord divides his kingdom among his three sons.")
+    tokyo = film(5, "Tokyo Story", 1953, "Yasujirō Ozu", ["Drama"], 136, ["Like Late Spring (4.5★): Drama"], 4.2,
+                 "An elderly couple visit their busy grown-up children in Tokyo.", 1100)
     return {
-        "watchlist": [film("Perfect Days", 2023, "Wim Wenders", ["Drama"], 124,
-                           ["Wim Wenders: 1 film of theirs, 4.5★", "Drama films: 4.3★ for you"], 4.4,
-                           "A Tokyo toilet cleaner finds quiet joy in his routines."),
-                      film("Stalker", 1979, "Andrei Tarkovsky", ["Drama", "Science Fiction"], 162,
-                           ["Long films: 4.4★ for you"], 4.1, "A guide leads two men through the Zone.")],
-        "new": [film("Close-Up", 1990, "Abbas Kiarostami", ["Drama"], 98, ["Drama films: 4.3★ for you"], 4.3,
-                     "A man is tried for impersonating a famous film director."),
-                film("Ran", 1985, "Akira Kurosawa", ["War", "Drama"], 162,
-                     ["War films: 4.5★ for you", "The 1980s: 4.4★ for you"], 4.3,
-                     "An ageing warlord divides his kingdom among his three sons.")],
-        "taste": ["Drama (genre): 4.3★ over 6 films"], "mean": 4.1, "watchlist_size": 2}
+        "rows": [{"title": "From your watchlist", "kind": "watchlist", "films": [perfect, stalker]},
+                 {"title": "Best matches for you", "kind": "best", "films": [close, ran, tokyo]},
+                 {"title": "Hidden gems", "kind": "gems", "films": [close, tokyo]},
+                 {"title": "Classics", "kind": "classics", "films": [tokyo]}],
+        "model": {"films": 56, "mean": 4.07, "leans_on": "themes", "error": 0.6, "baseline_error": 0.7,
+                  "track": {"rated": 0, "error": None}},
+        "watchlist_size": 2}

@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -1325,6 +1326,7 @@ class MovieCard:
 class Pick:
     """A suggested film."""
     key: str = ""
+    tmdb: int = 0
     title: str = ""
     year_text: str = ""
     directors: str = ""
@@ -1345,13 +1347,45 @@ def _pick(f: dict, where: str, i: int) -> "Pick":
     runtime = f.get("runtime")
     score = f.get("score")
     why = [str(w) for w in f.get("why") or []]
-    return Pick(key=f"{where}-{i}", title=f.get("title") or "", year_text=str(year) if year else "",
+    return Pick(key=f"{where}-{i}", tmdb=int(f.get("tmdb") or 0), title=f.get("title") or "", year_text=str(year) if year else "",
                 directors=", ".join(f.get("directors") or []), genres=", ".join(f.get("genres") or []),
                 countries=", ".join(f.get("countries") or []), language=f.get("language") or "",
                 runtime_text=f"{runtime} min" if runtime else "", overview=f.get("overview") or "",
                 poster=f.get("poster") or "", link=f.get("link") or "",
                 likely=f"{min(5.0, max(0.5, round(score * 2) / 2)):g}★" if isinstance(score, (int, float)) else "",
                 why=why, why_short=why[0] if why else "")
+
+
+@dataclasses.dataclass
+class PickRow:
+    """One row of suggestions: "From your watchlist", "Because you loved …", "Hidden gems"…"""
+    title: str = ""
+    kind: str = ""
+    picks: list[Pick] = dataclasses.field(default_factory=list)
+
+
+def _model_line(m: dict) -> str:
+    """'Learned from 55 ratings · leans on themes · usually within 0.6★'."""
+    if not m or not m.get("films"):
+        return ""
+    parts = [f"Learned from {m['films']} ratings"]
+    if m.get("leans_on") and m["leans_on"] != "balanced":
+        parts.append(f"leans on {m['leans_on']}")
+    if m.get("error") is not None:
+        parts.append(f"usually within {m['error']:.1f}★")
+    track = m.get("track") or {}
+    if track.get("rated"):
+        parts.append(f"{track['rated']} suggestion{'s' if track['rated'] != 1 else ''} you rated: "
+                     f"off by {track['error']:.1f}★")
+    return " · ".join(parts)
+
+
+def _rows(data: dict) -> list[dict]:
+    """The server's rows; older servers sent only watchlist and new."""
+    if data.get("rows"):
+        return data["rows"]
+    return [{"title": "From your watchlist", "kind": "watchlist", "films": data.get("watchlist") or []},
+            {"title": "New for you", "kind": "best", "films": data.get("new") or []}]
 
 
 @dataclasses.dataclass
@@ -1661,8 +1695,11 @@ class MoviesState(AppState):
     directors: list[Bar2] = []
     favourites: str = ""
     # what to watch next
-    picks_watchlist: list[Pick] = []
-    picks_new: list[Pick] = []
+    pick_rows: list[PickRow] = []
+    picks_genres: list[str] = []
+    picks_genre: str = ""
+    picks_model: str = ""
+    _picks_data: dict = {}
     picks_mood: str = ""
     picks_short: bool = False
     picks_loading: bool = False
@@ -1707,9 +1744,53 @@ class MoviesState(AppState):
 
     def _show_picks(self, data: dict | None):
         data = data or {}
-        self.picks_has = bool(data.get("watchlist") or data.get("new"))
-        self.picks_watchlist = [_pick(f, "w", i) for i, f in enumerate(data.get("watchlist") or [])]
-        self.picks_new = [_pick(f, "n", i) for i, f in enumerate(data.get("new") or [])]
+        self._picks_data = data
+        rows = _rows(data)
+        genres = Counter(g for r in rows for f in r["films"] for g in f.get("genres") or [])
+        self.picks_genres = [g for g, _ in genres.most_common(8)]
+        if self.picks_genre not in self.picks_genres:
+            self.picks_genre = ""
+        out = []
+        for r, row in enumerate(rows):
+            films = [f for f in row["films"] if not self.picks_genre or self.picks_genre in (f.get("genres") or [])]
+            if films or row.get("kind") == "watchlist":
+                out.append(PickRow(title=row["title"], kind=row.get("kind", ""),
+                                   picks=[_pick(f, f"r{r}", i) for i, f in enumerate(films)]))
+        self.pick_rows = out
+        self.picks_has = any(row.picks for row in out)
+        self.picks_model = _model_line(data.get("model") or {})
+
+    @rx.event
+    def set_picks_genre(self, genre: str):
+        self.picks_genre = "" if genre == self.picks_genre else genre
+        self._show_picks(self._picks_data)
+
+    @rx.event
+    def dismiss_pick(self, verdict: str):
+        """"Not for me" or "Seen it": the film leaves every row here and on the server, where
+        "not for me" also teaches the model."""
+        p = self.pick
+        self.pick_open = False
+        if not p.tmdb:
+            return
+        data = dict(self._picks_data)
+        data["rows"] = [{**r, "films": [f for f in r["films"] if int(f.get("tmdb") or 0) != p.tmdb]}
+                        for r in _rows(data)]
+        self._show_picks(data)
+        if not self.sample:
+            live.save_cache(self._picks_cache(), {**data, "at": (live.load_cache(self._picks_cache()) or {})
+                                                  .get("at", time.time())})
+            return MoviesState.send_feedback(p.tmdb, verdict, p.title)
+
+    @rx.event(background=True)
+    async def send_feedback(self, tmdb: int, verdict: str, title: str):
+        try:
+            await live.movie_feedback(tmdb, verdict, title)
+            note = f"{title}: noted, " + ("it'll shape what comes next" if verdict == "not-for-me" else "left out")
+        except live.ServerError as err:
+            note = str(err)[:200]
+        async with self:
+            self.picks_note = note
 
     @rx.event
     def set_mood(self, mood: str):
@@ -1754,7 +1835,7 @@ class MoviesState(AppState):
 
     @rx.event
     def open_pick(self, key: str):
-        found = next((p for p in self.picks_watchlist + self.picks_new if p.key == key), None)
+        found = next((p for row in self.pick_rows for p in row.picks if p.key == key), None)
         if found is not None:
             self.pick, self.pick_open = found, True
 

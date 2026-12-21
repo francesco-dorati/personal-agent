@@ -100,7 +100,16 @@ class Movies(unittest.TestCase):
 class Picks(unittest.TestCase):
     def test_a_suggestion_as_the_page_shows_it(self):
         from personal_agent_app.state import _pick
-        p = _pick(sample.suggestions()["new"][1], "n", 1)
-        self.assertEqual((p.title, p.year_text, p.directors, p.runtime_text), ("Ran", "1985", "Akira Kurosawa",
-                                                                               "162 min"))
-        self.assertEqual((p.likely, p.why_short), ("4.5★", "War films: 4.5★ for you"))
+        p = _pick(sample.suggestions()["rows"][1]["films"][1], "r1", 1)
+        self.assertEqual((p.title, p.year_text, p.directors, p.runtime_text, p.tmdb),
+                         ("Ran", "1985", "Akira Kurosawa", "162 min", 4))
+        self.assertEqual((p.likely, p.why_short), ("4.5★", "Like Come and See (5★): War"))
+
+    def test_rows_and_model_line(self):
+        from personal_agent_app.state import _model_line, _rows
+        self.assertEqual([r["title"] for r in _rows({"watchlist": [], "new": []})],
+                         ["From your watchlist", "New for you"])                  # an older server
+        self.assertEqual(_model_line(sample.suggestions()["model"]),
+                         "Learned from 56 ratings · leans on themes · usually within 0.6★")
+        self.assertIn("2 suggestions you rated: off by 0.4★",
+                      _model_line({"films": 9, "error": 0.5, "track": {"rated": 2, "error": 0.4}}))

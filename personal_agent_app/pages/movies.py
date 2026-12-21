@@ -259,18 +259,29 @@ def pick_tile(p: Pick) -> rx.Component:
         spacing="1", width="128px", flex_shrink="0", cursor="pointer", on_click=MoviesState.open_pick(p.key))
 
 
-def pick_row(title: str, items, empty: str) -> rx.Component:
+def pick_row(row) -> rx.Component:
     return rx.vstack(
-        rx.text(title, size="2", weight="bold", color="var(--gray-11)"),
-        rx.cond(items.length() > 0,
-                rx.hstack(rx.foreach(items, pick_tile), spacing="4", overflow_x="auto", width="100%",
+        rx.text(row.title, size="2", weight="bold", color="var(--gray-11)"),
+        rx.cond(row.picks.length() > 0,
+                rx.hstack(rx.foreach(row.picks, pick_tile), spacing="4", overflow_x="auto", width="100%",
                           padding_bottom="8px", align="start", class_name="pa-scroll"),
-                rx.text(empty, size="2", color="var(--gray-9)")),
+                rx.text(rx.cond(MoviesState.picks_loading, "…", "Nothing here yet: import your Letterboxd export"),
+                        size="2", color="var(--gray-9)")),
         spacing="2", width="100%")
 
 
+def genre_chip(g) -> rx.Component:
+    on = MoviesState.picks_genre == g
+    return rx.box(rx.text(g, size="1"), padding="3px 10px", border_radius="999px", cursor="pointer",
+                  background=rx.cond(on, "var(--gray-a5)", "transparent"),
+                  border=rx.cond(on, "1px solid var(--gray-a7)", "1px solid transparent"),
+                  color=rx.cond(on, "var(--gray-12)", "var(--gray-10)"), _hover={"background": "var(--gray-a4)"},
+                  on_click=MoviesState.set_picks_genre(g))
+
+
 def what_to_watch() -> rx.Component:
-    """Suggestions: your watchlist and new films, ranked by what your ratings say you like."""
+    """Suggestions in rows (watchlist, best matches, because you loved…, hidden gems…), ranked by a
+    model of your taste that learns from your ratings and from "not for me"."""
     s = MoviesState
     short = rx.box(rx.text("Under 2h", size="1"), padding="4px 11px", border_radius="999px", cursor="pointer",
                    background=rx.cond(s.picks_short, "var(--gray-a5)", "transparent"),
@@ -279,7 +290,8 @@ def what_to_watch() -> rx.Component:
     return card(rx.vstack(
         rx.hstack(
             rx.vstack(card_title("What to watch next"),
-                      rx.text("Ranked by what your ratings say you like", size="1", color="var(--gray-10)"),
+                      rx.text(rx.cond(s.picks_model != "", s.picks_model, "Ranked by what your ratings say you like"),
+                              size="1", color="var(--gray-10)"),
                       spacing="1"),
             rx.spacer(),
             rx.cond(s.picks_loading, rx.hstack(rx.spinner(size="1"),
@@ -289,10 +301,11 @@ def what_to_watch() -> rx.Component:
                            on_click=s.fetch_picks, title="Suggest again", disabled=s.picks_loading),
             align="center", width="100%"),
         rx.hstack(*[mood_chip(k, label) for k, label in MOODS], short, spacing="2", wrap="wrap"),
+        rx.cond(s.picks_genres.length() > 0,
+                rx.hstack(rx.text("Genre", size="1", color="var(--gray-9)"), rx.foreach(s.picks_genres, genre_chip),
+                          spacing="1", wrap="wrap", align="center")),
         rx.cond(s.picks_note != "", rx.text(s.picks_note, size="1", color=C["amber"])),
-        pick_row("From your watchlist", s.picks_watchlist,
-                 rx.cond(s.picks_loading, "…", "Nothing here yet: import your Letterboxd export")),
-        pick_row("New for you", s.picks_new, rx.cond(s.picks_loading, "…", "No suggestions yet")),
+        rx.foreach(s.pick_rows, pick_row),
         spacing="4", width="100%"), width="100%", border_top="3px solid", border_top_color=C["rose"])
 
 
@@ -325,12 +338,20 @@ def pick_window() -> rx.Component:
                                                                   align="center"),
                                                         href=p.link, is_external=True, color="var(--gray-11)",
                                                         underline="none")),
-                          rx.spacer(), rx.dialog.close(rx.button("Close", size="2", variant="soft",
-                                                                 color_scheme="gray")),
-                          width="100%", align="center"),
+                          rx.spacer(),
+                          rx.cond(p.tmdb != 0, rx.hstack(
+                              rx.button(rx.icon("eye", size=14), "Seen it", size="2", variant="ghost",
+                                        color_scheme="gray", on_click=s.dismiss_pick("seen"),
+                                        title="Leave it out of suggestions"),
+                              rx.button(rx.icon("thumbs-down", size=14), "Not for me", size="2", variant="ghost",
+                                        color_scheme="gray", on_click=s.dismiss_pick("not-for-me"),
+                                        title="Leave it out, and suggest fewer films like it"),
+                              spacing="2")),
+                          rx.dialog.close(rx.button("Close", size="2", variant="soft", color_scheme="gray")),
+                          width="100%", align="center", spacing="3"),
                 spacing="4", flex="1", min_width="0"),
             align="start", spacing="5", width="100%"),
-        max_width="660px", background=C["box"]),
+        max_width="680px", background=C["box"]),
         open=s.pick_open, on_open_change=s.set_pick_open)
 
 
@@ -342,7 +363,7 @@ def movies() -> rx.Component:
         import_window(),
         pick_window(),
         stats(),
-        what_to_watch(),
         grid(),
         charts(),
+        what_to_watch(),
     )
