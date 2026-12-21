@@ -1328,6 +1328,17 @@ class Bar2:
     avg: str = ""
 
 
+def _export_file(z, name: str) -> str:
+    """A file from Letterboxd's export .zip. The export also has deleted/ and orphaned/ folders
+    with files of the same name (often empty): the one at the top, else the longest, is yours."""
+    found = [m for m in z.namelist() if m.rsplit("/", 1)[-1].lower() == name]
+    mine = [m for m in found if not re.search(r"(^|/)(deleted|orphaned)/", m.lower())] or found
+    if not mine:
+        return ""
+    best = min(mine, key=lambda m: (m.count("/"), -z.getinfo(m).file_size))
+    return z.read(best).decode("utf-8", "replace")
+
+
 def _movies_bundle() -> dict:
     saved = live.load_cache("hobbies") if live.configured() else None
     return saved if saved and (saved.get("rows") or {}).get("Movies") else sample.hobbies_bundle()
@@ -1681,12 +1692,7 @@ class MoviesState(AppState):
             if name.endswith(".zip"):
                 try:
                     with zipfile.ZipFile(io.BytesIO(data)) as z:
-                        for member in z.namelist():
-                            base = member.rsplit("/", 1)[-1].lower()
-                            if base == "diary.csv":
-                                diary = z.read(member).decode("utf-8", "replace")
-                            elif base == "reviews.csv":
-                                reviews = z.read(member).decode("utf-8", "replace")
+                        diary, reviews = _export_file(z, "diary.csv"), _export_file(z, "reviews.csv")
                 except zipfile.BadZipFile:
                     return rx.toast.error("That .zip couldn't be opened", title="Letterboxd export")
             elif name.endswith("reviews.csv"):
