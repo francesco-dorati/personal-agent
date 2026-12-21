@@ -56,8 +56,8 @@ terminal version is on `tui`.
   Letterboxd's data export (Settings → Data → Export) for everything before. Both only propose:
   the changes wait in To review. "What to watch next" (from the server's `movie_suggestions`):
   films from your Letterboxd watchlist (kept on the server when you import the export) and new
-  ones from TMDB, in rows (watchlist, best matches, because you loved…, more from a director,
-  hidden gems, classics), at the bottom of the page. A model fitted on your ratings ranks them
+  ones from TMDB, in three rows (your watchlist, best matches, and all-time greats you haven't
+  seen, from TMDB's 500 highest-rated films), at the bottom of the page. A model fitted on your ratings ranks them
   and says why; it refits as you rate, and "Not for me" in a film's window teaches it ("Seen
   it" only leaves the film out). Filters for mood (intense, light, mind-bending, romantic,
   funny), under 2 hours, and genre. "All films" shows the

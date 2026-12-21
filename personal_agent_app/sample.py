@@ -283,9 +283,8 @@ def suggestions() -> dict:
                  "An elderly couple visit their busy grown-up children in Tokyo.", 1100)
     return {
         "rows": [{"title": "From your watchlist", "kind": "watchlist", "films": [perfect, stalker]},
-                 {"title": "Best matches for you", "kind": "best", "films": [close, ran, tokyo]},
-                 {"title": "Hidden gems", "kind": "gems", "films": [close, tokyo]},
-                 {"title": "Classics", "kind": "classics", "films": [tokyo]}],
+                 {"title": "Best matches for you", "kind": "best", "films": [close, ran]},
+                 {"title": "All-time greats you haven't seen", "kind": "canon", "films": [tokyo]}],
         "model": {"films": 56, "mean": 4.07, "leans_on": "themes", "error": 0.6, "baseline_error": 0.7,
                   "track": {"rated": 0, "error": None}},
         "watchlist_size": 2}
