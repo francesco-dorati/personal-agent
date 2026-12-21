@@ -560,11 +560,8 @@ class HabitsState(AppState):
     groups: list[HabitGroup] = []
     today_title: str = ""
     today_items: list[Mini] = []
-    week_title: str = ""
-    week_items: list[Mini] = []
-    restart: Mini = Mini()
-    has_restart: bool = False
-    restart_others: int = 0
+    late_title: str = ""
+    late_items: list[Mini] = []
     _icons_tried: bool = False
     # the day window (click a day in the calendar)
     day_open: bool = False
@@ -602,11 +599,8 @@ class HabitsState(AppState):
         self.fortnight_heads = view["fortnight_heads"]
         self.today_title = view["today"]["title"]
         self.today_items = [_mini(i) for i in view["today"]["items"]]
-        self.week_title = view["week"]["title"]
-        self.week_items = [_mini(i) for i in view["week"]["items"]]
-        self.has_restart = view["restart"] is not None
-        self.restart = _mini(view["restart"])
-        self.restart_others = (view["restart"] or {}).get("others", 0)
+        self.late_title = view["late"]["title"]
+        self.late_items = [_mini(i) for i in view["late"]["items"]]
         if self.day_open:
             self._fill_day()
         wanted = [r["icon"] for r in view["habits"] if r["icon_kind"] == "notion"]

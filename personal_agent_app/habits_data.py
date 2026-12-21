@@ -343,7 +343,7 @@ def analyze(bundle: dict | None, today: dt.date | None = None, category: str | N
     view["subtitle"] = (f"{quiet} gone quiet" if quiet >= max(1, len(tracked) // 3)
                         else f"{on_track} of {len(tracked)} on track")
     view["counts"] = {"habits": len(habits), "logs": sum(len(v) for v in logs.values()), "checkins": len(checkins)}
-    view["today"], view["week"], view["restart"] = _blocks(active, today)
+    view["today"], view["late"] = _blocks(active, today)
     view["_judged"] = active                    # for detail(); not shown
     view["_logs"] = logs
     return view
@@ -423,42 +423,29 @@ def _rows(active: list[dict], today: dt.date) -> list[dict]:
 
 
 def _blocks(active: list[dict], today: dt.date):
-    """The three blocks at the top: Today, This week (Monday to Sunday), Needs a restart."""
-    good = [h for h in active if h["kind"] != "NEGATIVE" and h["ok"]]
-    daily = [h for h in good if h["per"] == "DAY"]
-    t_items = []
-    for h in sorted(daily, key=lambda h: h["name"].lower()):
-        n = _count(h["logs"], today, today, h["measure"])
-        t_items.append({**face(h), "done": n >= h["target"], "text": ""})
-    done = sum(1 for i in t_items if i["done"])
-    today_block = {"title": ("All done" if t_items and done == len(t_items) else f"{done} of {len(t_items)} done"),
-                   "items": t_items}
+    """The two blocks at the top: Today (what's logged today, then daily habits still open)
+    and Running late (good habits slipping or gone quiet, the worst first)."""
+    done, still = [], []
+    for h in sorted(active, key=lambda h: h["name"].lower()):
+        n = sum(1 for d, v in h["logs"] if d == today and v > 0)
+        if n:
+            done.append({**face(h), "done": True, "text": f"{n}×" if n > 1 else ""})
+        elif h["kind"] != "NEGATIVE" and h["ok"] and h["per"] == "DAY":
+            still.append({**face(h), "done": False, "text": "today"})
+    title = (f"{len(done)} done" if done else "Nothing logged yet") + (f" · {len(still)} to do" if still else "")
+    today_block = {"title": title, "items": done + still}
 
-    monday = today - dt.timedelta(days=today.weekday())
-    left = 6 - today.weekday()                         # days after today
-    weekly = [h for h in good if h["per"] == "WEEK"]
-    w_items, met = [], 0
-    for h in weekly:
-        n = _count(h["logs"], monday, today, h["measure"])
-        if n >= h["target"]:
-            met += 1
-            continue
-        need = h["target"] - n
-        w_items.append({**face(h), "done": False, "text": f"{_num(n)}/{_num(h['target'])}",
-                        "_urgency": need - (left + 1)})
-    w_items.sort(key=lambda i: (-i.pop("_urgency"), i["name"].lower()))
-    when = "last day" if left == 0 else f"{left + 1} days left"
-    week_block = {"title": f"{met} of {len(weekly)} met · {when}" if weekly else "No weekly targets",
-                  "items": w_items}
-
-    quiet = [h for h in good if h["level"] is not None and h["level"] <= 1 and h["since"] is not None]
-    restart = None
-    if quiet:
-        h = max(quiet, key=lambda h: (h["level"] == 0, (h["since"] or 0) / (h["gap"] or 1)))
-        rhythm = "daily" if h["gap"] <= 1 else f"usually every {_num(round(h['gap'], 1))}d"
-        restart = {**face(h), "done": False, "text": f"{rhythm} · quiet {h['since']}d",
-                   "others": len(quiet) - 1}
-    return today_block, week_block, restart
+    late = [h for h in active if h["kind"] != "NEGATIVE" and h["ok"] and h["level"] is not None and h["level"] <= 1]
+    late.sort(key=lambda h: (h["since"] is None, h["level"], -((h["since"] or 0) / (h["gap"] or 1))))
+    items = []
+    for h in late:
+        if h["level"] == 0:
+            text = f"quiet {h['since']}d" if h["since"] is not None else "never logged"
+        else:
+            text = f"slipping · {round((h['a28'] or 0) * 100)}%"
+        items.append({**face(h), "done": False, "text": text})
+    late_block = {"title": f"{len(items)} behind" if items else "", "items": items}
+    return today_block, late_block
 
 
 def _categories(active: list[dict]) -> list[dict]:

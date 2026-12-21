@@ -11,8 +11,9 @@ terminal version is on `tui`.
 
 - **Home**: a greeting, where your data comes from, what has moved over.
 - **Habits**: from your Habits, Habits Log and Daily Check-In. At the top: Today
-  (daily habits still open), This week (weekly targets still open, Monday to Sunday)
-  and Needs a restart (the habit most overdue for its rhythm), each with a tick. Each
+  (what you've logged today, then the daily habits still open) and Running late (habits
+  slipping or gone quiet, the worst first), each with a tick. The calendar's squares keep
+  one size: a long history scrolls sideways and opens on the newest weeks. Each
   habit shows its Notion page icon in its colour (a stand-in for its category when it
   has none); the cards are ordered by category. Each habit is a
   card: tick it when done today (it's written to your Habits Log at once, as when

@@ -200,14 +200,16 @@ class Forget(unittest.TestCase):
 
 
 class Blocks(unittest.TestCase):
-    def test_today_week_and_restart(self):
-        rows = {"Habits": [habit("Run", per="DAY"), habit("Read", target=2, cat="Learning"),
+    def test_today_and_running_late(self):
+        rows = {"Habits": [habit("Run", per="DAY"), habit("Swim", per="DAY"), habit("Read", target=2, cat="Learning"),
                            habit("Paint", cat="Hobbies")],
                 "Habits Log": [log("Run", TODAY)] + [log("Paint", d) for d in days_back(*range(40, 120, 7))]}
         view = habits_data.analyze({"rows": rows}, TODAY)
-        self.assertEqual(view["today"]["title"], "All done")
-        self.assertEqual([(i["name"], i["text"]) for i in view["week"]["items"]], [("Read", "0/2"), ("Paint", "0/1")])
-        self.assertEqual(view["restart"]["name"], "Paint")
+        self.assertEqual([(i["name"], i["done"]) for i in view["today"]["items"]], [("Run", True), ("Swim", False)])
+        self.assertEqual(view["today"]["title"], "1 done · 1 to do")
+        late = [i["name"] for i in view["late"]["items"]]
+        self.assertEqual(late[0], "Paint")                       # quiet for 40 days on a weekly rhythm
+        self.assertNotIn("Run", late)
 
     def test_icons_and_order_by_category(self):
         rows = {"Habits": [{**habit("Zed", cat="Health"), "icon": {"emoji": "🏃"}},

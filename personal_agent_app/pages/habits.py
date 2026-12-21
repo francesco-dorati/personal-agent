@@ -25,7 +25,7 @@ def habit_icon(h, size: int = 18) -> rx.Component:
         width=px, height=px, flex_shrink="0")
 
 
-# ── the three blocks: today, this week, needs a restart ─────────────────────
+# ── the two blocks: today, running late ──────────────────────────────────────────────────────────
 
 def tick(h, done=False) -> rx.Component:
     busy = HabitsState.ticking == h.id
@@ -50,15 +50,6 @@ def mini_line(m: Mini) -> rx.Component:
         align="center", spacing="2", width="100%")
 
 
-def restart_line(m: Mini) -> rx.Component:
-    return rx.hstack(
-        habit_icon(m, 22),
-        rx.vstack(rx.link(m.name, href="/habits/" + m.slug, size="3", weight="bold", color="var(--gray-12)",
-                          underline="none", _hover={"color": "var(--gray-12)", "text_decoration": "underline"}),
-                  rx.text(m.text, size="1", color="var(--gray-10)"), spacing="0", flex="1"),
-        tick(m), align="center", spacing="3", width="100%")
-
-
 def block(title: str, colour: str, subtitle, body) -> rx.Component:
     return card(rx.vstack(
         rx.hstack(rx.text(title, size="2", weight="bold", color=colour), rx.spacer(),
@@ -71,22 +62,17 @@ def blocks() -> rx.Component:
     today = block("Today", C["green"], s.today_title,
                   rx.vstack(rx.foreach(s.today_items, mini_line),
                             rx.cond(s.today_items.length() == 0,
-                                    rx.text("No daily habits", size="2", color="var(--gray-10)")),
+                                    rx.text("Nothing logged yet today", size="2", color="var(--gray-10)")),
                             spacing="2", width="100%"))
-    week = block("This week", C["azure"], s.week_title,
-                 rx.vstack(rx.foreach(s.week_items[:4], mini_line),
-                           rx.cond(s.week_items.length() > 4,
-                                   rx.text("+" + (s.week_items.length() - 4).to_string() + " more", size="1",
+    late = block("Running late", C["red"], s.late_title,
+                 rx.vstack(rx.foreach(s.late_items[:5], mini_line),
+                           rx.cond(s.late_items.length() > 5,
+                                   rx.text("+" + (s.late_items.length() - 5).to_string() + " more", size="1",
                                            color="var(--gray-10)")),
-                           rx.cond(s.week_items.length() == 0,
-                                   rx.text("Every weekly target met", size="2", color="var(--gray-10)")),
+                           rx.cond(s.late_items.length() == 0,
+                                   rx.text("Nothing is behind", size="2", color="var(--gray-10)")),
                            spacing="2", width="100%"))
-    restart = block("Needs a restart", C["red"],
-                    rx.cond(s.restart_others > 0, "+" + s.restart_others.to_string() + " more quiet", ""),
-                    rx.cond(s.has_restart,
-                            restart_line(s.restart),
-                            rx.text("Nothing has gone quiet", size="2", color="var(--gray-10)")))
-    return rx.grid(today, week, restart, columns=rx.breakpoints(initial="1", md="3"), spacing="4", width="100%")
+    return rx.grid(today, late, columns=rx.breakpoints(initial="1", md="2"), spacing="4", width="100%")
 
 
 def hint(h: Hint) -> rx.Component:
@@ -128,12 +114,15 @@ def day_habit(x: DayHabit) -> rx.Component:
                      rx.text(x.name, size="2"), align="center", spacing="2")
 
 
+SQ = "15px"
+
+
 def cell(c: Cell) -> rx.Component:
-    square = rx.box(width="100%", aspect_ratio="1", border_radius="22%", background=c.colour, cursor="pointer",
+    square = rx.box(width=SQ, height=SQ, border_radius="3px", background=c.colour, cursor="pointer",
                     on_click=HabitsState.open_day(c.iso),
                     _hover={"outline": f"1px solid {C['muted']}", "outline_offset": "1px"})
     return rx.cond(
-        c.blank, rx.box(width="100%", aspect_ratio="1"),
+        c.blank, rx.box(width=SQ, height=SQ),
         rx.hover_card.root(
             rx.hover_card.trigger(square),
             rx.hover_card.content(
@@ -153,19 +142,27 @@ def cell(c: Cell) -> rx.Component:
 def week(w: Week) -> rx.Component:
     """One column: its month label, then Monday to Sunday."""
     return rx.fragment(
-        rx.box(rx.text(w.label, size="1", color="var(--gray-10)", white_space="nowrap"), height="18px", width="0",
+        rx.box(rx.text(w.label, size="1", color="var(--gray-10)", white_space="nowrap"), height="16px", width="0",
                overflow="visible"),
         rx.foreach(w.cells, cell))
 
 
 def year_grid(weeks) -> rx.Component:
-    """Weeks left to right (the newest on the right), days top to bottom, weekday labels on the left.
-    One grid, so the labels line up with the squares at any width."""
-    labels = [rx.box()] + [rx.text(t, size="1", color="var(--gray-10)", align_self="center", line_height="1")
-                           for t in ["Mon", "", "Wed", "", "Fri", "", "Sun"]]
-    return rx.grid(*labels, rx.foreach(weeks, week),
-                   grid_template_rows="auto repeat(7, auto)", grid_auto_flow="column",
-                   grid_template_columns="30px", grid_auto_columns="minmax(0, 1fr)", gap="3px", width="100%")
+    """Weeks left to right, the newest on the right; days top to bottom. The squares are always
+    the same size: a long history scrolls sideways and opens on the newest weeks, a short one
+    sits on the right. The weekday labels stay put."""
+    labels = rx.grid(rx.box(height="16px"),
+                     *[rx.text(t, size="1", color="var(--gray-10)", height=SQ, line_height=SQ)
+                       for t in ["Mon", "", "Wed", "", "Fri", "", "Sun"]],
+                     grid_template_rows=f"16px repeat(7, {SQ})", gap="3px", flex_shrink="0", width="30px")
+    squares = rx.grid(rx.foreach(weeks, week),
+                      grid_template_rows=f"16px repeat(7, {SQ})", grid_auto_flow="column",
+                      grid_auto_columns=SQ, gap="3px", direction="ltr", width="max-content")
+    return rx.hstack(
+        labels,
+        rx.box(squares, overflow_x="auto", direction="rtl", flex="1", min_width="0", padding_bottom="6px",
+               class_name="pa-scroll"),
+        spacing="2", width="100%", align="start")
 
 
 def calendar() -> rx.Component:
