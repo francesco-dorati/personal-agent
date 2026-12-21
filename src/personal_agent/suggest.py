@@ -118,11 +118,12 @@ def feedback(ws: Workspace, tmdb_id: int, verdict: str, title: str = "") -> str:
 
 
 class Cache:
-    """TMDB answers by request, kept for a week (a JSON file in the state folder)."""
+    """Answers by request, kept for a week (a JSON file in the state folder): TMDB's, or Open
+    Library's with name="openlibrary-cache.json"."""
 
-    def __init__(self, ws: Workspace, get: Callable[..., dict]):
-        self.ws, self.get, self.dirty = ws, get, False
-        self.data = _read(ws, "tmdb-cache.json", {})
+    def __init__(self, ws: Workspace, get: Callable[..., dict], name: str = "tmdb-cache.json"):
+        self.ws, self.get, self.dirty, self.name = ws, get, False, name
+        self.data = _read(ws, name, {})
 
     def __call__(self, path: str, params: dict | None = None) -> dict:
         key = path + "?" + json.dumps(params or {}, sort_keys=True)
@@ -138,7 +139,7 @@ class Cache:
         if self.dirty:
             now = time.time()
             self.data = {k: v for k, v in self.data.items() if now - v["at"] < CACHE_DAYS * 86400}
-            _write(self.ws, "tmdb-cache.json", self.data)
+            _write(self.ws, self.name, self.data)
 
 
 # -- films as bags of features ----------------------------------------------------------------

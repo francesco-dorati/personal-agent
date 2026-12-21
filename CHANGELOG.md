@@ -4,6 +4,14 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- Books: new tools `book_lookup(isbn | title)`, `propose_book(isbn?, book?, page?, status?,
+  verdict?, date?)`, `fill_books()` and `book_suggestions()`. Details by ISBN come from Open
+  Library (Google Books fills gaps; `GOOGLE_BOOKS_API_KEY` optional). Structure change: Books
+  gains ISBN (text), Cover (files), Year, Pages, Current Page (numbers), Subjects
+  (multi-select), Started and Finished (dates); run `overview(refresh=true)` after adding them.
+  Catalogue proposals may create new Subjects/Language options (source "import"). Open
+  Library answers are cached for a week in the state folder (openlibrary-cache.json).
+
 - `movie_suggestions` now ranks with a model that learns the user's taste: kernel ridge
   regression on their Movies ratings over what each film is made of (genres, TMDB keywords,
   director, writers, cast, cinematographer, composer, country, language, decade, length), its

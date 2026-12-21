@@ -23,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import calllog, domain, habits, letterboxd, proposals, review as review_mod, suggest, tools
+from . import books, calllog, domain, habits, letterboxd, proposals, review as review_mod, suggest, tools
 from .config import load_settings
 from .guide import guide_text
 from .notion_api import NotionError
@@ -369,6 +369,70 @@ def log_habit(
 
     Example: log_habit("Learn Mandarin", notes="lesson 12")."""
     return habits.log_habit(_workspace(), habit, date, value, notes, reason, source, dry_run)
+
+
+@mcp.tool(annotations=READ_ONLY)
+@_safe
+@_logged
+def book_lookup(
+    isbn: Annotated[str | None, Field(description="An ISBN-10 or ISBN-13 (the barcode on the back is the ISBN-13).")] = None,
+    title: Annotated[str | None, Field(description="Or a title, to find editions and their ISBNs.")] = None,
+    author: Annotated[str | None, Field(description="With `title`: the author (\"A. Camus\" is fine).")] = None,
+    language: Annotated[str | None, Field(description="With `title`: the edition's language, e.g. ITALIAN.")] = None,
+) -> str:
+    """Book details from Open Library (and Google Books): by `isbn`, one edition's title,
+    authors, year, pages, subjects, cover and language; by `title`, the matching editions with
+    their ISBNs, to pick the one the user owns. JSON. Read-only: to save, use propose_book."""
+    if isbn:
+        return json.dumps(books.lookup(isbn), ensure_ascii=False)
+    if title:
+        return json.dumps(books.search(title, author or "", language or ""), ensure_ascii=False)
+    raise QueryError("Give an `isbn` or a `title`.")
+
+
+@mcp.tool(annotations=WRITES)
+@_safe
+@_logged
+def propose_book(
+    isbn: Annotated[str | None, Field(description="Add the book with this ISBN, or give an existing book its ISBN "
+                                                  "and the details it lacks.")] = None,
+    book: Annotated[str | None, Field(description="The book to change (its name or page ID).")] = None,
+    page: Annotated[int | None, Field(description="The page the user reached: sets Current Page; the first sets "
+                                                  "Started and Reading, the last Finished.")] = None,
+    status: Annotated[str | None, Field(description="Want to read, Reading, Finished or Abandoned.")] = None,
+    verdict: Annotated[str | None, Field(description="One of the Verdict options (e.g. ESSENTIAL, GOOD, MEDIUM).")] = None,
+    date: Annotated[str | None, Field(description="YYYY-MM-DD for Started/Finished; default today.")] = None,
+    reason: Annotated[str | None, Field(description="Why, in the user's words.")] = None,
+    dry_run: Annotated[bool, Field(description="Show what would be proposed without creating queue rows.")] = False,
+) -> str:
+    """PROPOSE a book or changes to one in Books: by ISBN the catalogue's cover, year, pages,
+    subjects, author and language (only where empty), plus progress, status or verdict. A
+    PENDING row in the Assistant Queue: show the preview and wait for the user's OK."""
+    return books.propose_book(_workspace(), isbn or "", book or "", page, status or "", verdict or "",
+                              date or "", dry_run, reason or "")
+
+
+@mcp.tool(annotations=WRITES)
+@_safe
+@_logged
+def fill_books(
+    dry_run: Annotated[bool, Field(description="Show what would be proposed without creating queue rows.")] = False,
+) -> str:
+    """PROPOSE, in one batch, the details (cover, year, pages, subjects, author, language) that
+    books with an ISBN lack, from Open Library / Google Books. Lists the books without an ISBN."""
+    return books.fill_books(_workspace(), dry_run)
+
+
+@mcp.tool(annotations=READ_ONLY)
+@_safe
+@_logged
+def book_suggestions(
+    limit: Annotated[int, Field(description="Books per row (at most 30).")] = 12,
+) -> str:
+    """What to read next, as JSON `rows`: Up next on your shelf (Want to read), More by authors
+    you love (the user's ESSENTIAL/GOOD verdicts), Well-loved in your subjects. Each book has
+    `why`. From Open Library; cached a week. Read-only."""
+    return json.dumps(books.suggestions(_workspace(), max(1, min(limit, 30))), ensure_ascii=False)
 
 
 @mcp.tool(annotations=WRITES)
