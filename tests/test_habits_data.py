@@ -139,3 +139,21 @@ class Filter(unittest.TestCase):
 
     def test_unknown_category_means_all(self):
         self.assertEqual(habits_data.analyze({"rows": self.rows}, TODAY, category="Gone")["category"], "")
+
+
+class HabitPage(unittest.TestCase):
+    def test_detail_by_slug_id_or_name(self):
+        rows = {"Habits": [{**habit("Learn Mandarin", per="DAY"), "id": "HAB-1"}],
+                "Habits Log": [log("Learn Mandarin", d) for d in days_back(1, 2, 3)]}
+        for key in ("learn-mandarin", "HAB-1", "Learn Mandarin"):
+            d = habits_data.detail({"rows": rows}, key, TODAY)
+            self.assertTrue(d["found"], key)
+        self.assertEqual(d["stats"][0], {"label": "days in a row", "value": "3"})
+        self.assertEqual(d["recent"][0]["date"], "Wed 16 Dec")
+        self.assertFalse(habits_data.detail({"rows": rows}, "nope", TODAY)["found"])
+
+    def test_cards_know_today(self):
+        rows = {"Habits": [habit("Run", per="DAY")], "Habits Log": [log("Run", TODAY)]}
+        row = habits_data.analyze({"rows": rows}, TODAY)["habits"][0]
+        self.assertTrue(row["done_today"])
+        self.assertEqual((row["slug"], row["big_label"]), ("run", "last 4 weeks"))

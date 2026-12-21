@@ -111,8 +111,9 @@ class ServerError(Exception):
     """The server answered with an error, or could not be reached."""
 
 
-async def fetch_all() -> dict[str, dict]:
-    """Every bundle, in one connection: {bundle: {fetched_at, rows, pages, missing}}. Raises ServerError."""
+async def fetch_all(names: list[str] | None = None) -> dict[str, dict]:
+    """Every bundle (or the ones named), in one connection: {bundle: {fetched_at, rows, pages,
+    missing}}. Raises ServerError."""
     from mcp.client.client import Client
     from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
@@ -124,6 +125,8 @@ async def fetch_all() -> dict[str, dict]:
         async with create_mcp_http_client(headers={"Authorization": f"Bearer {token}"}) as http:
             async with Client(streamable_http_client(url, http_client=http)) as client:
                 for bundle, spec in BUNDLES.items():
+                    if names and bundle not in names:
+                        continue
                     result: dict = {"fetched_at": time.time(), "rows": {}, "pages": {}, "missing": [],
                                     "problems": []}
                     for name in spec.get("rows", []):
@@ -150,6 +153,34 @@ async def fetch_all() -> dict[str, dict]:
         hint = await _probe(url, token) if getattr(leaf, "code", None) in (-32603, -32601) else ""
         raise ServerError(hint or _short(leaf)) from None
     return out
+
+
+async def log_habit(habit: str, day: str = "now", notes: str = "") -> str:
+    """Log a habit through the server's log_habit. It's the user's own tick, so the server
+    writes it at once (source "me"), not as a proposal. day: "now" or YYYY-MM-DD.
+    Returns the server's message (it notes e.g. "already logged that day"). Raises ServerError."""
+    from mcp.client.client import Client
+    from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+
+    url, token = settings()
+    if not url or not token:
+        raise ServerError("Not set up: add the server address and token to .env")
+    args = {"habit": habit, "date": day, "source": "me",
+            "reason": "Ticked in the app" if day == "now" else f"Added in the app for {day}"}
+    if notes.strip():
+        args["notes"] = notes.strip()
+    try:
+        async with create_mcp_http_client(headers={"Authorization": f"Bearer {token}"}) as http:
+            async with Client(streamable_http_client(url, http_client=http)) as client:
+                res = await client.call_tool("log_habit", args)
+    except BaseException as err:
+        if isinstance(err, (KeyboardInterrupt, SystemExit)):
+            raise
+        raise ServerError(_short(_leaf(err))) from None
+    text = "".join(getattr(c, "text", "") for c in res.content).strip()
+    if res.is_error:
+        raise ServerError(text.splitlines()[0][:200] if text else "The server refused the log")
+    return text
 
 
 async def _guarded(result: dict, name: str, call):

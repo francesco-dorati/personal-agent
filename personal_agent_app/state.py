@@ -353,6 +353,28 @@ class AppState(rx.State):
 
 # ── Habits ─────────────────────────────────────────────────────────────────
 
+def _remember_log(name: str, day: str, note: str) -> None:
+    """Put a just-written log into the saved data, so it shows before the refetch."""
+    saved = live.load_cache("habits")
+    if not saved:
+        return
+    import datetime as dt
+    start = dt.datetime.now().astimezone().isoformat(timespec="minutes") if day == "now" else day
+    saved.setdefault("rows", {}).setdefault("Habits Log", []).append(
+        {"id": "", "page_id": f"local-{time.time()}", "title": name, "last_edited": "",
+         "properties": {"Date": {"start": start, "end": None}, "Habit": [name], "Notes": note or None}})
+    live.save_cache("habits", saved)
+
+
+def _day_label(day: str) -> str:
+    import datetime as dt
+    try:
+        d = dt.date.fromisoformat(day)
+    except ValueError:
+        return day
+    return f"{d:%a} {d.day} {d:%b}"
+
+
 @dataclasses.dataclass
 class Bar:
     height: str = ""
@@ -364,6 +386,12 @@ class Bar:
 class HabitRow:
     name: str = ""
     colour: str = ""
+    id: str = ""
+    slug: str = ""
+    limit: bool = False
+    done_today: bool = False
+    big: str = ""
+    big_label: str = ""
     meta: str = ""
     bars: list[Bar] = dataclasses.field(default_factory=list)
     month: int = 0
@@ -429,6 +457,7 @@ class HabitsState(AppState):
     compare_empty: str = ""
     compare_with: str = ""
     compare_data: list[dict[str, Any]] = []
+    ticking: str = ""          # the habit being logged right now (its ID)
 
     @rx.event
     def load(self):
@@ -460,6 +489,55 @@ class HabitsState(AppState):
                                  for d in cmp["data"]]
         else:
             self.compare_with, self.compare_data = "", []
+
+    # ── logging ────────────────────────────────────────────────────────────
+
+    @rx.event(background=True)
+    async def tick(self, habit_id: str, name: str):
+        """The tick on a card: done today."""
+        async for out in self._log(habit_id, name, "now", ""):
+            yield out
+
+    @rx.event(background=True)
+    async def log_day(self, habit_id: str, name: str, day: str, note: str):
+        """'Forgot one?': done on a past day."""
+        async for out in self._log(habit_id, name, day, note):
+            yield out
+
+    async def _log(self, habit_id: str, name: str, day: str, note: str):
+        """Log a habit (today, or a past day you forgot): written at once by the server."""
+        async with self:
+            if self.ticking:
+                return
+            row = next((r for r in self.rows if r.id == habit_id), None)
+            if day == "now" and row is not None and row.done_today and not row.limit:
+                return                              # already ticked today: a click on a ticked box does nothing
+            if not live.configured():
+                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            self.ticking = habit_id
+        try:
+            message = await live.log_habit(habit_id or name, day, note)
+        except live.ServerError as err:
+            async with self:
+                self.ticking = ""
+            yield rx.toast.error(str(err), title=f"Couldn't log {name}")
+            return
+        _remember_log(name, day, note)              # shows at once; the refetch below confirms it
+        async with self:
+            self.ticking = ""
+        when = "today" if day == "now" else _day_label(day)
+        notes = [line[6:] for line in message.splitlines() if line.startswith("Note: ")]
+        yield rx.toast.success(" ".join(notes) or "Saved to your Habits Log", title=f"{name}: {when}")
+        yield HabitsState.load
+        yield HabitPage.open
+        try:
+            bundles = await live.fetch_all(["habits"])
+            live.save_cache("habits", bundles["habits"])
+        except live.ServerError:
+            return
+        yield HabitsState.load
+        yield HabitPage.open
 
     @rx.event
     def set_category(self, name: str):
@@ -646,3 +724,82 @@ class AboutState(AppState):
     @rx.event
     def pick(self, key: str):
         self._pick(key)
+
+
+# ── one habit's page ───────────────────────────────────────────────────────
+
+@dataclasses.dataclass
+class Stat:
+    label: str = ""
+    value: str = ""
+
+
+@dataclasses.dataclass
+class LogLine:
+    date: str = ""
+    time: str = ""
+    note: str = ""
+
+
+class HabitPage(HabitsState):
+    found: bool = False
+    habit: HabitRow = HabitRow()
+    habit_meta: str = ""
+    habit_limit: bool = False
+    stats: list[Stat] = []
+    days: list[Week] = []
+    weekly: list[dict[str, Any]] = []
+    per_week: float = 0.0
+    weekday_share: list[dict[str, Any]] = []
+    times: list[dict[str, Any]] = []
+    has_times: bool = False
+    recent: list[LogLine] = []
+    add_date: str = ""
+    add_note: str = ""
+
+    @rx.event
+    def open(self):
+        key = str(self.router.page.params.get("habit", "") or "")
+        if not key:
+            return
+        saved = live.load_cache("habits") if live.configured() else None
+        bundle = saved if saved and (saved.get("rows") or {}).get("Habits") else sample.bundle()
+        d = habits_data.detail(bundle, key)
+        self.found = d.get("found", False)
+        if not self.found:
+            return
+        r = d["row"]
+        self.habit = HabitRow(**{**r, "bars": [Bar(**b) for b in r["bars"]]})
+        self.habit_meta, self.habit_limit = d["meta"], d["limit"]
+        self.stats = [Stat(**x) for x in d["stats"]]
+        self.days = [Week(label=w["label"],
+                          cells=[Cell(**{**c, "habits": [DayHabit(**x) for x in c["habits"]]}) for c in w["cells"]])
+                     for w in d["calendar"]]
+        self.weekly = d["weekly"]
+        self.per_week = d["weekly"][-1]["target"] if d["weekly"] else 0.0
+        self.weekday_share, self.times, self.has_times = d["weekdays"], d["times"], d["has_times"]
+        self.recent = [LogLine(**x) for x in d["recent"]]
+        if not self.add_date:
+            import datetime as dt
+            self.add_date = (dt.date.today() - dt.timedelta(days=1)).isoformat()
+
+    @rx.event
+    def set_add_date(self, value: str):
+        self.add_date = value
+
+    @rx.event
+    def set_add_note(self, value: str):
+        self.add_note = value
+
+    @rx.event
+    def add_past(self):
+        """'Forgot one?': log the habit on the chosen day."""
+        import datetime as dt
+        try:
+            day = dt.date.fromisoformat(self.add_date)
+        except ValueError:
+            return rx.toast.warning("Pick a day first")
+        if day > dt.date.today():
+            return rx.toast.warning("That day hasn't happened yet")
+        note, self.add_note = self.add_note, ""
+        return HabitsState.log_day(self.habit.id, self.habit.name, day.isoformat(), note)

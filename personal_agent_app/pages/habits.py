@@ -24,8 +24,8 @@ def hint(h: Hint) -> rx.Component:
 def chip(label, colour, active) -> rx.Component:
     return rx.hstack(
         rx.cond(colour != "", rx.box(width="8px", height="8px", border_radius="50%", background=colour)),
-        rx.text(label, size="1", weight=rx.cond(active, "medium", "regular")),
-        align="center", spacing="2", padding="3px 10px", border_radius="999px", cursor="pointer",
+        rx.text(label, size="2", weight=rx.cond(active, "medium", "regular")),
+        align="center", spacing="2", padding="5px 12px", border_radius="999px", cursor="pointer",
         background=rx.cond(active, "var(--gray-a5)", "transparent"),
         border=rx.cond(active, "1px solid var(--gray-a7)", f"1px solid {C['line']}"),
         color=rx.cond(active, "var(--gray-12)", "var(--gray-11)"),
@@ -86,7 +86,6 @@ def calendar() -> rx.Component:
         rx.text("More", size="1", color="var(--gray-10)"), spacing="1", align="center")
     return card(rx.vstack(
         rx.hstack(rx.text("Every day", size="3", weight="bold"), rx.spacer(), legend, width="100%", align="center"),
-        filters(),
         rx.flex(rx.foreach(HabitsState.weeks, week), gap="3px", width="100%"),
         spacing="4"), width="100%")
 
@@ -114,30 +113,44 @@ def pct(value, text) -> rx.Component:
                      align="center", spacing="2")
 
 
-def habit_row(r: HabitRow) -> rx.Component:
-    return rx.table.row(
-        rx.table.cell(rx.hstack(
-            rx.box(width="8px", height="8px", border_radius="50%", background=r.colour, flex_shrink="0"),
-            rx.text(r.name, size="2", weight="medium"),
-            align="center", spacing="3"), title=r.meta),
-        rx.table.cell(rx.hstack(
-            rx.foreach(r.bars, lambda b: rx.box(width="7px", height=b.height, border_radius="2px",
-                                                background=b.colour, title=b.tip)),
-            align="end", spacing="1", height="24px")),
-        rx.table.cell(rx.hstack(pct(r.month, r.month_text), trend(r), align="center")),
-        rx.table.cell(pct(r.quarter, r.quarter_text)),
-        rx.table.cell(state_badge(r)),
-        align="center")
+def check_button(r: HabitRow, big: bool = False) -> rx.Component:
+    """Tick today. A good habit done today stays ticked; a limit can be logged again."""
+    size = "40px" if big else "30px"
+    done = r.done_today & ~r.limit
+    busy = HabitsState.ticking == r.id
+    return rx.box(
+        rx.cond(busy, rx.spinner(size="2"),
+                rx.cond(done, rx.icon("check", size=18 if big else 16, color=C["ink"]),
+                        rx.cond(r.limit, rx.icon("plus", size=18 if big else 16, color=r.colour),
+                                rx.icon("check", size=18 if big else 16, color=r.colour)))),
+        width=size, height=size, border_radius="50%", display="flex", align_items="center", justify_content="center",
+        flex_shrink="0", background=rx.cond(done, r.colour, "transparent"), border="2px solid", border_color=r.colour,
+        cursor=rx.cond(done, "default", "pointer"), opacity=rx.cond(busy, "0.7", "1"),
+        _hover={"filter": "brightness(1.15)"},
+        title=rx.cond(done, "Done today", rx.cond(r.limit, "Log one now", "Done today?")),
+        on_click=HabitsState.tick(r.id, r.name).stop_propagation.prevent_default,
+    )
 
 
-def habit_table() -> rx.Component:
-    return card(rx.vstack(
-        card_title("Every habit"),
-        rx.table.root(
-            rx.table.header(rx.table.row(*[rx.table.column_header_cell(t) for t in
-                                           ["Habit", "12 weeks", "4 weeks", "3 months", ""]])),
-            rx.table.body(rx.foreach(HabitsState.rows, habit_row)), size="1", width="100%"),
-        spacing="3"), width="100%")
+def habit_card(r: HabitRow) -> rx.Component:
+    return rx.link(
+        card(rx.vstack(
+            rx.hstack(rx.text(r.name, size="3", weight="bold", white_space="nowrap", overflow="hidden",
+                              text_overflow="ellipsis", flex="1", min_width="0"),
+                      check_button(r), align="center", width="100%", spacing="2"),
+            state_badge(r),
+            rx.spacer(),
+            rx.text(r.big, size="8", weight="bold", line_height="1"),
+            rx.text(r.big_label, size="1", color="var(--gray-10)"),
+            rx.hstack(rx.foreach(r.bars, lambda b: rx.box(flex="1", height=b.height, border_radius="2px",
+                                                          background=b.colour)),
+                      align="end", spacing="1", height="24px", width="100%", padding_top="6px"),
+            spacing="2", height="100%"),
+            aspect_ratio="1", border_top="3px solid", border_top_color=r.colour,
+            _hover={"background": "#353532"}, transition="background 120ms"),
+        href="/habits/" + r.slug, underline="none", display="block", color="var(--gray-12)",
+        _hover={"color": "var(--gray-12)"}, _focus={"color": "var(--gray-12)"},
+    )
 
 
 # ── patterns ───────────────────────────────────────────────────────────────
@@ -184,8 +197,10 @@ def habits() -> rx.Component:
         page_header("habits", "Since " + HabitsState.since, rx.cond(HabitsState.sample, sample_badge())),
         rx.grid(rx.foreach(HabitsState.hints, hint), columns=rx.breakpoints(initial="1", md="3"),
                 spacing="4", width="100%"),
+        filters(),
         calendar(),
-        habit_table(),
+        rx.grid(rx.foreach(HabitsState.rows, habit_card), columns=rx.breakpoints(initial="2", md="3", lg="4"),
+                spacing="4", width="100%"),
         rx.grid(weekday_chart(), compare_chart(), columns=rx.breakpoints(initial="1", md="2"),
                 spacing="4", width="100%"),
     )

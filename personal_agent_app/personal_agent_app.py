@@ -3,9 +3,10 @@ import reflex as rx
 
 from .pages import about
 from .pages.connection import connection
+from .pages.habit import habit_page
 from .pages.habits import habits
 from .pages.simple import home, placeholder
-from .state import AboutState, AppState, HabitsState
+from .state import AboutState, AppState, HabitPage, HabitsState
 from .theme import TAB
 
 app = rx.App(stylesheets=["/theme.css"], head_components=[rx.script(src="/keys.js")])
@@ -13,6 +14,7 @@ LOAD = [AppState.load, HabitsState.load, AboutState.load]
 
 app.add_page(home, route="/", title="Personal Agent", on_load=LOAD)
 app.add_page(habits, route="/habits", title="Habits · Personal Agent", on_load=LOAD)
+app.add_page(habit_page, route="/habits/[habit]", title="Habit · Personal Agent", on_load=[*LOAD, HabitPage.open])
 app.add_page(connection, route="/connection", title="Connection · Personal Agent", on_load=LOAD)
 app.add_page(about.overview, route="/about", title="About me · Personal Agent", on_load=LOAD)
 app.add_page(about.who, route="/about/who", title="Who I am · Personal Agent", on_load=LOAD)

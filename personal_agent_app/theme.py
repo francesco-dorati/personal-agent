@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 C = {
     "bg": "#262624", "side": "#1f1e1d", "box": "#30302e", "line": "#3e3d3a",
-    "text": "#ece9e4", "muted": "#a9a49c", "faint": "#6d6963",
+    "text": "#ece9e4", "muted": "#a9a49c", "faint": "#6d6963", "ink": "#1a1918",
     "azure": "#6cb4ee", "amber": "#e5b85c", "teal": "#5ec4b6", "rose": "#e48ba3",
     "peach": "#f0a37a", "green": "#8fcf7f", "orange": "#d97757", "red": "#e8776f", "sand": "#d6c08f",
 }
