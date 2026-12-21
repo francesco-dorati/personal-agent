@@ -10,6 +10,7 @@ import argparse
 import functools
 import hmac
 import inspect
+import json
 import logging
 import os
 import threading
@@ -22,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import calllog, domain, habits, letterboxd, proposals, review as review_mod, tools
+from . import calllog, domain, habits, letterboxd, proposals, review as review_mod, suggest, tools
 from .config import load_settings
 from .guide import guide_text
 from .notion_api import NotionError
@@ -392,22 +393,46 @@ def sync_letterboxd(
 def import_letterboxd(
     diary_csv: Annotated[str, Field(description="The text of diary.csv from Letterboxd's data export.")],
     reviews_csv: Annotated[str | None, Field(description="The text of reviews.csv from the same export (optional).")] = None,
+    watchlist_csv: Annotated[str | None, Field(description="The text of watchlist.csv (optional): kept on the "
+                                                           "server for movie_suggestions, not written to Notion.")] = None,
     dry_run: Annotated[bool, Field(description="Show what would be proposed (runs while you wait).")] = False,
 ) -> str:
     """For apps: the user's whole Letterboxd diary from its data export (Settings → Data →
     Export), when the RSS feed holds only recent entries. Proposes the same Movies changes and
     habit logs as sync_letterboxd, in batches, in the background (a few minutes for a long
     diary): the user reviews them in the Assistant Queue. Entries proposed before are skipped."""
+    kept = ""
+    if watchlist_csv and not dry_run:
+        kept = f" Watchlist: {suggest.save_watchlist(_workspace(), watchlist_csv)} films kept for suggestions."
     entries = letterboxd.parse_export(diary_csv, reviews_csv)
     if not entries:
-        return "That diary.csv has no entries."
+        return "That diary.csv has no entries." + kept
     if dry_run:
         return letterboxd.sync(_workspace(), entries=entries, dry_run=True)
     ws = _workspace()
     threading.Thread(target=letterboxd.import_in_background, args=(ws, entries), name="import-letterboxd",
                      daemon=True).start()
     return (f"Importing {len(entries)} diary entries in the background: the changes appear in the Assistant "
-            "Queue (To review) over the next few minutes. letterboxd_status() says how it's going.")
+            "Queue (To review) over the next few minutes. letterboxd_status() says how it's going." + kept)
+
+
+@mcp.tool(annotations=READ_ONLY)
+@_safe
+@_logged
+def movie_suggestions(
+    mood: Annotated[str, Field(description="Optional: intense, light, mind-bending, romantic, scary or funny.")] = "",
+    max_runtime: Annotated[int | None, Field(description="Optional: longest runtime in minutes.")] = None,
+    limit: Annotated[int, Field(description="Films per list (at most 30).")] = 12,
+) -> str:
+    """What to watch next, as JSON: `watchlist` (from the user's Letterboxd watchlist) and `new`
+    (TMDB recommendations for their best-rated films and other films by their favourite
+    directors), each ranked by a score from their own ratings (genres, countries, directors,
+    language, decade, length) with the reasons (`why`), plus `taste`, what they rate highest.
+    Films already in Movies are left out. Use it to pick a film with the user ("something intense
+    tonight"): choose from these lists and say why; don't invent films or plots. Read-only. The
+    first call can take a minute (TMDB answers are then cached for a week). Data from TMDB."""
+    data = suggest.suggestions(_workspace(), mood, max_runtime, max(1, min(limit, 30)))
+    return json.dumps(data, ensure_ascii=False)
 
 
 @mcp.tool(annotations=READ_ONLY)

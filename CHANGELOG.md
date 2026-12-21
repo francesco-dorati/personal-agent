@@ -4,6 +4,12 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- New read-only tool `movie_suggestions(mood?, max_runtime?, limit?)`: what to watch next, from
+  the Letterboxd watchlist (kept on the server by `import_letterboxd(watchlist_csv=…)`) and new
+  films from TMDB (recommendations for the user's best-rated films, other films by favourite
+  directors), ranked by a score from the user's own ratings with the reasons. TMDB answers
+  are cached for a week in the state folder. Needs `TMDB_API_KEY`. No structure change.
+
 - New read-only tool `letterboxd_status()`: how the last whole-diary import went (running,
   done with how many changes it proposed, or failed with why). Films from the export are now
   found on TMDB by name and year, so they get details and posters too.
