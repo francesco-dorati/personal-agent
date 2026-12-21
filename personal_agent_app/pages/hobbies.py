@@ -80,15 +80,22 @@ def reading() -> rx.Component:
 
 
 def film_line(f: Film) -> rx.Component:
+    poster = rx.cond(f.poster != "",
+                     rx.image(src=f.poster, width="34px", height="51px", object_fit="cover", border_radius="4px",
+                              flex_shrink="0", loading="lazy"),
+                     rx.box(width="34px", height="51px", border_radius="4px", background="var(--gray-a3)",
+                            flex_shrink="0"))
     return rx.link(rx.hstack(
-        rx.text(f.date, size="1", color="var(--gray-10)", width="52px", flex_shrink="0"),
-        rx.vstack(rx.text(f.title, size="2", color="var(--gray-12)"),
+        poster,
+        rx.vstack(rx.hstack(rx.text(f.title, size="2", color="var(--gray-12)"),
+                            rx.text(f.date, size="1", color="var(--gray-9)"), align="baseline", spacing="2"),
+                  rx.cond(f.meta != "", rx.text(f.meta, size="1", color="var(--gray-10)")),
                   rx.cond(f.comment != "", rx.text(f.comment, size="1", color="var(--gray-10)",
                                                    style={"display": "-webkit-box", "-webkit-line-clamp": "2",
                                                           "-webkit-box-orient": "vertical", "overflow": "hidden"})),
                   spacing="0", flex="1", min_width="0"),
         rx.text(f.stars, size="2", color=C["amber"], white_space="nowrap"),
-        align="start", spacing="3", width="100%"),
+        align="center", spacing="3", width="100%"),
         href=f.url, is_external=True, underline="none", width="100%", padding="7px 8px", border_radius="8px",
         _hover={"background": "var(--gray-a3)"})
 
@@ -110,7 +117,7 @@ def movies() -> rx.Component:
             rx.recharts.graphing_tooltip(cursor=False),
             data=s.per_month, width="100%", height=170),
         spacing="4", width="100%")
-    right = rx.vstack(rx.foreach(s.films, film_line), spacing="0", width="100%", max_height="340px",
+    right = rx.vstack(rx.foreach(s.films, film_line), spacing="0", width="100%", max_height="420px",
                       overflow_y="auto")
     sync = rx.hstack(
         rx.cond(s.sync_note != "", rx.text(s.sync_note, size="1", color="var(--gray-9)", max_width="420px",
@@ -121,6 +128,7 @@ def movies() -> rx.Component:
         align="center", spacing="3")
     return card(rx.vstack(
         rx.hstack(card_title("Movies"), rx.spacer(), sync, width="100%", align="center"),
+        rx.text("Film details and posters from TMDB (themoviedb.org)", size="1", color="var(--gray-8)"),
         rx.grid(left, right, grid_template_columns=rx.breakpoints(initial="1fr", md="2fr 3fr"),
                 gap="var(--space-6)", width="100%"),
         spacing="4", width="100%"), width="100%")

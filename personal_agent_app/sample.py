@@ -211,10 +211,13 @@ def hobbies_bundle(today: dt.date | None = None) -> dict:
         ("Ulysses", "J. Joyce", "Abandoned", "MEDIUM", "FICTION"),
         ("The Left Hand of Darkness", "U. K. Le Guin", "Want to read", None, "FICTION"),
     ])]
-    films = [("Spirited Away", 5, 3), ("Heat", 4, 9), ("Amélie", 4.5, 16), ("Tenet", 3, 24), ("Parasite", 5, 38),
-             ("Arrival", 4, 51), ("The Matrix", 4.5, 70)]
-    movies = [row(30 + i, t, Rating=r, **{"Last Watched": {"start": (today - dt.timedelta(days=d)).isoformat()}})
-              for i, (t, r, d) in enumerate(films)]
+    films = [("Spirited Away", 5, 3, 2001, "Hayao Miyazaki", 125), ("Heat", 4, 9, 1995, "Michael Mann", 170),
+             ("Amélie", 4.5, 16, 2001, "Jean-Pierre Jeunet", 122), ("Tenet", 3, 24, 2020, "Christopher Nolan", 150),
+             ("Parasite", 5, 38, 2019, "Bong Joon Ho", 133), ("Arrival", 4, 51, 2016, "Denis Villeneuve", 116),
+             ("The Matrix", 4.5, 70, 1999, "Lana Wachowski", 136)]
+    movies = [row(30 + i, t, Rating=r, Year=y, Director=[who], Runtime=mins,
+                  **{"Last Watched": {"start": (today - dt.timedelta(days=d)).isoformat()}})
+              for i, (t, r, d, y, who, mins) in enumerate(films)]
     return {"fetched_at": 0, "sample": True, "missing": [], "problems": [],
             "rows": {"Hobbies": hobbies, "Books": books, "Movies": movies}}
 

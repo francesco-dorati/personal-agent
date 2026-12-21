@@ -1292,6 +1292,8 @@ class Shelf:
 class Film:
     title: str = ""
     url: str = ""
+    poster: str = ""
+    meta: str = ""
     stars: str = ""
     date: str = ""
     comment: str = ""

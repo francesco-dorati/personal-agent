@@ -60,6 +60,7 @@ class Hobbies(unittest.TestCase):
         self.assertEqual([(s["title"], s["count"]) for s in v["shelves"]],
                          [("Reading now", 2), ("Want to read", 1), ("Finished", 2), ("Abandoned", 1)])
         self.assertEqual(v["films"][0]["title"], "Spirited Away")                # the latest first
+        self.assertEqual(v["films"][0]["meta"], "2001 · Hayao Miyazaki · 125 min")
         self.assertEqual(v["film_count"], 7)
         self.assertEqual(len(v["per_month"]), 6)
 

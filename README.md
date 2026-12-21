@@ -50,7 +50,9 @@ terminal version is on `tui`.
   average and films per month. "Sync from Letterboxd" (and, quietly, every refresh at
   most every 6 hours) asks the server's `sync_letterboxd` for the Movies changes your
   Letterboxd diary implies: they arrive in To review, nothing is written until you
-  approve. The server needs `LETTERBOXD_USER` in its .env.
+  approve. The server needs `LETTERBOXD_USER` in its .env; with `TMDB_API_KEY` too, the
+  films come with year, director, country, runtime, genres, language and poster, and the
+  Movies list shows the poster and "year · director · runtime".
 - **About me**: who you are, your four directions, what matters (priorities by
   group and time horizon), limits on a 12-month timeline, preferences, and how
   the assistant should behave; each card opens its own page.

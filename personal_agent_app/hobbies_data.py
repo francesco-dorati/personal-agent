@@ -131,7 +131,14 @@ def analyze(bundle: dict | None, habits_bundle: dict | None = None, today: dt.da
     for m in movies:
         p = _props(m)
         day = _date(p.get("Last Watched"))
+        poster = next((u for u in _names(p.get("Poster")) if u.startswith("https://")), "")
+        year = p.get("Year")
+        runtime = p.get("Runtime")
+        meta = " · ".join(x for x in [str(int(year)) if isinstance(year, (int, float)) else "",
+                                       ", ".join(_names(p.get("Director"))),
+                                       f"{int(runtime)} min" if isinstance(runtime, (int, float)) else ""] if x)
         films.append({"title": m.get("title") or "Untitled", "url": _url(m), "stars": stars(p.get("Rating")),
+                      "poster": poster, "meta": meta,
                       "date": f"{day.day} {day:%b}" + (f" {day.year}" if day.year != today.year else "") if day
                       else "", "iso": day.isoformat() if day else "", "comment": str(p.get("Comment") or "")})
     films.sort(key=lambda f: (f["iso"] == "", f["iso"]), reverse=False)
