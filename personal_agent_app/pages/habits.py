@@ -586,9 +586,11 @@ def detail() -> rx.Component:
 
 
 def habits() -> rx.Component:
+    from .books import page_window              # which page? after ticking the reading habit
     return frame(
         "habits",
         page_header("habits", "Since " + HabitsState.since, rx.cond(HabitsState.sample, sample_badge())),
+        page_window(),
         day_panel(),
         behind_line(),
         checkin_dialog(),

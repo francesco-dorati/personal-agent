@@ -4,7 +4,7 @@ habit on the Habits page."""
 import reflex as rx
 
 from ..layout import card, card_title, frame, page_header, sample_badge
-from ..state import Book, Hobby, HobbiesState, HobbyGroup, MovieCard, Shelf
+from ..state import BookCard, BooksState, Hobby, HobbiesState, HobbyGroup, MovieCard
 from ..theme import C
 from .habits import TICK, habit_icon
 
@@ -49,34 +49,42 @@ def hobby_group(g: HobbyGroup) -> rx.Component:
         spacing="2", width="100%")
 
 
-def book_line(b: Book) -> rx.Component:
-    return rx.link(rx.vstack(
-        rx.text(b.title, size="2", weight="medium", color="var(--gray-12)"),
-        rx.hstack(rx.text(b.author, size="1", color="var(--gray-10)"), rx.spacer(),
-                  rx.cond(b.verdict != "", badge(b.verdict, b.scheme)), width="100%", align="center"),
-        spacing="1", width="100%"),
-        href=b.url, is_external=True, underline="none", width="100%", padding="8px 10px", border_radius="8px",
-        background="var(--gray-a2)", _hover={"background": "var(--gray-a4)"})
-
-
-def shelf(s: Shelf) -> rx.Component:
-    return rx.vstack(
-        rx.hstack(rx.text(s.title, size="2", weight="bold"), rx.text(s.size, size="1", color="var(--gray-9)"),
-                  align="center", spacing="2"),
-        rx.cond(s.size > 0, rx.vstack(rx.foreach(s.books, book_line), spacing="2", width="100%"),
-                rx.text("None", size="2", color="var(--gray-9)")),
-        spacing="3", width="100%")
+def strip_cover(b: BookCard) -> rx.Component:
+    return rx.box(
+        rx.cond(b.cover != "",
+                rx.image(src=b.cover, width="100%", aspect_ratio="2 / 3", object_fit="cover", border_radius="6px",
+                         loading="lazy", display="block"),
+                rx.center(rx.text(b.title, size="1", text_align="center", color="var(--gray-11)"), width="100%",
+                          aspect_ratio="2 / 3", border_radius="6px", background="var(--gray-a3)", padding="6px",
+                          overflow="hidden")),
+        rx.cond(b.status == "Reading", rx.box(rx.box(width=b.pct.to_string() + "%", height="100%",
+                                                     background=C["azure"], border_radius="2px"),
+                                              height="3px", width="100%", background="var(--gray-a4)",
+                                              border_radius="2px", margin_top="5px")),
+        title=b.title, width="100%", cursor="pointer",
+        _hover={"transform": "translateY(-2px)", "filter": "brightness(1.08)"},
+        transition="transform 120ms, filter 120ms",
+        on_click=rx.redirect("/hobbies/books?book=" + b.id).stop_propagation)
 
 
 def reading() -> rx.Component:
+    """Your books as covers (the ones you're reading first, with how far you are). Click
+    anywhere for the Books page (a cover opens that book)."""
+    s = BooksState
     return card(rx.vstack(
-        rx.hstack(card_title("Reading"), rx.spacer(),
-                  rx.text(HobbiesState.book_count.to_string() + " books", size="1", color="var(--gray-10)",
-                          white_space="nowrap"),
-                  width="100%", align="center"),
-        rx.grid(rx.foreach(HobbiesState.shelves, shelf), columns=rx.breakpoints(initial="1", sm="2", lg="4"),
-                spacing="5", width="100%"),
-        spacing="4", width="100%"), width="100%")
+        rx.hstack(
+            rx.vstack(card_title("Books"),
+                      rx.text(s.count.to_string() + " books · " + s.reading.length().to_string() + " reading now · "
+                              + s.this_year.to_string() + " finished this year", size="1", color="var(--gray-10)"),
+                      spacing="1"),
+            rx.spacer(), rx.icon("chevron-right", size=18, color="var(--gray-10)"),
+            align="center", spacing="3", width="100%"),
+        rx.grid(rx.foreach(s.strip, strip_cover),
+                grid_template_columns="repeat(auto-fill, minmax(84px, 1fr))", gap="12px", width="100%",
+                max_height="290px", overflow="hidden"),
+        spacing="3", width="100%"),
+        width="100%", cursor="pointer", on_click=rx.redirect("/hobbies/books"),
+        _hover={"border_color": C["azure"]}, transition="border-color 120ms")
 
 
 def strip_poster(f: MovieCard) -> rx.Component:

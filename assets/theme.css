@@ -28,3 +28,15 @@ html.pa-mod .pa-key { opacity: 1; }
 
 /* charts: no focus box when clicked */
 .recharts-wrapper *:focus, .recharts-surface:focus { outline: none; }
+
+/* the barcode scanner (assets/scan.js) */
+.pa-scan { position: fixed; inset: 0; z-index: 2147483000; background: rgba(0, 0, 0, .72);
+           display: flex; align-items: center; justify-content: center; }
+.pa-scan-box { position: relative; width: min(560px, 92vw); padding: 16px; border-radius: 14px;
+               background: #2b2a27; color: #e8e6e3; font: 14px/1.45 system-ui, sans-serif; text-align: center; }
+.pa-scan-box video { width: 100%; border-radius: 10px; background: #000; display: block; }
+.pa-scan-line { position: absolute; left: 12%; right: 12%; top: 45%; height: 2px; background: #e9a0b4;
+                box-shadow: 0 0 12px #e9a0b4; }
+.pa-scan-box p { margin: 12px 0; color: #c9c6c1; }
+.pa-scan-box button { padding: 6px 16px; border-radius: 8px; border: 1px solid #555; background: #3a3936;
+                      color: #e8e6e3; cursor: pointer; }

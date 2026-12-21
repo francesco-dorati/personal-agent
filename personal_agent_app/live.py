@@ -16,6 +16,7 @@ instantly and still shows your data when the server can't be reached.
 from __future__ import annotations
 
 import json
+import re
 import os
 import time
 from pathlib import Path
@@ -271,6 +272,49 @@ async def movie_suggestions(mood: str = "", max_runtime: int | None = None, limi
         return json.loads(text)
     except ValueError:
         raise ServerError("The server's suggestions were not JSON") from None
+
+
+# ── books ─────────────────────────────────────────────────────────────
+
+async def _read_json(tool: str, args: dict, refused: str):
+    text = await _write(tool, args, refused)
+    try:
+        return json.loads(text)
+    except ValueError:
+        raise ServerError(text[:300] or refused) from None
+
+
+async def book_lookup(isbn: str = "", title: str = "", author: str = "", language: str = ""):
+    """An edition's details by ISBN (a dict), or editions matching a title (a list)."""
+    args = {"isbn": isbn} if isbn else {k: v for k, v in (("title", title), ("author", author),
+                                                          ("language", language)) if v}
+    return await _read_json("book_lookup", args, "The server couldn't look that book up")
+
+
+def queue_ids(text: str) -> list[int]:
+    """The queue rows a proposal made ('#12 · CREATE · Books · …')."""
+    return [int(n) for n in re.findall(r"^#(\d+) ·", text or "", re.M)]
+
+
+async def save_book(**fields) -> str:
+    """Your own change to Books, from this app: proposed, then approved and applied at once,
+    because you pressed Save on exactly what the window showed. Returns the server's words."""
+    args = {k: v for k, v in fields.items() if v not in (None, "")}
+    text = await _write("propose_book", args, "The server refused the book")
+    ids = queue_ids(text)
+    if not ids:
+        return text.strip()                       # "Nothing to change: …"
+    await approve(ids)
+    return await apply(ids)
+
+
+async def fill_books() -> str:
+    """Details for every book with an ISBN that lacks them: proposals, in To review."""
+    return await _write("fill_books", {}, "The server couldn't fill the books")
+
+
+async def book_suggestions(limit: int = 12) -> dict:
+    return await _read_json("book_suggestions", {"limit": limit}, "The server couldn't suggest books")
 
 
 async def movie_feedback(tmdb: int, verdict: str, title: str = "") -> str:

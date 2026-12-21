@@ -48,6 +48,19 @@ terminal version is on `tui`.
   goal; Reading, your Books by shelf (reading now, want to read, finished, abandoned)
   with your verdicts; Movies, your latest films as posters (click the card for the Movies
   page; a poster opens that film).
+- **Books** (Hobbies → Books): what you're reading now with how far you are (page, percent,
+  which day), your shelves as covers (Want to read, Finished, Abandoned), numbers (finished this
+  year, pages read, pages on average, days to finish a book) and charts by year, verdict,
+  category, language and subject. A book's window takes the page you reached, its status and
+  verdict, and, for a book without one, its ISBN: typed, scanned from the barcode with the
+  camera ("Scan barcode", or "From a photo"), or picked from its editions ("Find editions").
+  The ISBN brings the cover, year, pages, subjects and language from Open Library. "Add a book"
+  looks an ISBN up and shows the book before adding it. These are your own changes: Save writes
+  them at once (through the Assistant Queue, approved by your click). "Fill details" sends the
+  details that books with an ISBN lack to To review instead. Ticking your reading habit (Read
+  Book…) asks which book and which page. "What to read next" (the server's `book_suggestions`):
+  your Want to read shelf, more by the authors you rated highest, and well-loved books in the
+  subjects of the books you liked. The barcode scanner is ZXing (Apache-2.0, assets/vendor).
 - **Movies** (Hobbies → See all): every film as a poster, latest first, with your average,
   hours watched, average length, films this month and rewatches; charts by month, by your
   rating, genre and decade, and your directors. Click a poster for the film's window: its

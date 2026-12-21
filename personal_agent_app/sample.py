@@ -203,14 +203,21 @@ def hobbies_bundle(today: dt.date | None = None) -> dict:
             Habits=["Hike"]),
         row(5, "Pottery", None, Category="CREATIVE", Status="PAUSED"),
     ]
-    books = [row(10 + i, t, Author=a, Status=s, Verdict=v, Category=c) for i, (t, a, s, v, c) in enumerate([
-        ("The Pragmatic Programmer", "A. Hunt", "Reading", "GOOD", "TECH"),
-        ("Sapiens", "Y. N. Harari", "Reading", "GOOD", "HISTORY"),
-        ("Dune", "F. Herbert", "Finished", "ESSENTIAL", "FICTION"),
-        ("Thinking, Fast and Slow", "D. Kahneman", "Finished", "GOOD", "PSYCHOLOGY"),
-        ("Ulysses", "J. Joyce", "Abandoned", "MEDIUM", "FICTION"),
-        ("The Left Hand of Darkness", "U. K. Le Guin", "Want to read", None, "FICTION"),
-    ])]
+    def days_ago(n):
+        return {"start": (today - dt.timedelta(days=n)).isoformat()}
+    books = [row(10 + i, t, Author=a, Status=s, Verdict=v, Category=c, Pages=p, Language="ENGLISH", **extra)
+             for i, (t, a, s, v, c, p, extra) in enumerate([
+                 ("The Pragmatic Programmer", "A. Hunt", "Reading", "GOOD", "TECH", 352,
+                  {"Current Page": 140, "Started": days_ago(12), "Subjects": ["Programming"]}),
+                 ("Sapiens", "Y. N. Harari", "Reading", "GOOD", "HISTORY", 443,
+                  {"Current Page": 61, "Started": days_ago(30), "Subjects": ["History", "Anthropology"]}),
+                 ("Dune", "F. Herbert", "Finished", "ESSENTIAL", "FICTION", 604,
+                  {"Started": days_ago(80), "Finished": days_ago(50), "Subjects": ["Science fiction"]}),
+                 ("Thinking, Fast and Slow", "D. Kahneman", "Finished", "GOOD", "PSYCHOLOGY", 499,
+                  {"Started": days_ago(420), "Finished": days_ago(390), "Subjects": ["Psychology"]}),
+                 ("Ulysses", "J. Joyce", "Abandoned", "MEDIUM", "FICTION", 730, {"Current Page": 120}),
+                 ("The Left Hand of Darkness", "U. K. Le Guin", "Want to read", None, "FICTION", 304, {}),
+             ])]
     films = [("Spirited Away", 5, 3, 2001, "Hayao Miyazaki", 125), ("Heat", 4, 9, 1995, "Michael Mann", 170),
              ("Amélie", 4.5, 16, 2001, "Jean-Pierre Jeunet", 122), ("Tenet", 3, 24, 2020, "Christopher Nolan", 150),
              ("Parasite", 5, 38, 2019, "Bong Joon Ho", 133), ("Arrival", 4, 51, 2016, "Denis Villeneuve", 116),
@@ -288,3 +295,21 @@ def suggestions() -> dict:
         "model": {"films": 56, "mean": 4.07, "leans_on": "themes", "error": 0.6, "baseline_error": 0.7,
                   "track": {"rated": 0, "error": None}},
         "watchlist_size": 2}
+
+
+def book_suggestions() -> dict:
+    """Real books, shaped as the server's book_suggestions returns them."""
+    def book(key, title, author, year, pages, why, rating=None):
+        return {"key": key, "title": title, "authors": [author], "year": year, "pages": pages, "cover": "",
+                "link": "", "subjects": [], "rating": rating, "ratings": 100, "why": [why]}
+    return {"rows": [
+        {"title": "Up next on your shelf", "kind": "shelf",
+         "books": [{**book("sample-hobby-15", "The Left Hand of Darkness", "U. K. Le Guin", None, 304,
+                           "On your Want to read shelf"), "isbn": ""}]},
+        {"title": "More by authors you love", "kind": "authors",
+         "books": [book("/works/S1", "Children of Dune", "Frank Herbert", 1976, 444, "You rated Dune Essential", 4.0),
+                   book("/works/S2", "The Dosadi Experiment", "Frank Herbert", 1977, 320, "You rated Dune Essential",
+                        3.9)]},
+        {"title": "Well-loved in your subjects", "kind": "subjects",
+         "books": [book("/works/S3", "Foundation", "Isaac Asimov", 1951, 255,
+                        "Science fiction and space, like Dune", 4.2)]}], "note": ""}

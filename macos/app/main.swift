@@ -138,6 +138,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
     }
 
+    // The page asks for the camera (scanning a book's barcode): only our own page, on this
+    // computer, may have it; macOS then asks you once (NSCameraUsageDescription).
+    @available(macOS 12.0, *)
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        let local = origin.host == "127.0.0.1" || origin.host == "localhost"
+        decisionHandler(local && type == .camera ? .grant : .deny)
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         window.makeFirstResponder(webView)
     }

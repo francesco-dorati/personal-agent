@@ -214,6 +214,7 @@ class AppState(rx.State):
         yield HobbiesState.load
         yield ReviewState.load
         yield MoviesState.load
+        yield BooksState.load
         yield HobbiesState.sync_letterboxd(False)
         if missing:
             yield rx.toast.info(", ".join(missing), title="Not found in your workspace")
@@ -872,6 +873,9 @@ class HabitsState(AppState):
         notes = [line[6:] for line in message.splitlines() if line.startswith("Note: ")]
         yield rx.toast.success(" ".join(notes) or "Saved to your Habits Log", title=f"{name}: {when}")
         yield HabitsState.load
+        from . import books_data
+        if books_data.is_reading_habit(name):
+            yield BooksState.ask_page("" if day == "now" else day)        # which book, which page?
         try:
             bundles = await live.fetch_all(["habits"])
             live.save_cache("habits", bundles["habits"])
@@ -1973,3 +1977,496 @@ class MoviesState(AppState):
             if self.film.id == film_id:
                 self.film_notes = text
             self.film_notes_loading = False
+
+
+# ── Books ─────────────────────────────────────────────────────────────────
+
+@dataclasses.dataclass
+class BookCard:
+    id: str = ""
+    title: str = ""
+    url: str = ""
+    author: str = ""
+    status: str = ""
+    verdict: str = ""
+    verdict_raw: str = ""
+    scheme: str = "gray"
+    category: str = ""
+    language: str = ""
+    isbn: str = ""
+    cover: str = ""
+    year_text: str = ""
+    pages: int = 0
+    page: int = 0
+    pct: int = 0
+    progress: str = ""
+    subjects: str = ""
+    why: str = ""
+    started_text: str = ""
+    finished_text: str = ""
+    since: str = ""
+
+
+@dataclasses.dataclass
+class BookShelf:
+    title: str = ""
+    size: int = 0
+    books: list[BookCard] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class Edition:
+    """A book as a catalogue knows it: found by ISBN, or one edition of a title."""
+    isbn: str = ""
+    title: str = ""
+    authors: str = ""
+    year_text: str = ""
+    pages_text: str = ""
+    publisher: str = ""
+    language: str = ""
+    subjects: str = ""
+    cover: str = ""
+
+
+@dataclasses.dataclass
+class BookPick:
+    key: str = ""
+    book_id: str = ""
+    title: str = ""
+    authors: str = ""
+    year_text: str = ""
+    pages_text: str = ""
+    cover: str = ""
+    link: str = ""
+    rating_text: str = ""
+    subjects: str = ""
+    why_short: str = ""
+
+
+@dataclasses.dataclass
+class BookRow:
+    title: str = ""
+    kind: str = ""
+    picks: list[BookPick] = dataclasses.field(default_factory=list)
+
+
+def _book_card(b: dict) -> BookCard:
+    from . import books_data
+    since = ""
+    if b.get("days") is not None:
+        since = "started today" if b["days"] == 0 else f"day {b['days'] + 1}"
+    return BookCard(
+        id=b["id"], title=b["title"], url=b["url"], author=b["author"], status=b["status"], verdict=b["verdict"],
+        verdict_raw=b["verdict_raw"], scheme=b["scheme"], category=b["category"], language=b["language"],
+        isbn=b["isbn"], cover=b["cover"], year_text=str(b["year"]) if b["year"] else "", pages=b["pages"] or 0,
+        page=b["page"] or 0, pct=b["pct"], progress=books_data.progress_text(b), subjects=", ".join(b["subjects"]),
+        why=b["why"], started_text=b["started_text"], finished_text=b["finished_text"], since=since)
+
+
+def _edition(d: dict) -> Edition:
+    authors = d.get("authors") or []
+    return Edition(isbn=d.get("isbn") or "", title=d.get("title") or "",
+                   authors=", ".join(authors) if isinstance(authors, list) else str(authors),
+                   year_text=str(d.get("year") or ""), pages_text=f"{d['pages']} pages" if d.get("pages") else "",
+                   publisher=d.get("publisher") or "", language=(d.get("language") or "").title(),
+                   subjects=", ".join(d.get("subjects") or []), cover=d.get("cover") or "")
+
+
+def _book_pick(b: dict, where: str, i: int, where_kind: str = "") -> BookPick:
+    why = [str(w) for w in b.get("why") or []]
+    authors = b.get("authors") or []
+    return BookPick(key=f"{where}-{i}", book_id=b["key"] if where_kind == "shelf" else "", title=b.get("title") or "", authors=", ".join(a for a in authors if a),
+                    year_text=str(b.get("year") or ""), pages_text=f"{b['pages']} pages" if b.get("pages") else "",
+                    cover=b.get("cover") or "", link=b.get("link") or "",
+                    rating_text=f"{b['rating']:.1f}★ on Open Library" if b.get("rating") else "",
+                    subjects=", ".join(b.get("subjects") or []), why_short=why[0] if why else "")
+
+
+def _same_title(a: str, b: str) -> bool:
+    """'Siddartha' ~ 'Siddhartha' (a typo, accents, punctuation)."""
+    import difflib
+    import unicodedata
+
+    def key(t):
+        t = unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode().lower()
+        return re.sub(r"[^a-z0-9]+", " ", t).strip()
+    ka, kb = key(a), key(b)
+    return bool(ka and kb) and (ka == kb or difflib.SequenceMatcher(None, ka, kb).ratio() >= 0.86)
+
+
+def _books_bundle() -> dict | None:
+    saved = live.load_cache("hobbies") if live.configured() else None
+    return saved if saved and (saved.get("rows") or {}).get("Books") is not None else None
+
+
+class BooksState(AppState):
+    sample: bool = True
+    reading: list[BookCard] = []
+    strip: list[BookCard] = []
+    shelves: list[BookShelf] = []
+    count: int = 0
+    finished: int = 0
+    this_year: int = 0
+    pages_read: int = 0
+    avg_pages: int = 0
+    avg_days: int = 0
+    want: int = 0
+    abandoned: int = 0
+    per_year: list[dict[str, Any]] = []
+    categories: list[dict[str, Any]] = []
+    languages: list[dict[str, Any]] = []
+    verdicts: list[dict[str, Any]] = []
+    subjects: list[dict[str, Any]] = []
+    missing_isbn: int = 0
+    missing_details: int = 0
+    saving: bool = False
+    filling: bool = False
+    _all: list[dict] = []
+
+    @rx.event
+    def load(self):
+        self._fill()
+        self._show_picks(live.load_cache("book-suggestions") if not self.sample else sample.book_suggestions())
+        fetched = (live.load_cache("book-suggestions") or {}).get("at", 0)
+        if not self.sample and live.configured() and time.time() - fetched > 12 * 3600 and not self.picks_loading:
+            return BooksState.fetch_picks
+        wanted = str(self.router.page.params.get("book", "") or "")
+        if wanted:
+            return BooksState.open_book(wanted)
+
+    def _fill(self):
+        from . import books_data
+        bundle = _books_bundle()
+        view = books_data.analyze(bundle) if bundle else {"has_data": False}
+        self.sample = not view.get("has_data")
+        if self.sample:
+            view = books_data.analyze(sample.hobbies_bundle())
+        cards = [_book_card(b) for b in view["books"]]
+        self._all = view["books"]
+        self.reading = [c for c in cards if c.status == "Reading"]
+        self.strip = (self.reading + [c for c in cards if c.status == "Finished"]
+                      + [c for c in cards if c.status not in ("Reading", "Finished")])[:12]
+        self.shelves = [BookShelf(title=title, size=len(group), books=group) for key, title in books_data.SHELVES[1:]
+                        for group in [[c for c in cards if c.status == key]]]
+        for key in ("count", "finished", "this_year", "pages_read", "avg_pages", "avg_days", "want", "abandoned",
+                    "per_year", "categories", "languages", "verdicts", "subjects", "missing_isbn",
+                    "missing_details"):
+            setattr(self, key, view[key])
+        if self.book_open:
+            self.book = next((c for c in cards if c.id == self.book.id), self.book)
+
+    async def _after_save(self):
+        """Fetch Books again so the page shows what was written."""
+        try:
+            bundles = await live.fetch_all(["hobbies"])
+            live.save_cache("hobbies", bundles["hobbies"])
+        except live.ServerError:
+            pass
+
+    @rx.event(background=True)
+    async def save(self, fields: dict, title: str):
+        """Your change, saved: proposed, approved and applied in one go (you pressed Save)."""
+        async with self:
+            if self.saving:
+                return
+            if not live.configured() or self.sample:
+                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            self.saving = True
+        try:
+            message = await live.save_book(**fields)
+        except live.ServerError as err:
+            async with self:
+                self.saving = False
+            yield rx.toast.error(str(err)[:400], title=f"Couldn't save {title}", duration=12000)
+            return
+        nothing = message.startswith("Nothing to change")
+        await self._after_save()
+        async with self:
+            self.saving = False
+            self.add_open = self.page_open = False
+            self.found = Edition()
+            self.add_isbn = ""
+        if nothing:
+            yield rx.toast.info(message[:200], title=title)
+        else:
+            yield rx.toast.success("Saved to Books", title=title)
+        yield BooksState.load
+        yield HobbiesState.load
+
+    @rx.event(background=True)
+    async def fill_details(self):
+        """Details for every book with an ISBN that lacks them: proposals, waiting in To review."""
+        async with self:
+            if self.filling or not live.configured() or self.sample:
+                return
+            self.filling = True
+        try:
+            message = await live.fill_books()
+        except live.ServerError as err:
+            async with self:
+                self.filling = False
+            yield rx.toast.error(str(err)[:300], title="Couldn't fill the details")
+            return
+        ids = live.queue_ids(message)
+        async with self:
+            self.filling = False
+        if ids:
+            yield rx.toast.success(f"{len(ids)} book{'s' if len(ids) != 1 else ''} to check in To review",
+                                   title="Details found")
+            yield ReviewState.reload
+        else:
+            yield rx.toast.info(message.splitlines()[0][:200], title="Nothing to fill")
+
+    # ── one book's window ─────────────────────────────────────────────────
+
+    book_open: bool = False
+    book: BookCard = BookCard()
+    book_notes: str = ""
+    book_notes_loading: bool = False
+    page_input: str = ""
+    editions: list[Edition] = []
+    editions_loading: bool = False
+    editions_note: str = ""
+    isbn_input: str = ""
+    _book_notes: dict[str, str] = {}
+
+    @rx.event
+    def open_book(self, book_id: str):
+        found = next((b for b in self._all if b["id"] == book_id), None)
+        if found is None:
+            return
+        self.book, self.book_open = _book_card(found), True
+        self.page_input = str(found["page"] or "") if found["status"] == "Reading" else ""
+        self.editions, self.editions_note, self.isbn_input = [], "", ""
+        self.found, self.look_note = Edition(), ""
+        self.book_notes = self._book_notes.get(book_id, "")
+        if book_id not in self._book_notes and live.configured() and not self.sample:
+            self.book_notes_loading = True
+            return BooksState.load_notes(book_id)
+
+    @rx.event
+    def set_book_open(self, value: bool):
+        self.book_open = value
+
+    @rx.event
+    def set_page_input(self, value: str):
+        self.page_input = value
+
+    @rx.event
+    def set_isbn_input(self, value: str):
+        self.isbn_input = value
+
+    @rx.event(background=True)
+    async def load_notes(self, book_id: str):
+        try:
+            page = await live.fetch_item(book_id)
+            text = ((page or {}).get("content") or "").strip()
+        except live.ServerError:
+            text = ""
+        async with self:
+            self._book_notes = {**self._book_notes, book_id: text}
+            if self.book.id == book_id:
+                self.book_notes = text
+            self.book_notes_loading = False
+
+    @rx.event
+    def save_page(self):
+        try:
+            page = int(self.page_input.strip())
+        except ValueError:
+            return rx.toast.warning("Type the page you reached, e.g. 120", title="Page")
+        return BooksState.save({"book": self.book.id, "page": page}, self.book.title)
+
+    @rx.event
+    def set_status(self, status: str | list[str]):
+        status = status if isinstance(status, str) else (status or [''])[0]
+        return BooksState.save({"book": self.book.id, "status": status}, self.book.title)
+
+    @rx.event
+    def set_verdict(self, verdict: str | list[str]):
+        verdict = verdict if isinstance(verdict, str) else (verdict or [''])[0]
+        return BooksState.save({"book": self.book.id, "verdict": verdict}, self.book.title)
+
+    @rx.event
+    def save_isbn(self):
+        """The ISBN typed or scanned in the book's window: the book gets it, and what it lacks."""
+        if not self.isbn_input.strip():
+            return
+        return BooksState.save({"book": self.book.id, "isbn": self.isbn_input.strip()}, self.book.title)
+
+    @rx.event
+    def choose_edition(self, isbn: str):
+        return BooksState.save({"book": self.book.id, "isbn": isbn}, self.book.title)
+
+    @rx.event(background=True)
+    async def find_editions(self):
+        """Editions of this book in the catalogue, to pick the one you own."""
+        async with self:
+            if self.editions_loading or not live.configured() or self.sample:
+                return
+            self.editions_loading, self.editions_note = True, ""
+            title, author, language = self.book.title, self.book.author, self.book.language
+        try:
+            found = await live.book_lookup(title=title, author=author, language=language.upper())
+        except live.ServerError as err:
+            found, note = [], str(err)[:200]
+        else:
+            note = "" if found else "No editions found: type the ISBN on the back, or scan it"
+        async with self:
+            self.editions = [_edition(e) for e in (found or [])[:6]]
+            self.editions_loading, self.editions_note = False, note
+
+    # ── adding a book ─────────────────────────────────────────────────────
+
+    add_open: bool = False
+    add_isbn: str = ""
+    add_status: str = "Want to read"
+    found: Edition = Edition()
+    found_in_books: str = ""
+    looking: bool = False
+    look_note: str = ""
+
+    @rx.event
+    def set_add_open(self, value: bool):
+        self.add_open = value
+        if value:
+            self.add_isbn, self.found, self.look_note, self.add_status = "", Edition(), "", "Want to read"
+
+    @rx.event
+    def set_add_isbn(self, value: str):
+        self.add_isbn = value
+
+    @rx.event
+    def set_add_status(self, value: str | list[str]):
+        value = value if isinstance(value, str) else (value or [''])[0]
+        self.add_status = value
+
+    @rx.event(background=True)
+    async def look_up(self, which: str = "add"):
+        """The ISBN typed or scanned (in Add a book, or in a book's window): what the catalogue
+        knows, shown before anything is saved."""
+        async with self:
+            isbn = (self.add_isbn if which == "add" else self.isbn_input).strip()
+            if not isbn or self.looking:
+                return
+            if not live.configured() or self.sample:
+                self.look_note = "Connect the server first (Connection, ⌘9)"
+                return
+            self.looking, self.look_note, self.found, self.found_in_books = True, "", Edition(), ""
+        try:
+            d = await live.book_lookup(isbn=isbn)
+            edition, note = _edition(d), ""
+        except live.ServerError as err:
+            edition, note = Edition(), str(err)[:240]
+        async with self:
+            self.looking, self.found, self.look_note = False, edition, note
+            if edition.isbn and which == "add":
+                have = next((b for b in self._all if b["isbn"] and b["isbn"].replace("-", "") == edition.isbn), None)
+                like = next((b for b in self._all if _same_title(b["title"], edition.title)), None)
+                self.found_in_books = have["id"] if have else ""
+                if have:
+                    self.look_note = f"Already in Books: {have['title']}"
+                elif like:
+                    self.look_note = (f"Looks like {like['title']}, already in Books: open it there and use this "
+                                      "ISBN, so it isn't added twice")
+
+    @rx.event
+    def add_book(self):
+        if not self.found.isbn:
+            return
+        if self.found_in_books:                     # that edition is already there: open it instead
+            self.add_open = False
+            return BooksState.open_book(self.found_in_books)
+        fields = {"isbn": self.found.isbn}
+        if self.add_status != "Want to read":
+            fields["status"] = self.add_status
+        return BooksState.save(fields, self.found.title)
+
+    # ── which page? (after ticking the reading habit, or from the page) ───
+
+    page_open: bool = False
+    page_book: str = ""
+    page_day: str = ""
+
+    @rx.event
+    def ask_page(self, day: str = ""):
+        """After you log your reading habit: which book, and which page did you get to?"""
+        if not self._all:
+            self._fill()
+        reading = [b for b in self._all if b["status"] == "Reading"]
+        if not reading or self.sample:
+            return
+        self.page_book = reading[0]["id"]
+        self.page_input = ""
+        self.page_day = day
+        self.page_open = True
+
+    @rx.event
+    def set_page_open(self, value: bool):
+        self.page_open = value
+
+    @rx.event
+    def set_page_book(self, value: str):
+        self.page_book = value
+
+    @rx.event
+    def save_page_for(self):
+        try:
+            page = int(self.page_input.strip())
+        except ValueError:
+            return rx.toast.warning("Type the page you reached, e.g. 120", title="Page")
+        book = next((b for b in self._all if b["id"] == self.page_book), None)
+        if book is None:
+            return
+        fields = {"book": book["id"], "page": page}
+        if self.page_day:
+            fields["date"] = self.page_day
+        return BooksState.save(fields, book["title"])
+
+    # ── what to read next ─────────────────────────────────────────────────
+
+    book_rows: list[BookRow] = []
+    picks_loading: bool = False
+    picks_note: str = ""
+    pick_open: bool = False
+    pick: BookPick = BookPick()
+
+    def _show_picks(self, data: dict | None):
+        data = data or {}
+        self.book_rows = [BookRow(title=r["title"], kind=r.get("kind", ""),
+                                  picks=[_book_pick(b, f"r{n}", i, r.get("kind", ""))
+                                         for i, b in enumerate(r.get("books") or [])])
+                          for n, r in enumerate(data.get("rows") or [])
+                          if r.get("books") or r.get("kind") == "shelf"]
+        if data.get("note") and not self.picks_note:
+            self.picks_note = data["note"]
+
+    @rx.event(background=True)
+    async def fetch_picks(self):
+        async with self:
+            if self.picks_loading or not live.configured():
+                return
+            self.picks_loading, self.picks_note = True, ""
+        try:
+            data = await live.book_suggestions()
+        except live.ServerError as err:
+            async with self:
+                self.picks_loading, self.picks_note = False, str(err)[:200]
+            return
+        live.save_cache("book-suggestions", {**data, "at": time.time()})
+        async with self:
+            self.picks_loading = False
+            self._show_picks(data)
+
+    @rx.event
+    def open_pick(self, key: str):
+        found = next((p for row in self.book_rows for p in row.picks if p.key == key), None)
+        if found is not None and found.book_id:
+            return BooksState.open_book(found.book_id)          # on your shelf: its own window
+        if found is not None:
+            self.pick, self.pick_open = found, True
+
+    @rx.event
+    def set_pick_open(self, value: bool):
+        self.pick_open = value
