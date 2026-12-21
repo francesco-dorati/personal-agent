@@ -4,6 +4,10 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- New read-only tool `letterboxd_status()`: how the last whole-diary import went (running,
+  done with how many changes it proposed, or failed with why). Films from the export are now
+  found on TMDB by name and year, so they get details and posters too.
+
 - New tool `import_letterboxd(diary_csv, reviews_csv?)`: the whole diary from Letterboxd's
   data export (the RSS feed only holds recent entries), proposed like `sync_letterboxd`, in
   the background. A first diary entry marked as a rewatch now counts one earlier watch

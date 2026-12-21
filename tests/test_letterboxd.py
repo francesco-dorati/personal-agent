@@ -238,6 +238,36 @@ class LetterboxdTests(unittest.TestCase):
         with self.assertRaises(letterboxd.QueryError):
             letterboxd.parse_export("a,b\n1,2\n")
 
+    def test_background_import_records_its_outcome(self):
+        import json, tempfile
+        self.ws.settings.state_dir = tempfile.mkdtemp()
+        entries = letterboxd.parse_export("Date,Name,Year,Letterboxd URI,Rating,Rewatch,Tags,Watched Date\n"
+                                          "2026-02-03,Perfect Days,2023,https://boxd.it/aa,4.5,,,2026-02-02\n")
+        with mock.patch.dict(os.environ, {"TMDB_API_KEY": "", "PERSONAL_AGENT_ENV": "/nonexistent"}):
+            letterboxd.import_in_background(self.ws, entries)
+        done = json.loads(letterboxd.status(self.ws))
+        self.assertEqual((done["state"], done["proposed"]), ("done", 1))
+        with mock.patch.object(letterboxd, "sync", side_effect=RuntimeError("Notion said no")):
+            letterboxd.import_in_background(self.ws, entries)
+        failed = json.loads(letterboxd.status(self.ws))
+        self.assertEqual((failed["state"], failed["message"]), ("failed", "Notion said no"))
+
+    def test_export_films_are_found_on_tmdb(self):
+        asked = []
+
+        def tmdb(path, params=None):
+            asked.append((path, dict(params or {})))
+            if path == "/search/movie":
+                return {"results": [{"id": 42}]}
+            return {"title": "Perfect Days", "release_date": "2023-05-25", "runtime": 124,
+                    "credits": {"crew": [{"job": "Director", "name": "Wim Wenders"}]}}
+        entries = letterboxd.parse_export("Date,Name,Year,Letterboxd URI,Rating,Rewatch,Tags,Watched Date\n"
+                                          "2026-02-03,Perfect Days,2023,https://boxd.it/aa,4.5,,,2026-02-02\n")
+        letterboxd.sync(self.ws, entries=entries, tmdb=tmdb)
+        self.assertIn(("/search/movie", {"query": "Perfect Days", "include_adult": "false", "year": "2023"}), asked)
+        create = next(r["Preview"] for r in self.queue() if r["Name"] == "Create Movies: Perfect Days")
+        self.assertIn("Director: Wim Wenders", create)
+
     def test_needs_a_username(self):
         with self.assertRaises(letterboxd.QueryError):
             letterboxd.sync(self.ws, "not a user!", fetcher=lambda user: FEED)

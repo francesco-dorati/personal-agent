@@ -195,6 +195,10 @@ def details(tmdb_id: str, get: Callable[..., dict]) -> dict:
 def search(title: str, year: Any, get: Callable[..., dict]) -> str:
     """The TMDB id of the film with this title (and year, when known), or ""."""
     params = {"query": title, "include_adult": "false"}
+    try:
+        year = int(float(year)) if year else None          # Notion numbers come back as 2016.0
+    except (TypeError, ValueError):
+        year = None
     if year:
         params["year"] = str(year)
     results = get("/search/movie", params).get("results") or []
@@ -274,7 +278,7 @@ def _configured_user() -> str:
 
 def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
          fetcher: Callable[[str], str] | None = None, tmdb: Callable[..., dict] | None = None,
-         entries: list[dict] | None = None) -> str:
+         entries: list[dict] | None = None, progress: Callable[[str], None] | None = None) -> str:
     """Propose the Movies changes your Letterboxd diary implies (nothing is written). `tmdb`
     replaces the TMDB requests (tests); without it, TMDB is used when TMDB_API_KEY is set.
     `entries` (from parse_export) replaces the feed: the whole diary from Letterboxd's export."""
@@ -328,6 +332,11 @@ def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
 
     def meta_for(tmdb_id: str, entry: dict | None) -> dict:
         out: dict[str, Any] = {}
+        if get and not tmdb_id and entry:                  # the export has no TMDB ids
+            try:
+                tmdb_id = search(entry["title"], entry.get("year"), get)
+            except QueryError:
+                tmdb_id = ""
         if get and tmdb_id:
             try:
                 out = details(tmdb_id, get)
@@ -504,4 +513,50 @@ def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
                   + f"\n[letterboxd: {', '.join(k for _, _, ks in chunk for k in ks)}]")
         outputs.append(proposals.propose(ws, [c for c, _, _ in chunk], reason, source="import",
                                          proposed_by=PROPOSED_BY, dry_run=dry_run))
+        if progress:
+            progress(f"{min(start + size, len(real))} of {len(real)} changes proposed")
     return "\n\n".join(outputs)
+
+
+# -- the background import's status ------------------------------------------------------------
+def _status_file(ws: Workspace) -> Path:
+    folder = Path(getattr(ws.settings, "state_dir", "") or ".state")
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / "letterboxd-import.json"
+
+
+def write_status(ws: Workspace, **values: Any) -> None:
+    import time
+    try:
+        path = _status_file(ws)
+        old = json.loads(path.read_text()) if path.exists() else {}
+        path.write_text(json.dumps({**old, **values, "updated": time.strftime("%Y-%m-%d %H:%M")}))
+    except (OSError, ValueError):
+        pass
+
+
+def status(ws: Workspace) -> str:
+    """The last whole-diary import: running, done (with what it proposed) or failed (with why)."""
+    try:
+        data = json.loads(_status_file(ws).read_text())
+    except (OSError, ValueError):
+        return "No Letterboxd import has run yet."
+    return json.dumps(data, ensure_ascii=False)
+
+
+def import_in_background(ws: Workspace, entries: list[dict]) -> None:
+    """Run the import, recording its progress and outcome for `status` (and the server log)."""
+    import logging
+    import traceback
+    log = logging.getLogger("personal-agent")
+    write_status(ws, state="running", entries=len(entries), message="Reading your Movies and the queue…", error="")
+    try:
+        result = sync(ws, entries=entries, progress=lambda text: write_status(ws, message=text))
+        first = result.splitlines()[0] if result else ""
+        proposed = sum(int(m) for m in re.findall(r"^Proposed (\d+) change", result, re.M))
+        write_status(ws, state="done", message=first, proposed=proposed)
+        log.info("import_letterboxd: %s", first)
+    except Exception as err:                           # noqa: BLE001 - a background job: keep the reason
+        log.exception("import_letterboxd failed")
+        write_status(ws, state="failed", message=str(err)[:500] or type(err).__name__,
+                     error="".join(traceback.format_exception_only(type(err), err))[-800:])

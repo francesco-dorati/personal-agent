@@ -404,16 +404,19 @@ def import_letterboxd(
     if dry_run:
         return letterboxd.sync(_workspace(), entries=entries, dry_run=True)
     ws = _workspace()
-
-    def run():
-        try:
-            log.info("import_letterboxd: %s", letterboxd.sync(ws, entries=entries).splitlines()[0])
-        except Exception:                                  # noqa: BLE001 - a background job: log it
-            log.exception("import_letterboxd failed")
-
-    threading.Thread(target=run, name="import-letterboxd", daemon=True).start()
+    threading.Thread(target=letterboxd.import_in_background, args=(ws, entries), name="import-letterboxd",
+                     daemon=True).start()
     return (f"Importing {len(entries)} diary entries in the background: the changes appear in the Assistant "
-            "Queue (To review) over the next few minutes.")
+            "Queue (To review) over the next few minutes. letterboxd_status() says how it's going.")
+
+
+@mcp.tool(annotations=READ_ONLY)
+@_safe
+@_logged
+def letterboxd_status() -> str:
+    """For apps: how the last whole-diary Letterboxd import went (JSON: state running, done or
+    failed; message; proposed; error)."""
+    return letterboxd.status(_workspace())
 
 
 @mcp.tool(annotations=REMOVES)
