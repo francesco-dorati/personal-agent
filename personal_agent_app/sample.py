@@ -260,3 +260,25 @@ def review_bundle(today: dt.date | None = None) -> dict:
 """
     return {"fetched_at": 0, "sample": True, "missing": [], "problems": [],
             "rows": {"pending": pending, "done": []}, "texts": {"queue": text}}
+
+
+# ── Suggestions ────────────────────────────────────────────────────────────
+
+def suggestions() -> dict:
+    """Invented-looking but real films, as the server's movie_suggestions returns them."""
+    def film(title, year, director, genres, runtime, why, score, overview):
+        return {"tmdb": 0, "title": title, "year": year, "directors": [director], "genres": genres,
+                "countries": [], "language": "", "runtime": runtime, "vote": None, "overview": overview,
+                "poster": "", "link": "", "score": score, "why": why}
+    return {
+        "watchlist": [film("Perfect Days", 2023, "Wim Wenders", ["Drama"], 124,
+                           ["Wim Wenders: 1 film of theirs, 4.5★", "Drama films: 4.3★ for you"], 4.4,
+                           "A Tokyo toilet cleaner finds quiet joy in his routines."),
+                      film("Stalker", 1979, "Andrei Tarkovsky", ["Drama", "Science Fiction"], 162,
+                           ["Long films: 4.4★ for you"], 4.1, "A guide leads two men through the Zone.")],
+        "new": [film("Close-Up", 1990, "Abbas Kiarostami", ["Drama"], 98, ["Drama films: 4.3★ for you"], 4.3,
+                     "A man is tried for impersonating a famous film director."),
+                film("Ran", 1985, "Akira Kurosawa", ["War", "Drama"], 162,
+                     ["War films: 4.5★ for you", "The 1980s: 4.4★ for you"], 4.3,
+                     "An ageing warlord divides his kingdom among his three sons.")],
+        "taste": ["Drama (genre): 4.3★ over 6 films"], "mean": 4.1, "watchlist_size": 2}

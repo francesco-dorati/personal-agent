@@ -1322,6 +1322,39 @@ class MovieCard:
 
 
 @dataclasses.dataclass
+class Pick:
+    """A suggested film."""
+    key: str = ""
+    title: str = ""
+    year_text: str = ""
+    directors: str = ""
+    genres: str = ""
+    countries: str = ""
+    language: str = ""
+    runtime_text: str = ""
+    overview: str = ""
+    poster: str = ""
+    link: str = ""
+    likely: str = ""
+    why: list[str] = dataclasses.field(default_factory=list)
+    why_short: str = ""
+
+
+def _pick(f: dict, where: str, i: int) -> "Pick":
+    year = f.get("year")
+    runtime = f.get("runtime")
+    score = f.get("score")
+    why = [str(w) for w in f.get("why") or []]
+    return Pick(key=f"{where}-{i}", title=f.get("title") or "", year_text=str(year) if year else "",
+                directors=", ".join(f.get("directors") or []), genres=", ".join(f.get("genres") or []),
+                countries=", ".join(f.get("countries") or []), language=f.get("language") or "",
+                runtime_text=f"{runtime} min" if runtime else "", overview=f.get("overview") or "",
+                poster=f.get("poster") or "", link=f.get("link") or "",
+                likely=f"{min(5.0, max(0.5, round(score * 2) / 2)):g}★" if isinstance(score, (int, float)) else "",
+                why=why, why_short=why[0] if why else "")
+
+
+@dataclasses.dataclass
 class Bar2:
     name: str = ""
     films: int = 0
@@ -1627,6 +1660,17 @@ class MoviesState(AppState):
     languages: list[dict[str, Any]] = []
     directors: list[Bar2] = []
     favourites: str = ""
+    # what to watch next
+    picks_watchlist: list[Pick] = []
+    picks_new: list[Pick] = []
+    picks_mood: str = ""
+    picks_short: bool = False
+    picks_loading: bool = False
+    picks_note: str = ""
+    picks_has: bool = False
+    pick_open: bool = False
+    pick: Pick = Pick()
+    films_all: bool = False
     # the film window
     film_open: bool = False
     film: MovieCard = MovieCard()
@@ -1648,9 +1692,75 @@ class MoviesState(AppState):
             setattr(self, key, view[key])
         self.directors = [Bar2(**d) for d in view["directors"]]
         self.favourites = ", ".join(view["favourites"])
+        self._show_picks(live.load_cache(self._picks_cache()) if not self.sample else sample.suggestions())
+        fetched = (live.load_cache(self._picks_cache()) or {}).get("at", 0)
+        if not self.sample and live.configured() and time.time() - fetched > 12 * 3600 and not self.picks_loading:
+            return MoviesState.fetch_picks
         wanted = str(self.router.page.params.get("film", "") or "")
         if wanted:
             return MoviesState.open_film(wanted)
+
+    # ── what to watch next ────────────────────────────────────────────────
+
+    def _picks_cache(self) -> str:
+        return "suggestions-" + (self.picks_mood or "any") + ("-short" if self.picks_short else "")
+
+    def _show_picks(self, data: dict | None):
+        data = data or {}
+        self.picks_has = bool(data.get("watchlist") or data.get("new"))
+        self.picks_watchlist = [_pick(f, "w", i) for i, f in enumerate(data.get("watchlist") or [])]
+        self.picks_new = [_pick(f, "n", i) for i, f in enumerate(data.get("new") or [])]
+
+    @rx.event
+    def set_mood(self, mood: str):
+        self.picks_mood = "" if mood == self.picks_mood else mood
+        self._show_picks(live.load_cache(self._picks_cache()) if not self.sample else sample.suggestions())
+        if not self.sample:
+            return MoviesState.fetch_picks
+
+    @rx.event
+    def toggle_short(self):
+        self.picks_short = not self.picks_short
+        self._show_picks(live.load_cache(self._picks_cache()) if not self.sample else sample.suggestions())
+        if not self.sample:
+            return MoviesState.fetch_picks
+
+    @rx.event
+    def toggle_films_all(self):
+        self.films_all = not self.films_all
+
+    @rx.event(background=True)
+    async def fetch_picks(self):
+        """Ask the server for suggestions (the first time can take a minute: TMDB lookups)."""
+        async with self:
+            if self.picks_loading or not live.configured():
+                return
+            self.picks_loading, self.picks_note = True, ""
+            mood, short, cache = self.picks_mood, self.picks_short, self._picks_cache()
+        try:
+            data = await live.movie_suggestions(mood, 120 if short else None)
+        except live.ServerError as err:
+            async with self:
+                self.picks_loading = False
+                self.picks_note = str(err)[:200]
+            return
+        live.save_cache(cache, {**data, "at": time.time()})
+        async with self:
+            self.picks_loading = False
+            if cache == self._picks_cache():
+                self._show_picks(data)
+            if not data.get("watchlist_size"):
+                self.picks_note = "Import your Letterboxd export to add your watchlist"
+
+    @rx.event
+    def open_pick(self, key: str):
+        found = next((p for p in self.picks_watchlist + self.picks_new if p.key == key), None)
+        if found is not None:
+            self.pick, self.pick_open = found, True
+
+    @rx.event
+    def set_pick_open(self, value: bool):
+        self.pick_open = value
 
     @rx.event
     def open_film(self, film_id: str):
@@ -1675,6 +1785,7 @@ class MoviesState(AppState):
     import_failed: bool = False
     _diary: str = ""
     _reviews: str = ""
+    _watchlist: str = ""
 
     @rx.event
     def set_import_open(self, value: bool):
@@ -1685,7 +1796,7 @@ class MoviesState(AppState):
         """The export as dropped: the .zip Letterboxd gives, or diary.csv (and reviews.csv)."""
         import io
         import zipfile
-        diary = reviews = ""
+        diary = reviews = watchlist = ""
         for f in files:
             data = await f.read()
             name = (f.name or "").lower()
@@ -1693,16 +1804,19 @@ class MoviesState(AppState):
                 try:
                     with zipfile.ZipFile(io.BytesIO(data)) as z:
                         diary, reviews = _export_file(z, "diary.csv"), _export_file(z, "reviews.csv")
+                        watchlist = _export_file(z, "watchlist.csv")
                 except zipfile.BadZipFile:
                     return rx.toast.error("That .zip couldn't be opened", title="Letterboxd export")
             elif name.endswith("reviews.csv"):
                 reviews = data.decode("utf-8", "replace")
+            elif name.endswith("watchlist.csv"):
+                watchlist = data.decode("utf-8", "replace")
             elif name.endswith(".csv"):
                 diary = data.decode("utf-8", "replace")
         if not diary:
             return rx.toast.warning("No diary.csv in what you dropped: drop the .zip from Letterboxd",
                                     title="Letterboxd export")
-        self._diary, self._reviews = diary, reviews
+        self._diary, self._reviews, self._watchlist = diary, reviews, watchlist
         return MoviesState.send_export
 
     @rx.event(background=True)
@@ -1714,16 +1828,16 @@ class MoviesState(AppState):
                 yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             self.importing = True
-            diary, reviews = self._diary, self._reviews
+            diary, reviews, watchlist = self._diary, self._reviews, self._watchlist
         try:
-            message = await live.import_letterboxd(diary, reviews)
+            message = await live.import_letterboxd(diary, reviews, watchlist)
             ok = True
         except live.ServerError as err:
             message, ok = str(err), False
         async with self:
             self.importing = False
             if ok:
-                self._diary = self._reviews = ""
+                self._diary = self._reviews = self._watchlist = ""
         if not ok:
             async with self:
                 self.import_note, self.import_failed = message[:300], True
@@ -1750,6 +1864,8 @@ class MoviesState(AppState):
                 elif state == "failed":
                     self.import_note, self.import_failed = "The import stopped: " + (st.get("message") or "?"), True
             if state in ("done", "failed"):
+                if state == "done":
+                    yield MoviesState.fetch_picks           # the watchlist may be new
                 if state == "done" and st.get("proposed"):
                     try:
                         bundles = await live.fetch_all(["review"])

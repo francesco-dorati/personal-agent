@@ -54,7 +54,11 @@ terminal version is on `tui`.
   details, when you watched it (first watch or rewatch), your comment and the notes on its
   Notion page. "Sync Letterboxd" brings your latest diary entries; "Import whole diary" takes
   Letterboxd's data export (Settings → Data → Export) for everything before. Both only propose:
-  the changes wait in To review. "Sync from Letterboxd" (and, quietly, every refresh at
+  the changes wait in To review. "What to watch next" (from the server's `movie_suggestions`):
+  films from your Letterboxd watchlist (kept on the server when you import the export) and new
+  ones from TMDB, ranked by what your ratings say you like, each with why; filters for mood
+  (intense, light, mind-bending, romantic, funny) and under 2 hours. "All films" shows the
+  first rows, with Show all. "Sync from Letterboxd" (and, quietly, every refresh at
   most every 6 hours) asks the server's `sync_letterboxd` for the Movies changes your
   Letterboxd diary implies: they arrive in To review, nothing is written until you
   approve. The server needs `LETTERBOXD_USER` in its .env; with `TMDB_API_KEY` too, the

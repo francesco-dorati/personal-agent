@@ -95,3 +95,12 @@ class Movies(unittest.TestCase):
         self.assertEqual((fs[0]["first"], fs[0]["last"], fs[0]["stars"]), ("25 Oct", "15 Dec", "★★★★½"))
         self.assertEqual(fs[1]["title"], "No date")                              # undated films at the end
         self.assertEqual(movies_data.analyze({"rows": rows}, TODAY)["genres"], [{"name": "Drama", "films": 1}])
+
+
+class Picks(unittest.TestCase):
+    def test_a_suggestion_as_the_page_shows_it(self):
+        from personal_agent_app.state import _pick
+        p = _pick(sample.suggestions()["new"][1], "n", 1)
+        self.assertEqual((p.title, p.year_text, p.directors, p.runtime_text), ("Ran", "1985", "Akira Kurosawa",
+                                                                               "162 min"))
+        self.assertEqual((p.likely, p.why_short), ("4.5★", "War films: 4.5★ for you"))

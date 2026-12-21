@@ -259,11 +259,28 @@ async def fetch_item(item: str) -> dict | None:
         raise ServerError(_short(_leaf(err))) from None
 
 
-async def import_letterboxd(diary_csv: str, reviews_csv: str = "") -> str:
-    """Send Letterboxd's export (diary.csv, reviews.csv) to the server: proposals, in the background."""
+async def movie_suggestions(mood: str = "", max_runtime: int | None = None, limit: int = 12) -> dict:
+    """What to watch next (the server's movie_suggestions): {watchlist, new, taste, mean}."""
+    args: dict = {"limit": limit}
+    if mood:
+        args["mood"] = mood
+    if max_runtime:
+        args["max_runtime"] = max_runtime
+    text = await _write("movie_suggestions", args, "The server couldn't suggest films")
+    try:
+        return json.loads(text)
+    except ValueError:
+        raise ServerError("The server's suggestions were not JSON") from None
+
+
+async def import_letterboxd(diary_csv: str, reviews_csv: str = "", watchlist_csv: str = "") -> str:
+    """Send Letterboxd's export (diary.csv, reviews.csv, watchlist.csv) to the server: the diary as
+    proposals, in the background; the watchlist is kept there for suggestions."""
     args = {"diary_csv": diary_csv}
     if reviews_csv:
         args["reviews_csv"] = reviews_csv
+    if watchlist_csv:
+        args["watchlist_csv"] = watchlist_csv
     return await _write("import_letterboxd", args, "The server couldn't import the export")
 
 
