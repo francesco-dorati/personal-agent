@@ -95,6 +95,7 @@ Tests: `uv run python -m unittest discover -s tests -v` (offline, fake Notion).
 | `log_habit` | Writes a Habits Log row per habit at once (direct log; warns if paused or already logged) | `log_habit("Learn Mandarin")` |
 | `unlog_habit` | For apps: the user un-ticks a day, and that habit's log for the day (the latest, if several) moves to Notion's trash, restorable for 30 days. Only with source "me" | `unlog_habit("Learn Mandarin", date="2026-12-18")` |
 | `log_checkin` | Writes the day's Daily Check-In at once (creates, or updates that day's row) | `log_checkin(sleep_hours=7.5, morning_energy=70)` |
+| `sync_letterboxd` | Proposes Movies rows and updates from your public Letterboxd diary (RSS): new films, changed ratings, later watches. Proposals only; each diary entry once | `sync_letterboxd()` (with `LETTERBOXD_USER` in .env) |
 | `habits_status` | Progress, streaks, limits and unlogged habits (read-only) | `habits_status()` |
 | `review` | Weekly review (read-only): overdue/upcoming commitments, waiting items, decisions due, goals and areas due for review, deadlines, people not contacted, lapsed habits, check-in trend, open conversations, pending proposals | `review()`, `review(sections=["commitments", "checkins"])` |
 | `log_conversation` | Proposes a Conversations record (summary, conclusions, link, outcome) plus new follow-up commitments, linked | `log_conversation("Low energy lately", summary="…", outcome="OPEN")` |

@@ -22,7 +22,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import calllog, domain, habits, proposals, review as review_mod, tools
+from . import calllog, domain, habits, letterboxd, proposals, review as review_mod, tools
 from .config import load_settings
 from .guide import guide_text
 from .notion_api import NotionError
@@ -368,6 +368,22 @@ def log_habit(
 
     Example: log_habit("Learn Mandarin", notes="lesson 12")."""
     return habits.log_habit(_workspace(), habit, date, value, notes, reason, source, dry_run)
+
+
+@mcp.tool(annotations=WRITES)
+@_safe
+@_logged
+def sync_letterboxd(
+    user: Annotated[str | None, Field(description="Letterboxd username (or profile address); default LETTERBOXD_USER.")] = None,
+    dry_run: Annotated[bool, Field(description="Show what would be proposed without creating queue rows.")] = False,
+) -> str:
+    """Read the user's public Letterboxd diary (its RSS feed) and PROPOSE the Movies changes it
+    implies: films missing from Movies (Name, Rating, Last Watched, the review as Comment), and
+    for films already there whatever differs (rating, a later watch, the spelling of the name).
+    Only proposals: they wait in the Assistant Queue for the user's approval. Entries proposed
+    once (approved or declined) are not proposed again; a changed rating is a new entry.
+    Diary entries only, not lists."""
+    return letterboxd.sync(_workspace(), user, dry_run)
 
 
 @mcp.tool(annotations=REMOVES)

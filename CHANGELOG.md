@@ -4,6 +4,13 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- New tool `sync_letterboxd(user?)`: reads your public Letterboxd diary (its RSS feed) and
+  proposes the Movies changes it implies (new films; for known ones a different rating, a
+  later watch, a Comment from your review, or Letterboxd's spelling of the name). Only
+  proposals, in one batch, marked "Proposed By: letterboxd"; each diary entry is proposed
+  once. Set `LETTERBOXD_USER` in `.env` (or pass `user`). No structure change: it uses
+  Movies' Name, Rating, Last Watched and Comment.
+
 - `data` rows now carry the page's `icon`: `{"emoji": …}`, `{"notion": name, "color": …}` for
   Notion's own icon set, or `{"url": …}`; `null` without one. No structure change.
 
