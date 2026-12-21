@@ -10,6 +10,7 @@ one that usually happens every few days and has been dark for weeks has lapsed).
 from __future__ import annotations
 
 import datetime as dt
+import math
 import re
 from collections import defaultdict
 from statistics import mean
@@ -21,6 +22,7 @@ INACTIVE = {"paused", "archived", "inactive", "dropped", "closed", "abandoned"}
 WEEKS_SHOWN = 12
 CAL_MAX_WEEKS = 53
 GREENS = [C["line"], "#3f5a3a", "#5b8a4f", "#7bb469", C["green"]]
+REDS = [C["line"], "#5a3330", "#8a4b45", "#b9605a", C["red"]]
 METRICS = [("Satisfaction", ("Satisfaction",)), ("Evening energy", ("Evening Energy",)),
            ("Morning energy", ("Morning Energy",))]
 LEVEL = {0: ("Quiet", "red"), 1: ("Slipping", "amber"), 2: ("Due", "blue"), 3: ("On track", "grass")}
@@ -236,7 +238,9 @@ def _parse(bundle: dict, today: dt.date):
     return habits, logs, checkins
 
 
-def analyze(bundle: dict | None, today: dt.date | None = None) -> dict:
+def analyze(bundle: dict | None, today: dt.date | None = None, category: str | None = None) -> dict:
+    """Everything the page shows. With a category, the calendar, the table and the
+    weekday chart show only that category's habits (the hints stay about all of them)."""
     today = today or dt.date.today()
     if not bundle or not (bundle.get("rows", {}) or {}).get("Habits"):
         return {"has_data": False}
@@ -278,12 +282,35 @@ def analyze(bundle: dict | None, today: dt.date | None = None) -> dict:
                 if v > 0:
                     done_on[d].add(name)
 
+    # what was logged on each day, for the calendar's hover
+    logged_on: dict[dt.date, list[dict]] = defaultdict(list)
+    for h in active:
+        for d in sorted({d for d, v in h["logs"] if v > 0}):
+            logged_on[d].append({"name": h["name"], "colour": h["colour"], "limit": h["kind"] == "NEGATIVE"})
+
+    cats = _categories(active)
+    if category and category not in {c["name"] for c in cats}:
+        category = None
+    chosen = [h for h in active if category is None or h["category"] == category]
+    limits_only = bool(chosen) and all(h["kind"] == "NEGATIVE" for h in chosen)
+    counted = {h["name"] for h in chosen if (h["kind"] == "NEGATIVE") == limits_only}
+    count_on: dict[dt.date, set[str]] = defaultdict(set)
+    for h in chosen:
+        if h["name"] in counted:
+            for d, v in h["logs"]:
+                if v > 0:
+                    count_on[d].add(h["name"])
+    shown = {h["name"] for h in chosen}
+
     view = {
         "has_data": True,
         "since": _short(first) if all_days else "",
-        "habits": _rows(active, today),
-        "calendar": _calendar(done_on, first, today),
-        "weekdays": _weekdays(done_on, first, today),
+        "category": category or "",
+        "categories": cats,
+        "habits": _rows(chosen, today),
+        "calendar": _calendar(count_on, logged_on, shown, first, today, limits_only),
+        "calendar_limits": limits_only,
+        "weekdays": _weekdays(count_on, first, today),
     }
     anchor = _anchor(positives, done_on, first, today)
     view["compare"] = _compare(anchor, checkins, today)
@@ -357,9 +384,23 @@ def _rows(active: list[dict], today: dt.date) -> list[dict]:
     return out
 
 
-def _calendar(done_on, first: dt.date, today: dt.date) -> list[dict]:
+def _categories(active: list[dict]) -> list[dict]:
+    """The filter chips: good-habit categories by how much they're logged, then limits."""
+    out = {}
+    for h in active:
+        c = out.setdefault(h["category"], {"name": h["category"], "colour": h["colour"], "logs": 0, "limits": True})
+        c["logs"] += len(h["logs"])
+        c["limits"] = c["limits"] and h["kind"] == "NEGATIVE"
+    return [{"name": c["name"], "colour": c["colour"]}
+            for c in sorted(out.values(), key=lambda c: (c["limits"], -c["logs"], c["name"]))]
+
+
+def _calendar(count_on, logged_on, shown, first: dt.date, today: dt.date, limits: bool) -> list[dict]:
     start = max(first, today - dt.timedelta(weeks=CAL_MAX_WEEKS - 1))
     monday = start - dt.timedelta(days=start.weekday())
+    scale = REDS if limits else GREENS
+    counts = sorted(len(v) for d, v in count_on.items() if start <= d <= today and v)
+    top = max(1, counts[int(0.9 * (len(counts) - 1))]) if counts else 1     # the busy days get the brightest
     weeks = []
     d = monday
     while d <= today:
@@ -367,11 +408,16 @@ def _calendar(done_on, first: dt.date, today: dt.date) -> list[dict]:
         for i in range(7):
             day = d + dt.timedelta(days=i)
             if day < start or day > today:
-                cells.append({"colour": "transparent", "tip": ""})
+                cells.append({"blank": True, "colour": "transparent", "date": "", "count": "", "habits": []})
                 continue
-            n = len(done_on.get(day, ()))
-            cells.append({"colour": GREENS[min(4, (n + 1) // 2)],
-                          "tip": f"{day:%a} {_short(day)} · {n} good habit{'s' if n != 1 else ''}"})
+            n = len(count_on.get(day, ()))
+            level = 0 if n == 0 else min(4, max(1, math.ceil(4 * n / top)))
+            unit = ("limit" if limits else "good habit") + ("" if n == 1 else "s")
+            done = [x for x in logged_on.get(day, []) if x["name"] in shown]
+            cells.append({"blank": False, "colour": scale[level], "date": f"{day:%a} {_short(day)}",
+                          "count": f"{n} {unit}" if n else ("Nothing logged" if not done else f"No {unit}"),
+                          "habits": [{"name": x["name"], "colour": C["red"] if x["limit"] else x["colour"]}
+                                     for x in sorted(done, key=lambda x: (x["limit"], x["name"].lower()))]})
         weeks.append({"label": d.strftime("%b") if d.day <= 7 or not weeks else "", "cells": cells})
         d += dt.timedelta(days=7)
     if weeks and len(weeks) > 1 and weeks[0]["label"] and weeks[1]["label"]:
@@ -409,19 +455,18 @@ def _compare(anchor, checkins, today) -> dict:
     n = len(checkins)
     last = max(checkins, default=None)
     base = {"ok": False, "title": "Check-ins", "data": [], "note": "",
-            "empty": "No daily check-ins yet. Once you log a few, this compares how you feel on different days."}
+            "empty": "No daily check-ins yet."}
     if anchor is None:
         if n:
-            base["empty"] = f"{n} check-in{'s' if n != 1 else ''} so far (last on {_short(last)})."
+            base["empty"] = f"Not enough check-ins yet: {n}, the last on {_short(last)}."
         return base
     name = anchor["habit"]["name"]
     with_ = [c for d, c in checkins.items() if d in anchor["days"]]
     without = [c for d, c in checkins.items() if d not in anchor["days"]]
     base["title"] = f"{name} days vs others"
     if len(with_) < 3 or len(without) < 3:
-        base["empty"] = (f"{n} check-in{'s' if n != 1 else ''} so far"
-                         + (f" (last on {_short(last)})" if last else "")
-                         + f". This fills in once a few fall on days with and without {name.lower()}.")
+        base["empty"] = (f"Not enough check-ins yet: {n}" + (f", the last on {_short(last)}." if last else ".")
+                         + f" Needs a few on days with and without {name}.")
         return base
     data = []
     for label, _ in METRICS:
@@ -495,7 +540,7 @@ def _hints(active, positives, anchor, compare, done_on, first, today) -> list[di
             h = max(steady, key=lambda h: h["streak"][0] * (7 if h["streak"][1] == "week" else 1))
             n, unit = h["streak"]
             others = [x["name"] for x in tracked if x["level"] == 3 and x is not h]
-            due = [x["name"] for x in tracked if x["level"] == 2]
+            due = [x["name"] for x in tracked if x["level"] == 2 and x is not h]
             body = (f"Also on track: {_join(others[:3])}." if others
                     else f"Due soon: {_join(due[:3])}." if due else "Nothing else is on track right now.")
             hints.append({"title": "Your steadiest habit", "lead": f"{h['name']}: {n} {unit}s in a row",

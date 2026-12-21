@@ -386,9 +386,24 @@ class Hint:
 
 
 @dataclasses.dataclass
-class Cell:
+class DayHabit:
+    name: str = ""
     colour: str = ""
-    tip: str = ""
+
+
+@dataclasses.dataclass
+class Cell:
+    blank: bool = False
+    colour: str = ""
+    date: str = ""
+    count: str = ""
+    habits: list[DayHabit] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class CategoryChip:
+    name: str = ""
+    colour: str = ""
 
 
 @dataclasses.dataclass
@@ -399,6 +414,9 @@ class Week:
 
 class HabitsState(AppState):
     sample: bool = True
+    category: str = ""
+    categories: list[CategoryChip] = []
+    calendar_limits: bool = False
     since: str = ""
     subtitle: str = ""
     hints: list[Hint] = []
@@ -415,15 +433,20 @@ class HabitsState(AppState):
     @rx.event
     def load(self):
         saved = live.load_cache("habits") if live.configured() else None
-        view = habits_data.analyze(saved) if saved else {"has_data": False}
+        view = habits_data.analyze(saved, category=self.category or None) if saved else {"has_data": False}
         self.sample = not view.get("has_data")
         if self.sample:
-            view = habits_data.analyze(sample.bundle())
+            view = habits_data.analyze(sample.bundle(), category=self.category or None)
+        self.category = view["category"]
+        self.calendar_limits = view["calendar_limits"]
+        self.categories = [CategoryChip(**c) for c in view["categories"]]
         self.since = view["since"]
         self.subtitle = view["subtitle"]
         self.hints = [Hint(**h) for h in view["hints"]]
         self.rows = [HabitRow(**{**r, "bars": [Bar(**b) for b in r["bars"]]}) for r in view["habits"]]
-        self.weeks = [Week(label=w["label"], cells=[Cell(**c) for c in w["cells"]]) for w in view["calendar"]]
+        self.weeks = [Week(label=w["label"],
+                           cells=[Cell(**{**c, "habits": [DayHabit(**x) for x in c["habits"]]}) for c in w["cells"]])
+                      for w in view["calendar"]]
         self.weekdays = view["weekdays"]
         cmp = view["compare"]
         self.compare_ok = cmp["ok"]
@@ -437,6 +460,12 @@ class HabitsState(AppState):
                                  for d in cmp["data"]]
         else:
             self.compare_with, self.compare_data = "", []
+
+    @rx.event
+    def set_category(self, name: str):
+        """The filter chips: one category, or "" for all."""
+        self.category = "" if name == self.category else name
+        return HabitsState.load
 
 
 # ── About me ───────────────────────────────────────────────────────────────

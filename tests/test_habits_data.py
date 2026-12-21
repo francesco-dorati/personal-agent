@@ -105,3 +105,37 @@ class About(unittest.TestCase):
         view = about_data.analyze(bundle, TODAY)
         self.assertEqual(view["priorities_total"], 0)
         self.assertFalse(any(d["found"] for d in view["directions"]))
+
+
+class Filter(unittest.TestCase):
+    def setUp(self):
+        self.rows = {"Habits": [habit("Run", cat="Health"), habit("Read", cat="Learning"),
+                                habit("Takeaway", target=2, kind="NEGATIVE", cat="Bad")],
+                     "Habits Log": [log("Run", d) for d in days_back(1, 2)] + [log("Read", d) for d in days_back(1)]
+                     + [log("Takeaway", d) for d in days_back(1)]}
+
+    def day(self, view, n):
+        cells = [c for w in view["calendar"] for c in w["cells"] if not c["blank"]]
+        return cells[-1 - n]
+
+    def test_hover_lists_the_days_habits(self):
+        view = habits_data.analyze({"rows": self.rows}, TODAY)
+        yesterday = self.day(view, 1)
+        self.assertEqual(yesterday["count"], "2 good habits")
+        self.assertEqual([h["name"] for h in yesterday["habits"]], ["Read", "Run", "Takeaway"])   # limits last
+
+    def test_a_category_narrows_calendar_and_table(self):
+        view = habits_data.analyze({"rows": self.rows}, TODAY, category="Learning")
+        self.assertEqual([r["name"] for r in view["habits"]], ["Read"])
+        self.assertEqual([h["name"] for h in self.day(view, 1)["habits"]], ["Read"])
+        self.assertEqual(self.day(view, 2)["count"], "Nothing logged")
+        self.assertEqual(len(view["hints"]), habits_data.analyze({"rows": self.rows}, TODAY)["hints"].__len__())
+
+    def test_limits_category_counts_limits(self):
+        view = habits_data.analyze({"rows": self.rows}, TODAY, category="Bad")
+        self.assertTrue(view["calendar_limits"])
+        self.assertEqual(self.day(view, 1)["count"], "1 limit")
+        self.assertEqual(view["categories"][-1]["name"], "Bad")                              # limits last
+
+    def test_unknown_category_means_all(self):
+        self.assertEqual(habits_data.analyze({"rows": self.rows}, TODAY, category="Gone")["category"], "")
