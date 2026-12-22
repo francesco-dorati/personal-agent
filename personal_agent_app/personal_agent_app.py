@@ -10,7 +10,7 @@ from .pages.hobbies import hobbies
 from .pages.movies import movies
 from .pages.review import review
 from .pages.simple import home, placeholder
-from .state import (AboutState, AppState, BooksState, HabitPage, HabitsState, HobbiesState, MoviesState,
+from .state import (AboutState, AppState, BooksState, ExperiencesState, HabitPage, HabitsState, HobbiesState, MoviesState,
                     ReviewState)
 from .guard import private_only
 from .pics import with_pictures
@@ -35,7 +35,8 @@ app.add_page(home, route="/", title="Personal Agent", on_load=LOAD)
 app.add_page(habits, route="/habits", title="Habits · Personal Agent", on_load=[*LOAD, BooksState.load])
 app.add_page(habit_page, route="/habits/[habit]", title="Habit · Personal Agent", on_load=[*LOAD, HabitPage.open])
 app.add_page(review, route="/review", title="To review · Personal Agent", on_load=LOAD)
-app.add_page(hobbies, route="/hobbies", title="Hobbies · Personal Agent", on_load=[*LOAD, BooksState.load])
+app.add_page(hobbies, route="/hobbies", title="Hobbies · Personal Agent",
+             on_load=[*LOAD, BooksState.load, ExperiencesState.load])
 app.add_page(movies, route="/hobbies/movies", title="Movies · Personal Agent", on_load=[*LOAD, MoviesState.load])
 app.add_page(books, route="/hobbies/books", title="Books · Personal Agent", on_load=[*LOAD, BooksState.load])
 app.add_page(connection, route="/connection", title="Connection · Personal Agent", on_load=LOAD)

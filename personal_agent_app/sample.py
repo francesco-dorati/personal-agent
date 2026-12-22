@@ -225,8 +225,15 @@ def hobbies_bundle(today: dt.date | None = None) -> dict:
     movies = [row(30 + i, t, Rating=r, Year=y, Director=[who], Runtime=mins,
                   **{"Last Watched": {"start": (today - dt.timedelta(days=d)).isoformat()}})
               for i, (t, r, d, y, who, mins) in enumerate(films)]
+    def span(first, last):
+        return {"start": days_ago(first)["start"], "end": days_ago(last)["start"] if last is not None else None}
+    experiences = [
+        row(50, "Long weekend in Lisbon", Date=span(9, 6), Type="Travel", City="Lisbon", Country=["Portugal"],
+            People=["Sam Lee"], With="Mia", Verdict="ESSENTIAL", Highlight="Sunset from the Graça viewpoint"),
+        row(51, "Jazz night", Date=span(40, None), Type="Concert", City="Milan", Country=["Italy"], Verdict="GOOD")]
     return {"fetched_at": 0, "sample": True, "missing": [], "problems": [],
-            "rows": {"Hobbies": hobbies, "Books": books, "Movies": movies}}
+            "rows": {"Hobbies": hobbies, "Books": books, "Movies": movies, "Experiences": experiences,
+                     "Places": [row(60, "Portugal"), row(61, "Italy")], "People": [row(62, "Sam Lee")]}}
 
 
 # ── To review ──────────────────────────────────────────────────────────────
@@ -271,22 +278,17 @@ def review_bundle(today: dt.date | None = None) -> dict:
 
 # ── Suggestions ────────────────────────────────────────────────────────────
 
-def film_lists() -> dict:
-    """Real films, shaped as the server's movie_lists returns them."""
+def watchlist() -> dict:
+    """Real films, shaped as the server's movie_watchlist returns them."""
     def film(title, year, director, genres, runtime, overview, **extra):
         return {"title": title, "year": year, "directors": [director] if director else [], "genres": genres,
                 "runtime": runtime, "overview": overview, "poster": "", "link": "", **extra}
     return {
-        "watchlist": [film("Perfect Days", 2023, "Wim Wenders", ["Drama"], 124,
+        "films": [film("Perfect Days", 2023, "Wim Wenders", ["Drama"], 124,
                            "A Tokyo toilet cleaner finds quiet joy in his routines.", added="2026-11-02"),
                       film("Stalker", 1979, "Andrei Tarkovsky", ["Drama", "Science Fiction"], 162,
                            "A guide leads two men through the Zone.", added="2026-09-14")],
-        "watchlist_size": 2,
-        "top": {"name": "TMDB top 500", "size": 500, "seen": 31, "films": [
-            film("Ran", 1985, "", ["War", "Drama"], None,
-                 "An ageing warlord divides his kingdom among his three sons.", rank=112),
-            film("Tokyo Story", 1953, "", ["Drama"], None,
-                 "An elderly couple visit their busy grown-up children in Tokyo.", rank=140)]}}
+        "size": 2}
 
 
 def book_suggestions() -> dict:

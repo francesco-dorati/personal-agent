@@ -6,6 +6,7 @@ import reflex as rx
 from ..layout import card, card_title, frame, page_header, sample_badge
 from ..state import BookCard, BooksState, Hobby, HobbiesState, HobbyGroup, MovieCard
 from ..theme import C
+from .experiences import experiences, form_window, view_window
 from .habits import habit_icon
 
 
@@ -159,9 +160,12 @@ def hobbies() -> rx.Component:
     return frame(
         "hobbies",
         page_header("hobbies", HobbiesState.subtitle, rx.cond(HobbiesState.sample, sample_badge())),
+        view_window(),
+        form_window(),
         rx.grid(movies(), reading(), grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)",
                                                                           md="repeat(2, minmax(0, 1fr))"),
                 gap="var(--space-4)", width="100%"),
+        experiences(),
         rx.foreach(HobbiesState.groups, active),
         rx.grid(rx.foreach(HobbiesState.groups, rest),
                 grid_template_columns="repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap="var(--space-4)",

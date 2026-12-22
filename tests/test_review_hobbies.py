@@ -97,16 +97,12 @@ class Movies(unittest.TestCase):
         self.assertEqual(movies_data.analyze({"rows": rows}, TODAY)["genres"], [{"name": "Drama", "films": 1}])
 
 
-class FilmLists(unittest.TestCase):
-    def test_lists_as_the_page_shows_them(self):
-        from personal_agent_app.state import _film_rows, _pick
-        watch, top = _film_rows(sample.film_lists())
-        self.assertEqual((watch["title"], watch["note"]), ("Your watchlist", "2 to see"))
-        self.assertEqual((top["title"], top["note"]), ("TMDB top 500", "you've seen 31 of 500"))
-        p = _pick(watch["films"][0], "r0", 0)
+class Films(unittest.TestCase):
+    def test_a_watchlist_film_as_the_page_shows_it(self):
+        from personal_agent_app.state import _pick
+        p = _pick(sample.watchlist()["films"][0], "w", 0)
         self.assertEqual((p.title, p.directors, p.runtime_text, p.note),
                          ("Perfect Days", "Wim Wenders", "124 min", "added 2 Nov 2026"))
-        self.assertEqual(_pick(top["films"][0], "r1", 0).note, "#112")
 
     def test_what_a_sync_did(self):
         from personal_agent_app.state import _synced
@@ -114,10 +110,6 @@ class FilmLists(unittest.TestCase):
         self.assertEqual(_synced("Synced 2, 0 to review, 1 failed."), (2, 0, 1))
         self.assertEqual(_synced("Proposed 4 change(s) in batch B-1."), (0, 4, 0))
         self.assertEqual(_synced("Letterboxd: Movies already matches"), (0, 0, 0))
-
-    def test_no_lists_yet(self):
-        from personal_agent_app.state import _film_rows
-        self.assertEqual([r["title"] for r in _film_rows({})], ["Your watchlist"])
 
 
 class HobbyWeeks(unittest.TestCase):

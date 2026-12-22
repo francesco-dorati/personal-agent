@@ -49,6 +49,9 @@ terminal version is on `tui`.
   more days; hover one for its dates), that habit's name, how long since the last time and how
   often in 30 days; click it for the habit.
   Then "Want to try" and "Paused", as short lists.
+  "Experiences" (the Experiences database): trips, concerts, dinners. "Log one" (and Edit) saves
+  at once; a country not in Places yet is added, and names found in People are linked. Open one
+  to see what else you have from those days: journal, people met, films and habits.
   Covers and posters load from the app's own copies (`pics.py`, in
   `~/.cache/personal-agent-app/pics/`), fetched once from Open Library and TMDB.
 - **Books** (Hobbies → Books): what you're reading now with how far you are (page, percent,
@@ -72,10 +75,10 @@ terminal version is on `tui`.
   refresh, at most hourly) writes your latest diary entries to Movies at once, with a habit log
   for a first watch; only uncertain matches (a similar title, another year) wait in To review.
   "Import whole diary" takes Letterboxd's data export (Settings → Data → Export) for everything
-  before; that one proposes, in To review. "To watch", at the
-  bottom (from the server's `movie_lists`): your Letterboxd watchlist (as of the last export you
-  imported) and TMDB's 500 highest-rated films, with how many you've seen; plain lists, filtered
-  by genre. The app doesn't recommend films: ask the assistant, which can use the same lists. "All films" shows the
+  before; that one proposes, in To review. "Your watchlist", at the
+  bottom (from the server's `movie_watchlist`): your Letterboxd watchlist as of the last export
+  you imported, without the films you've seen, filtered by genre. The app doesn't recommend
+  films: ask the assistant. "All films" shows the
   first rows, with Show all. The server needs `LETTERBOXD_USER` in its .env; with `TMDB_API_KEY` too, the
   films come with year, director, country, runtime, genres, language and poster, and the
   Movies list shows the poster and "year · director · runtime".

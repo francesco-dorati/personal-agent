@@ -33,7 +33,7 @@ BUNDLES: dict[str, dict] = {
                         "Academic Direction", "Financial Direction"]},
     "habits": {"rows": ["Habits", "Habit Categories", "Journaling", "Interactions", "Movies"],
                "dated": {"Habits Log": "Date", "Daily Check-In": "Date"}},
-    "hobbies": {"rows": ["Hobbies", "Books", "Movies"]},
+    "hobbies": {"rows": ["Hobbies", "Books", "Movies", "Experiences", "Places", "People"]},
     # the Assistant Queue: what's waiting (rows, and the server's own preview of each), and
     # what was applied lately
     "review": {"queries": {"pending": {"database": "Assistant Queue", "where": {"Status": "PENDING"}},
@@ -260,9 +260,9 @@ async def fetch_item(item: str) -> dict | None:
         raise ServerError(_short(_leaf(err))) from None
 
 
-async def movie_lists(limit: int = 100) -> dict:
-    """Films you haven't seen: {watchlist, watchlist_size, top: {name, size, seen, films}}."""
-    return await _read_json("movie_lists", {"limit": limit}, "The server couldn't get the film lists")
+async def movie_watchlist() -> dict:
+    """Your unseen Letterboxd watchlist: {films, size}."""
+    return await _read_json("movie_watchlist", {}, "The server couldn't get the watchlist")
 
 
 # ── books ─────────────────────────────────────────────────────────────
@@ -297,6 +297,21 @@ async def save_book(**fields) -> str:
         return text.strip()                       # "Nothing to change: …"
     await approve(ids)
     return await apply(ids)
+
+
+async def save_changes(changes: list[dict], reason: str) -> str:
+    """Your own change from a form of this app: proposed, approved and applied at once, because
+    you pressed Save on exactly what the form showed."""
+    text = await _write("propose", {"changes": changes, "reason": reason, "source": "me"}, "The server refused it")
+    ids = queue_ids(text)
+    if not ids:
+        raise ServerError(text.strip()[:300] or "The server refused it")
+    await approve(ids)
+    done = await apply(ids)
+    failed = re.search(r"^#\d+ FAILED: (.+)$", done, re.M)
+    if failed:
+        raise ServerError(failed.group(1)[:300])
+    return done
 
 
 async def fill_books() -> str:

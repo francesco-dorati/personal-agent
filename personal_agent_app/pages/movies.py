@@ -244,18 +244,6 @@ def pick_tile(p: Pick) -> rx.Component:
         spacing="1", width="128px", flex_shrink="0", cursor="pointer", on_click=MoviesState.open_pick(p.key))
 
 
-def pick_row(row) -> rx.Component:
-    return rx.vstack(
-        rx.hstack(rx.text(row.title, size="2", weight="bold", color="var(--gray-11)"),
-                  rx.text(row.note, size="1", color="var(--gray-9)"), align="baseline", spacing="2"),
-        rx.cond(row.picks.length() > 0,
-                rx.hstack(rx.foreach(row.picks, pick_tile), spacing="4", overflow_x="auto", width="100%",
-                          padding_bottom="8px", align="start", class_name="pa-scroll"),
-                rx.text(rx.cond(MoviesState.picks_loading, "…", "Nothing here yet: import your Letterboxd export"),
-                        size="2", color="var(--gray-9)")),
-        spacing="2", width="100%")
-
-
 def genre_chip(g) -> rx.Component:
     on = MoviesState.picks_genre == g
     return rx.box(rx.text(g, size="1"), padding="3px 10px", border_radius="999px", cursor="pointer",
@@ -265,22 +253,28 @@ def genre_chip(g) -> rx.Component:
                   on_click=MoviesState.set_picks_genre(g))
 
 
-def lists() -> rx.Component:
-    """Films you haven't seen, as they are: your watchlist and the top 500. No recommendations."""
+def watchlist() -> rx.Component:
+    """Your Letterboxd watchlist, as it is: no recommendations."""
     s = MoviesState
     return card(rx.vstack(
         rx.hstack(
-            card_title("To watch"), rx.spacer(),
+            card_title("Your watchlist"),
+            rx.cond(s.picks_size > 0, rx.text(s.picks_size.to_string() + " to see", size="1", color="var(--gray-9)")),
+            rx.spacer(),
             rx.cond(s.picks_loading, rx.hstack(rx.spinner(size="1"),
                                                rx.text("Updating…", size="1", color="var(--gray-10)"),
                                                spacing="2", align="center")),
             rx.icon_button(rx.icon("refresh-cw", size=14), size="1", variant="ghost", color_scheme="gray",
-                           on_click=s.fetch_picks, title="Update the lists", disabled=s.picks_loading),
-            align="center", width="100%"),
+                           on_click=s.fetch_picks, title="Update", disabled=s.picks_loading),
+            align="center", spacing="2", width="100%"),
         rx.cond(s.picks_genres.length() > 0,
                 rx.hstack(rx.foreach(s.picks_genres, genre_chip), spacing="1", wrap="wrap", align="center")),
         rx.cond(s.picks_note != "", rx.text(s.picks_note, size="1", color=C["amber"])),
-        rx.foreach(s.pick_rows, pick_row),
+        rx.cond(s.picks.length() > 0,
+                rx.hstack(rx.foreach(s.picks, pick_tile), spacing="4", overflow_x="auto", width="100%",
+                          padding_bottom="8px", align="start", class_name="pa-scroll"),
+                rx.text(rx.cond(s.picks_loading, "…", "Nothing here yet: import your Letterboxd export"),
+                        size="2", color="var(--gray-9)")),
         spacing="4", width="100%"), width="100%")
 
 
@@ -326,5 +320,5 @@ def movies() -> rx.Component:
         stats(),
         grid(),
         charts(),
-        lists(),
+        watchlist(),
     )

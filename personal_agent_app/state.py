@@ -215,6 +215,7 @@ class AppState(rx.State):
         yield ReviewState.load
         yield MoviesState.load
         yield BooksState.load
+        yield ExperiencesState.load
         yield HobbiesState.sync_letterboxd(False)
         yield HobbiesState.warm_pictures
         if missing:
@@ -1348,7 +1349,7 @@ class MovieCard:
 
 @dataclasses.dataclass
 class Pick:
-    """A film you haven't seen, from one of the lists."""
+    """A film you haven't seen, from your watchlist."""
     key: str = ""
     tmdb: int = 0
     title: str = ""
@@ -1362,13 +1363,13 @@ class Pick:
     poster: str = ""
     big: str = ""
     link: str = ""
-    note: str = ""                                    # "#12", or when you added it
+    note: str = ""                                    # when you added it
 
 
 def _pick(f: dict, where: str, i: int) -> "Pick":
     year = f.get("year")
     runtime = f.get("runtime")
-    note = f"#{f['rank']}" if f.get("rank") else f"added {_added(f['added'])}" if f.get("added") else ""
+    note = f"added {_added(f['added'])}" if f.get("added") else ""
     return Pick(key=f"{where}-{i}", tmdb=int(f.get("tmdb") or 0), title=f.get("title") or "", year_text=str(year) if year else "",
                 directors=", ".join(f.get("directors") or []), genres=", ".join(f.get("genres") or []),
                 countries=", ".join(f.get("countries") or []), language=f.get("language") or "",
@@ -1382,27 +1383,6 @@ def _added(day: str) -> str:
         return time.strftime("%-d %b %Y", time.strptime(day[:10], "%Y-%m-%d"))
     except ValueError:
         return day
-
-
-@dataclasses.dataclass
-class PickRow:
-    """One list: your watchlist, or the top 500."""
-    title: str = ""
-    kind: str = ""
-    note: str = ""
-    picks: list[Pick] = dataclasses.field(default_factory=list)
-
-
-def _film_rows(data: dict) -> list[dict]:
-    """The server's movie_lists as rows: the watchlist (latest added first), the top list (by rank)."""
-    top = data.get("top") or {}
-    watch = data.get("watchlist") or []
-    rows = [{"title": "Your watchlist", "kind": "watchlist", "films": watch,
-             "note": f"{data.get('watchlist_size', len(watch))} to see" if watch else ""}]
-    if top.get("films"):
-        rows.append({"title": top.get("name") or "Top 500", "kind": "top", "films": top["films"],
-                     "note": f"you've seen {top.get('seen', 0)} of {top.get('size', 0)}"})
-    return rows
 
 
 @dataclasses.dataclass
@@ -1711,6 +1691,7 @@ class ReviewState(AppState):
             yield HobbiesState.load
             yield MoviesState.load
             yield BooksState.load
+            yield ExperiencesState.load
 
     @rx.event(background=True)
     async def reload(self):
@@ -1742,8 +1723,9 @@ class MoviesState(AppState):
     languages: list[dict[str, Any]] = []
     directors: list[Bar2] = []
     favourites: str = ""
-    # the lists: watchlist, top 500
-    pick_rows: list[PickRow] = []
+    # your watchlist
+    picks: list[Pick] = []
+    picks_size: int = 0
     picks_genres: list[str] = []
     picks_genre: str = ""
     _picks_data: dict = {}
@@ -1773,31 +1755,26 @@ class MoviesState(AppState):
             setattr(self, key, view[key])
         self.directors = [Bar2(**d) for d in view["directors"]]
         self.favourites = ", ".join(view["favourites"])
-        self._show_picks(live.load_cache("film-lists") if not self.sample else sample.film_lists())
-        fetched = (live.load_cache("film-lists") or {}).get("at", 0)
+        self._show_picks(live.load_cache("watchlist") if not self.sample else sample.watchlist())
+        fetched = (live.load_cache("watchlist") or {}).get("at", 0)
         if not self.sample and live.configured() and time.time() - fetched > 24 * 3600 and not self.picks_loading:
             return MoviesState.fetch_picks
         wanted = str(self.router.page.params.get("film", "") or "")
         if wanted:
             return MoviesState.open_film(wanted)
 
-    # ── the lists ─────────────────────────────────────────────────────────
+    # ── your watchlist ──────────────────────────────────────────────────────
 
     def _show_picks(self, data: dict | None):
         data = data or {}
         self._picks_data = data
-        rows = _film_rows(data)
-        genres = Counter(g for r in rows for f in r["films"] for g in f.get("genres") or [])
-        self.picks_genres = [g for g, _ in genres.most_common(8)]
+        films = data.get("films") or []
+        self.picks_genres = [g for g, _ in Counter(g for f in films for g in f.get("genres") or []).most_common(8)]
         if self.picks_genre not in self.picks_genres:
             self.picks_genre = ""
-        out = []
-        for r, row in enumerate(rows):
-            films = [f for f in row["films"] if not self.picks_genre or self.picks_genre in (f.get("genres") or [])]
-            if films or row.get("kind") == "watchlist":
-                out.append(PickRow(title=row["title"], kind=row["kind"], note=row["note"],
-                                   picks=[_pick(f, f"r{r}", i) for i, f in enumerate(films)]))
-        self.pick_rows = out
+        self.picks_size = data.get("size", len(films))
+        self.picks = [_pick(f, "w", i) for i, f in enumerate(films)
+                      if not self.picks_genre or self.picks_genre in (f.get("genres") or [])]
 
     @rx.event
     def set_picks_genre(self, genre: str):
@@ -1810,25 +1787,25 @@ class MoviesState(AppState):
 
     @rx.event(background=True)
     async def fetch_picks(self):
-        """The lists from the server (the first time can take a minute: TMDB lookups)."""
+        """The watchlist from the server (the first time can take a minute: TMDB lookups)."""
         async with self:
             if self.picks_loading or not live.configured():
                 return
             self.picks_loading, self.picks_note = True, ""
         try:
-            data = await live.movie_lists()
+            data = await live.movie_watchlist()
         except live.ServerError as err:
             async with self:
                 self.picks_loading, self.picks_note = False, str(err)[:200]
             return
-        live.save_cache("film-lists", {**data, "at": time.time()})
+        live.save_cache("watchlist", {**data, "at": time.time()})
         async with self:
             self.picks_loading = False
             self._show_picks(data)
 
     @rx.event
     def open_pick(self, key: str):
-        found = next((p for row in self.pick_rows for p in row.picks if p.key == key), None)
+        found = next((p for p in self.picks if p.key == key), None)
         if found is not None:
             self.pick, self.pick_open = found, True
 
@@ -2461,3 +2438,133 @@ class BooksState(AppState):
     @rx.event
     def set_pick_open(self, value: bool):
         self.pick_open = value
+
+
+# ── Experiences (on /hobbies) ─────────────────────────────────────────────
+
+@dataclasses.dataclass
+class Experience:
+    id: str = ""
+    name: str = ""
+    url: str = ""
+    start: str = ""
+    end: str = ""
+    when: str = ""
+    type: str = ""
+    icon: str = ""
+    city: str = ""
+    country: str = ""
+    place: str = ""
+    people: str = ""
+    verdict: str = ""
+    verdict_raw: str = ""
+    scheme: str = "gray"
+    highlight: str = ""
+
+
+@dataclasses.dataclass
+class Moment:
+    kind: str = ""
+    title: str = ""
+    meta: str = ""
+    url: str = ""
+
+
+class ExperiencesState(AppState):
+    sample: bool = True
+    items_: list[Experience] = []
+    size: int = 0
+    places: list[str] = []
+    view_open: bool = False
+    one: Experience = Experience()
+    moments: list[Moment] = []
+    # the form
+    form_open: bool = False
+    editing: str = ""
+    saving: bool = False
+    f_name: str = ""
+    f_start: str = ""
+    f_end: str = ""
+    f_type: str = "Travel"
+    f_city: str = ""
+    f_country: str = ""
+    f_people: str = ""
+    f_verdict: str = ""
+    f_highlight: str = ""
+    _people: list[str] = []
+
+    @rx.event
+    def load(self):
+        from . import experiences_data as ex
+        saved = live.load_cache("hobbies") if live.configured() else None
+        self.sample = not saved
+        bundle = saved or sample.hobbies_bundle()
+        self.items_ = [Experience(**e) for e in ex.experiences(bundle)]
+        self.size = len(self.items_)
+        self.places, self._people = ex.names(bundle, "Places"), ex.names(bundle, "People")
+        if self.view_open:
+            self.one = next((e for e in self.items_ if e.id == self.one.id), self.one)
+
+    @rx.event
+    def open_one(self, item: str):
+        from . import experiences_data as ex
+        found = next((e for e in self.items_ if e.id == item), None)
+        if found is None:
+            return
+        self.one, self.view_open = found, True
+        self.moments = [Moment(**m) for m in ex.during(_habits_bundle(), found.start, found.end)]
+
+    @rx.event
+    def set_view_open(self, value: bool):
+        self.view_open = value
+
+    @rx.event
+    def open_form(self, edit: bool = False):
+        e = self.one if edit else Experience(type="Travel")
+        self.editing = e.id
+        self.f_name, self.f_start, self.f_end = ("" if not edit else e.name), e.start, e.end
+        self.f_type, self.f_city, self.f_country = e.type, e.city, e.country
+        self.f_people, self.f_verdict, self.f_highlight = e.people, e.verdict_raw, e.highlight
+        self.view_open, self.form_open = False, True
+
+    @rx.event
+    def set_form_open(self, value: bool):
+        self.form_open = value
+
+    @rx.event
+    def set_field(self, name: str, value: str | list[str]):
+        if name in ("name", "start", "end", "type", "city", "country", "people", "verdict", "highlight"):
+            setattr(self, "f_" + name, value if isinstance(value, str) else (value or [""])[0])
+
+    @rx.event(background=True)
+    async def save(self):
+        """Your experience, saved at once (you pressed Save on what the form shows)."""
+        from . import experiences_data as ex
+        async with self:
+            if self.saving:
+                return
+            if not self.f_name.strip() or not self.f_start:
+                yield rx.toast.warning("Give it a name and a date")
+                return
+            if not live.configured() or self.sample:
+                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            self.saving = True
+            form = {k: getattr(self, "f_" + k) for k in ("name", "start", "end", "type", "city", "country", "people",
+                                                         "verdict", "highlight")}
+            changes = ex.changes(form, self.editing, self.places, self._people)
+        try:
+            await live.save_changes(changes, f"Logged in the app: {form['name'].strip()}")
+        except live.ServerError as err:
+            async with self:
+                self.saving = False
+            yield rx.toast.error(str(err)[:400], title="Couldn't save it", duration=12000)
+            return
+        try:
+            live.save_cache("hobbies", (await live.fetch_all(["hobbies"]))["hobbies"])
+        except live.ServerError:
+            pass
+        async with self:
+            self.saving = self.form_open = False
+        yield rx.toast.success("Saved to Experiences", title=form["name"].strip())
+        yield ExperiencesState.load
