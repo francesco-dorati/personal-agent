@@ -125,4 +125,12 @@ class HobbyWeeks(unittest.TestCase):
         for h in linked:
             self.assertEqual(len(h["weeks"]), 12)
             self.assertRegex(h["lately"], r"^\d+× in 30 days$")
+        import datetime as dt
+        day = dt.date(2026, 12, 22)
+        logged = {dt.date(2026, 12, 8), dt.date(2026, 11, 28)}
+        tip = lambda monday: hobbies_data._week(logged, monday, day)["tip"]          # noqa: E731
+        self.assertEqual(tip(dt.date(2026, 12, 21)), "This week: not logged")
+        self.assertEqual(tip(dt.date(2026, 12, 14)), "Last week: not logged")
+        self.assertEqual(tip(dt.date(2026, 12, 7)), "7–13 Dec: 1 day (Tue 8)")
+        self.assertEqual(tip(dt.date(2026, 11, 2)), "2–8 Nov: before the first time you logged it")
         self.assertEqual((done["Pottery"]["weeks"], done["Pottery"]["lately"]), ([], ""))

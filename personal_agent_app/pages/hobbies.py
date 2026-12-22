@@ -25,15 +25,24 @@ def hobby_card(h: Hobby) -> rx.Component:
     habit = rx.cond(
         h.habit_name != "",
         rx.link(rx.vstack(
-            rx.grid(rx.foreach(h.weeks, lambda c: rx.box(height="18px", border_radius="4px", background=c)),
-                    grid_template_columns="repeat(12, 1fr)", gap="4px", width="100%"),
-            rx.hstack(rx.text(h.habit_text, size="1", weight="medium",
+            rx.vstack(
+                rx.grid(rx.foreach(h.weeks, lambda w: rx.tooltip(
+                    rx.box(height="18px", border_radius="4px", background=w.colour,
+                           _hover={"outline": "1px solid var(--gray-9)"}), content=w.tip, delay_duration=60)),
+                        grid_template_columns="repeat(12, 1fr)", gap="4px", width="100%"),
+                rx.hstack(rx.text(h.weeks_from, size="1", color="var(--gray-8)"), rx.spacer(),
+                          rx.text("this week", size="1", color="var(--gray-8)"), width="100%"),
+                spacing="1", width="100%"),
+            rx.hstack(rx.icon("sprout", size=13, color="var(--gray-9)", flex_shrink="0"),
+                      rx.text(h.habit_name, size="1", color="var(--gray-11)", white_space="nowrap",
+                              overflow="hidden", text_overflow="ellipsis"),
+                      rx.text(h.habit_text, size="1", weight="medium", white_space="nowrap",
                               color=rx.match(h.habit_scheme, ("red", C["red"]), ("amber", C["amber"]),
                                              "var(--gray-11)")),
-                      rx.spacer(), rx.text(h.lately, size="1", color="var(--gray-9)"), width="100%"),
+                      rx.spacer(), rx.text(h.lately, size="1", color="var(--gray-9)", white_space="nowrap"),
+                      width="100%", align="center", spacing="2"),
             spacing="2", width="100%"),
-            href="/habits/" + h.habit_slug, underline="none", width="100%", title=h.habit_name + ", the last 12 weeks",
-            _hover={"filter": "brightness(1.15)"}),
+            href="/habits/" + h.habit_slug, underline="none", width="100%"),
         rx.text("Link a habit to it in Notion to see how often you do it", size="1", color="var(--gray-9)"))
     return card(rx.vstack(
         rx.hstack(

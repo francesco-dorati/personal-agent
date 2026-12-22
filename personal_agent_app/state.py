@@ -1263,6 +1263,12 @@ class HabitPage(HabitsState):
 # ── Hobbies ────────────────────────────────────────────────────────────────
 
 @dataclasses.dataclass
+class WeekSquare:
+    colour: str = ""
+    tip: str = ""
+
+
+@dataclasses.dataclass
 class Hobby:
     name: str = ""
     url: str = ""
@@ -1278,7 +1284,8 @@ class Hobby:
     habit_slug: str = ""
     habit_text: str = ""
     habit_scheme: str = "gray"
-    weeks: list[str] = dataclasses.field(default_factory=list)      # colour of each of the last 12 weeks
+    weeks: list[WeekSquare] = dataclasses.field(default_factory=list)       # the last 12 weeks
+    weeks_from: str = ""
     lately: str = ""
 
 
@@ -1464,7 +1471,8 @@ class HobbiesState(AppState):
             view = hobbies_data.analyze(sample.hobbies_bundle(), sample.bundle())
         self.subtitle = view["subtitle"]
         self.groups = [HobbyGroup(title=g["title"], active=g["title"] == "Active", hobbies=[
-            Hobby(**{k: v for k, v in _face(h).items() if k in Hobby.__dataclass_fields__}) for h in g["hobbies"]])
+            Hobby(**{**{k: v for k, v in _face(h).items() if k in Hobby.__dataclass_fields__},
+                     "weeks": [WeekSquare(**w) for w in h["weeks"]]}) for h in g["hobbies"]])
                        for g in view["groups"]]
         self.shelves = [Shelf(title=s["title"], size=s["count"], books=[Book(**b) for b in s["books"]])
                         for s in view["shelves"]]

@@ -46,7 +46,8 @@ terminal version is on `tui`.
 - **Hobbies**: Movies and Books side by side, one line of posters and covers each (it scrolls
   sideways; click the card for its page, a picture for that film or book). Under them the
   hobbies you're active in, each with the last 12 weeks of the habit it's linked to (brighter:
-  more days), how long since the last time and how often in 30 days; click it for the habit.
+  more days; hover one for its dates), that habit's name, how long since the last time and how
+  often in 30 days; click it for the habit.
   Then "Want to try" and "Paused", as short lists.
   Covers and posters load from the app's own copies (`pics.py`, in
   `~/.cache/personal-agent-app/pics/`), fetched once from Open Library and TMDB.

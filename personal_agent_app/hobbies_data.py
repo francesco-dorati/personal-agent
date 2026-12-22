@@ -52,6 +52,22 @@ def _date(value) -> dt.date | None:
         return None
 
 
+def _week(done: set[dt.date], monday: dt.date, today: dt.date) -> dict:
+    """One square: how many days it was done that week, and what hovering it says."""
+    sunday = monday + dt.timedelta(days=6)
+    days = sorted(d for d in done if monday <= d <= sunday)
+    when = "This week" if sunday >= today else "Last week" if (today - sunday).days <= 7 else (
+        f"{monday.day}–{sunday.day} {sunday:%b}" if monday.month == sunday.month
+        else f"{monday.day} {monday:%b} – {sunday.day} {sunday:%b}")
+    if days:
+        tip = f"{when}: {len(days)} day{'s' if len(days) != 1 else ''} ({', '.join(f'{d:%a} {d.day}' for d in days)})"
+    elif not done or sunday < min(done):
+        tip = f"{when}: before the first time you logged it"
+    else:
+        tip = f"{when}: not logged"
+    return {"n": len(days), "tip": tip, "from": f"{monday.day} {monday:%b}"}
+
+
 def _habit_states(habits_bundle: dict | None, today: dt.date) -> dict[str, dict]:
     """Each habit by name: its slug, colour and how long since it was last done."""
     view = habits_data.analyze(habits_bundle, today) if habits_bundle else {"has_data": False}
@@ -66,8 +82,7 @@ def _habit_states(habits_bundle: dict | None, today: dt.date) -> dict[str, dict]
         # the last 12 weeks (Monday to Sunday), the current one last: how many days it was done in each
         monday = today - dt.timedelta(days=today.weekday())
         done = {d for d, v in h["logs"] if v > 0}
-        weeks = [sum(1 for d in done if 0 <= (d - (monday - dt.timedelta(weeks=w))).days < 7)
-                 for w in range(11, -1, -1)]
+        weeks = [_week(done, monday - dt.timedelta(weeks=w), today) for w in range(11, -1, -1)]
         month = sum(1 for d in done if 0 <= (today - d).days < 30)
         scheme = {0: "red", 1: "amber"}.get(level, "gray") if h["kind"] != "NEGATIVE" else "gray"
         out[habits_data._norm(h["name"])] = {"name": h["name"], "slug": habits_data.slug(h["name"]),
@@ -110,8 +125,9 @@ def analyze(bundle: dict | None, habits_bundle: dict | None = None, today: dt.da
                         "category": category.title(), "colour": colour, "icon_kind": kind, "icon": value,
                         "goal": ", ".join(_names(p.get("Goals"))), "extra": extra,
                         "habit_name": h.get("name", ""), "habit_slug": h.get("slug", ""),
-                        "weeks": [f"{colour}{'14' if not n else '66' if n == 1 else 'aa' if n == 2 else 'ff'}"
-                                  for n in h.get("weeks", [])],
+                        "weeks": [{"tip": w["tip"], "colour": colour + ("14", "66", "aa", "ff")[min(w["n"], 3)]}
+                                  for w in h.get("weeks", [])],
+                        "weeks_from": h["weeks"][0]["from"] if h else "",
                         "lately": f"{h['month']}× in 30 days" if h else "",
                         "habit_text": h.get("text", ""), "habit_scheme": h.get("scheme", "gray")})
     order = {s: i for i, (s, _) in enumerate(GROUPS)}
