@@ -2,7 +2,7 @@
 
 Run with `agent-mcp` (stdio transport, for Claude Desktop / Code) or
 `agent-mcp --transport http` (one long-lived server several clients connect to;
-needs PERSONAL_AGENT_TOKEN, see README "Running it over HTTP").
+needs PERSONAL_AGENT_TOKEN, see docs/reference.md, "Running it over HTTP").
 """
 from __future__ import annotations
 

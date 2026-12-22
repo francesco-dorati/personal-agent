@@ -1,0 +1,22 @@
+# One server per person you host: personal-agent@marco reads people/marco/.env (see HOSTING.md).
+# Edit User and the paths if the repo lives elsewhere.
+[Unit]
+Description=Personal Agent MCP server for %i (HTTP, localhost only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=jetson
+WorkingDirectory=/home/jetson/personal-agent
+Environment=PERSONAL_AGENT_ENV=/home/jetson/personal-agent/people/%i/.env
+# Port, log and state folder come from the same file.
+EnvironmentFile=/home/jetson/personal-agent/people/%i/.env
+ExecStart=/home/jetson/personal-agent/.venv/bin/agent-mcp --transport http --host 127.0.0.1
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

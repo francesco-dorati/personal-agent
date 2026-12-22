@@ -104,7 +104,7 @@ def _queue_db(ws: Workspace) -> Database:
         db = ws.registry(refresh=True).find_database(QUEUE_NAME)
     if db is None:
         raise QueryError(f"There is no '{QUEUE_NAME}' database under the root page, so nothing can be proposed. "
-                         "Create it in Notion (see the README) and run overview with refresh=true.")
+                         "Create it in Notion (see docs/reference.md) and run overview with refresh=true.")
     have = {p.name for p in db.properties}
     missing = [f for f in REQUIRED_FIELDS if f not in have]
     if missing:

@@ -8,3 +8,5 @@ __pycache__/
 *.local.json
 logs/
 .state/
+people/
+.states/

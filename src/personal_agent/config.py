@@ -43,7 +43,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
     token, root = get("NOTION_TOKEN"), get("NOTION_ROOT_PAGE_ID")
     missing = [k for k, v in (("NOTION_TOKEN", token), ("NOTION_ROOT_PAGE_ID", root)) if not v]
     if missing:
-        raise RuntimeError(f"Missing settings: {', '.join(missing)}. Run `python3 setup.py` or set them in .env.")
+        raise RuntimeError(f"Missing settings: {', '.join(missing)}. Run `uv run setup.py` or set them in .env.")
     return Settings(
         notion_token=token,
         root_page_id=root.replace("-", ""),

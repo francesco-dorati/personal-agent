@@ -4,6 +4,13 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- Setup: `uv run setup.py` now also checks the Notion connection, sets the short-ID prefixes
+  and prints the Claude Desktop configuration. `--server` creates the token and login
+  password; `--person NAME` prepares a server for someone you host (`people/NAME/`). Fixed:
+  page links whose title ends in a letter from a to f (such as "…template") were saved with a
+  wrong ID. New docs: QUICKSTART.md, HOSTING.md, docs/reference.md (moved out of the README).
+  Existing installations need no change.
+
 - Books: new tools `book_lookup(isbn | title)`, `propose_book(isbn?, book?, page?, status?,
   verdict?, date?)`, `fill_books()` and `book_suggestions()`. Details by ISBN come from Open
   Library (Google Books fills gaps; `GOOGLE_BOOKS_API_KEY` optional). Structure change: Books

@@ -1,0 +1,17 @@
+# A second Tailscale node on the same machine, so a hosted person gets their own https address
+# on the standard port (see HOSTING.md). Your normal Tailscale is not touched.
+[Unit]
+Description=Tailscale node for %i's Personal Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+StateDirectory=tailscale-%i
+RuntimeDirectory=tailscale-%i
+ExecStart=/usr/sbin/tailscaled --tun=userspace-networking --port=0 --statedir=/var/lib/tailscale-%i --socket=/run/tailscale-%i/tailscaled.sock
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
