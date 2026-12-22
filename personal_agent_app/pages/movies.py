@@ -134,7 +134,7 @@ def charts() -> rx.Component:
 def poster(f: MovieCard, width: str = "100%") -> rx.Component:
     return rx.cond(
         f.poster != "",
-        rx.image(src=f.poster, width=width, aspect_ratio="2 / 3", object_fit="cover", border_radius="8px",
+        rx.image(src=f.poster if width == "100%" else f.big, width=width, aspect_ratio="2 / 3", object_fit="cover", border_radius="8px",
                  loading="lazy", display="block"),
         rx.center(rx.text(f.title, size="2", weight="medium", text_align="center", color="var(--gray-11)"),
                   width=width, aspect_ratio="2 / 3", border_radius="8px", background="var(--gray-a3)",
@@ -315,7 +315,7 @@ def pick_window() -> rx.Component:
     return rx.dialog.root(rx.dialog.content(
         rx.hstack(
             rx.box(rx.cond(p.poster != "",
-                           rx.image(src=p.poster, width="180px", aspect_ratio="2 / 3", object_fit="cover",
+                           rx.image(src=p.big, width="180px", aspect_ratio="2 / 3", object_fit="cover",
                                     border_radius="8px"),
                            rx.box(width="180px", aspect_ratio="2 / 3", border_radius="8px",
                                   background="var(--gray-a3)")), flex_shrink="0"),

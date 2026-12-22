@@ -63,10 +63,16 @@ def _habit_states(habits_bundle: dict | None, today: dt.date) -> dict[str, dict]
         text = ("never done" if since is None else "done today" if since == 0 else "yesterday" if since == 1
                 else f"{since}d ago")
         level = h.get("level")
+        # the last 12 weeks (Monday to Sunday), the current one last: how many days it was done in each
+        monday = today - dt.timedelta(days=today.weekday())
+        done = {d for d, v in h["logs"] if v > 0}
+        weeks = [sum(1 for d in done if 0 <= (d - (monday - dt.timedelta(weeks=w))).days < 7)
+                 for w in range(11, -1, -1)]
+        month = sum(1 for d in done if 0 <= (today - d).days < 30)
         scheme = {0: "red", 1: "amber"}.get(level, "gray") if h["kind"] != "NEGATIVE" else "gray"
         out[habits_data._norm(h["name"])] = {"name": h["name"], "slug": habits_data.slug(h["name"]),
                                              "colour": h.get("colour", C["muted"]), "text": text,
-                                             "scheme": scheme}
+                                             "scheme": scheme, "weeks": weeks, "month": month}
     return out
 
 
@@ -104,6 +110,9 @@ def analyze(bundle: dict | None, habits_bundle: dict | None = None, today: dt.da
                         "category": category.title(), "colour": colour, "icon_kind": kind, "icon": value,
                         "goal": ", ".join(_names(p.get("Goals"))), "extra": extra,
                         "habit_name": h.get("name", ""), "habit_slug": h.get("slug", ""),
+                        "weeks": [f"{colour}{'14' if not n else '66' if n == 1 else 'aa' if n == 2 else 'ff'}"
+                                  for n in h.get("weeks", [])],
+                        "lately": f"{h['month']}× in 30 days" if h else "",
                         "habit_text": h.get("text", ""), "habit_scheme": h.get("scheme", "gray")})
     order = {s: i for i, (s, _) in enumerate(GROUPS)}
     hobbies.sort(key=lambda x: (order.get(x["status"], 9), x["name"].lower()))

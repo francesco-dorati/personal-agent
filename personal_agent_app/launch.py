@@ -42,7 +42,7 @@ def main() -> None:
     port = int(os.environ.get("PA_PORT") or free_port())
     url = f"http://127.0.0.1:{port}/"
     reflex = Path(sys.executable).with_name("reflex.exe" if os.name == "nt" else "reflex")
-    env = dict(os.environ)
+    env = {**os.environ, "PA_PICS": "1"}              # one port: the pages can ask for /pic (pics.py)
     public = env.get("PA_PUBLIC_URL", "").rstrip("/")
     if public:
         env["REFLEX_API_URL"] = env["REFLEX_DEPLOY_URL"] = public

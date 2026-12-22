@@ -18,7 +18,7 @@ VERDICTS = [("MEDIUM", "Medium"), ("GOOD", "Good"), ("ESSENTIAL", "Essential")]
 def cover(b, width: str = "100%") -> rx.Component:
     return rx.cond(
         b.cover != "",
-        rx.image(src=b.cover, width=width, aspect_ratio="2 / 3", object_fit="cover", border_radius="6px",
+        rx.image(src=b.big if width in ("160px", "170px") else b.cover, width=width, aspect_ratio="2 / 3", object_fit="cover", border_radius="6px",
                  loading="lazy", display="block", background="var(--gray-a3)"),
         rx.center(rx.text(b.title, size="1", weight="medium", text_align="center", color="var(--gray-11)"),
                   width=width, aspect_ratio="2 / 3", border_radius="6px", background="var(--gray-a3)",

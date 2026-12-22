@@ -113,3 +113,16 @@ class Picks(unittest.TestCase):
                          "Learned from 56 ratings · leans on themes · usually within 0.6★")
         self.assertIn("2 suggestions you rated: off by 0.4★",
                       _model_line({"films": 9, "error": 0.5, "track": {"rated": 2, "error": 0.4}}))
+
+
+class HobbyWeeks(unittest.TestCase):
+    def test_last_twelve_weeks_from_the_habit(self):
+        from personal_agent_app import hobbies_data
+        view = hobbies_data.analyze(sample.hobbies_bundle(), sample.bundle())
+        done = {h["name"]: h for g in view["groups"] for h in g["hobbies"]}
+        linked = [h for h in done.values() if h["habit_name"]]
+        self.assertTrue(linked)
+        for h in linked:
+            self.assertEqual(len(h["weeks"]), 12)
+            self.assertRegex(h["lately"], r"^\d+× in 30 days$")
+        self.assertEqual((done["Pottery"]["weeks"], done["Pottery"]["lately"]), ([], ""))

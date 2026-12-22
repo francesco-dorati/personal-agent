@@ -43,11 +43,13 @@ terminal version is on `tui`.
   "Approve all" / "Decline all" for a batch; a change that closes something or moves a
   date asks for an explicit yes. To change a proposal first, use "Edit in Notion": the
   preview then shows your version. Below: what was applied lately.
-- **Hobbies**: your Hobbies by status (active, want to try, paused), each with its
-  linked habit and how long since you did it (click it to open the habit), and its
-  goal; Reading, your Books by shelf (reading now, want to read, finished, abandoned)
-  with your verdicts; Movies, your latest films as posters (click the card for the Movies
-  page; a poster opens that film).
+- **Hobbies**: Movies and Books side by side, one line of posters and covers each (it scrolls
+  sideways; click the card for its page, a picture for that film or book). Under them the
+  hobbies you're active in, each with the last 12 weeks of the habit it's linked to (brighter:
+  more days), how long since the last time and how often in 30 days; click it for the habit.
+  Then "Want to try" and "Paused", as short lists.
+  Covers and posters load from the app's own copies (`pics.py`, in
+  `~/.cache/personal-agent-app/pics/`), fetched once from Open Library and TMDB.
 - **Books** (Hobbies → Books): what you're reading now with how far you are (page, percent,
   which day), your shelves as covers (Want to read, Finished, Abandoned), numbers (finished this
   year, pages read, pages on average, days to finish a book) and charts by year, verdict,

@@ -13,6 +13,7 @@ from .pages.simple import home, placeholder
 from .state import (AboutState, AppState, BooksState, HabitPage, HabitsState, HobbiesState, MoviesState,
                     ReviewState)
 from .guard import private_only
+from .pics import with_pictures
 from .theme import TAB
 
 HEAD = [
@@ -27,7 +28,7 @@ HEAD = [
     rx.el.link(rel="manifest", href="/manifest.json"),
     rx.el.link(rel="apple-touch-icon", href="/icons/apple-touch-icon.png"),
 ]
-app = rx.App(stylesheets=["/theme.css"], head_components=HEAD, api_transformer=private_only)
+app = rx.App(stylesheets=["/theme.css"], head_components=HEAD, api_transformer=lambda api: private_only(with_pictures(api)))
 LOAD = [AppState.load, HabitsState.load, AboutState.load, HobbiesState.load, ReviewState.load]
 
 app.add_page(home, route="/", title="Personal Agent", on_load=LOAD)

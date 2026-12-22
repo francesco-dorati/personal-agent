@@ -15,7 +15,7 @@ from typing import Any
 
 import reflex as rx
 
-from . import about_data, habits_data, icons, live, sample
+from . import about_data, habits_data, icons, live, pics, sample
 
 
 def _clock(ts: float) -> str:
@@ -216,6 +216,7 @@ class AppState(rx.State):
         yield MoviesState.load
         yield BooksState.load
         yield HobbiesState.sync_letterboxd(False)
+        yield HobbiesState.warm_pictures
         if missing:
             yield rx.toast.info(", ".join(missing), title="Not found in your workspace")
 
@@ -884,6 +885,14 @@ class HabitsState(AppState):
         yield HabitsState.load
 
     @rx.event(background=True)
+    async def warm_pictures(self):
+        """After a refresh: keep a copy of every cover and poster, so the pages open with them."""
+        rows = (live.load_cache("hobbies") or {}).get("rows") or {}
+        urls = [u for name, prop in (("Books", "Cover"), ("Movies", "Poster")) for r in rows.get(name) or []
+                for u in ((r.get("properties") or {}).get(prop) or []) if isinstance(u, str)]
+        await pics.warm(urls)
+
+    @rx.event(background=True)
     async def get_icons(self, names: list[str]):
         """Save Notion's icons on this computer (once), then draw them in the habits' colours."""
         if await icons.fetch(names):
@@ -1269,11 +1278,14 @@ class Hobby:
     habit_slug: str = ""
     habit_text: str = ""
     habit_scheme: str = "gray"
+    weeks: list[str] = dataclasses.field(default_factory=list)      # colour of each of the last 12 weeks
+    lately: str = ""
 
 
 @dataclasses.dataclass
 class HobbyGroup:
     title: str = ""
+    active: bool = False
     hobbies: list[Hobby] = dataclasses.field(default_factory=list)
 
 
@@ -1311,6 +1323,7 @@ class MovieCard:
     title: str = ""
     url: str = ""
     poster: str = ""
+    big: str = ""
     year_text: str = ""
     directors: str = ""
     countries: str = ""
@@ -1340,6 +1353,7 @@ class Pick:
     runtime_text: str = ""
     overview: str = ""
     poster: str = ""
+    big: str = ""
     link: str = ""
     likely: str = ""
     why: list[str] = dataclasses.field(default_factory=list)
@@ -1355,7 +1369,7 @@ def _pick(f: dict, where: str, i: int) -> "Pick":
                 directors=", ".join(f.get("directors") or []), genres=", ".join(f.get("genres") or []),
                 countries=", ".join(f.get("countries") or []), language=f.get("language") or "",
                 runtime_text=f"{runtime} min" if runtime else "", overview=f.get("overview") or "",
-                poster=f.get("poster") or "", link=f.get("link") or "",
+                poster=pics.small(f.get("poster")), big=pics.big(f.get("poster")), link=f.get("link") or "",
                 likely=f"{min(5.0, max(0.5, round(score * 2) / 2)):g}★" if isinstance(score, (int, float)) else "",
                 why=why, why_short=why[0] if why else "")
 
@@ -1416,7 +1430,8 @@ def _movies_bundle() -> dict:
 
 
 def _card(f: dict) -> "MovieCard":
-    return MovieCard(**{k: v for k, v in f.items() if k in MovieCard.__dataclass_fields__})
+    kept = {k: v for k, v in f.items() if k in MovieCard.__dataclass_fields__}
+    return MovieCard(**{**kept, "poster": pics.small(f["poster"]), "big": pics.big(f["poster"])})
 
 
 class HobbiesState(AppState):
@@ -1448,7 +1463,7 @@ class HobbiesState(AppState):
         if self.sample:
             view = hobbies_data.analyze(sample.hobbies_bundle(), sample.bundle())
         self.subtitle = view["subtitle"]
-        self.groups = [HobbyGroup(title=g["title"], hobbies=[
+        self.groups = [HobbyGroup(title=g["title"], active=g["title"] == "Active", hobbies=[
             Hobby(**{k: v for k, v in _face(h).items() if k in Hobby.__dataclass_fields__}) for h in g["hobbies"]])
                        for g in view["groups"]]
         self.shelves = [Shelf(title=s["title"], size=s["count"], books=[Book(**b) for b in s["books"]])
@@ -1458,11 +1473,19 @@ class HobbiesState(AppState):
         self.film_count, self.film_avg, self.film_month = view["film_count"], view["avg"], view["this_month"]
         self.per_month = view["per_month"]
         from . import movies_data
-        self.posters = [_card(f) for f in movies_data.films(_movies_bundle()) if f["poster"]][:10]
+        self.posters = [_card(f) for f in movies_data.films(_movies_bundle()) if f["poster"]][:14]
         wanted = [h["icon"] for g in view["groups"] for h in g["hobbies"] if h["icon_kind"] == "notion"]
         if icons.missing(wanted) and not self._icons_tried:
             self._icons_tried = True
             return HobbiesState.get_icons(wanted)
+
+    @rx.event(background=True)
+    async def warm_pictures(self):
+        """After a refresh: keep a copy of every cover and poster, so the pages open with them."""
+        rows = (live.load_cache("hobbies") or {}).get("rows") or {}
+        urls = [u for name, prop in (("Books", "Cover"), ("Movies", "Poster")) for r in rows.get(name) or []
+                for u in ((r.get("properties") or {}).get(prop) or []) if isinstance(u, str)]
+        await pics.warm(urls)
 
     @rx.event(background=True)
     async def get_icons(self, names: list[str]):
@@ -1995,6 +2018,7 @@ class BookCard:
     language: str = ""
     isbn: str = ""
     cover: str = ""
+    big: str = ""
     year_text: str = ""
     pages: int = 0
     page: int = 0
@@ -2037,6 +2061,7 @@ class BookPick:
     year_text: str = ""
     pages_text: str = ""
     cover: str = ""
+    big: str = ""
     link: str = ""
     rating_text: str = ""
     subjects: str = ""
@@ -2058,7 +2083,7 @@ def _book_card(b: dict) -> BookCard:
     return BookCard(
         id=b["id"], title=b["title"], url=b["url"], author=b["author"], status=b["status"], verdict=b["verdict"],
         verdict_raw=b["verdict_raw"], scheme=b["scheme"], category=b["category"], language=b["language"],
-        isbn=b["isbn"], cover=b["cover"], year_text=str(b["year"]) if b["year"] else "", pages=b["pages"] or 0,
+        isbn=b["isbn"], cover=pics.small(b["cover"]), big=pics.big(b["cover"]), year_text=str(b["year"]) if b["year"] else "", pages=b["pages"] or 0,
         page=b["page"] or 0, pct=b["pct"], progress=books_data.progress_text(b), subjects=", ".join(b["subjects"]),
         why=b["why"], started_text=b["started_text"], finished_text=b["finished_text"], since=since)
 
@@ -2069,7 +2094,7 @@ def _edition(d: dict) -> Edition:
                    authors=", ".join(authors) if isinstance(authors, list) else str(authors),
                    year_text=str(d.get("year") or ""), pages_text=f"{d['pages']} pages" if d.get("pages") else "",
                    publisher=d.get("publisher") or "", language=(d.get("language") or "").title(),
-                   subjects=", ".join(d.get("subjects") or []), cover=d.get("cover") or "")
+                   subjects=", ".join(d.get("subjects") or []), cover=pics.small(d.get("cover")))
 
 
 def _book_pick(b: dict, where: str, i: int, where_kind: str = "") -> BookPick:
@@ -2077,7 +2102,7 @@ def _book_pick(b: dict, where: str, i: int, where_kind: str = "") -> BookPick:
     authors = b.get("authors") or []
     return BookPick(key=f"{where}-{i}", book_id=b["key"] if where_kind == "shelf" else "", title=b.get("title") or "", authors=", ".join(a for a in authors if a),
                     year_text=str(b.get("year") or ""), pages_text=f"{b['pages']} pages" if b.get("pages") else "",
-                    cover=b.get("cover") or "", link=b.get("link") or "",
+                    cover=pics.small(b.get("cover")), big=pics.big(b.get("cover")), link=b.get("link") or "",
                     rating_text=f"{b['rating']:.1f}★ on Open Library" if b.get("rating") else "",
                     subjects=", ".join(b.get("subjects") or []), why_short=why[0] if why else "")
 
@@ -2145,7 +2170,7 @@ class BooksState(AppState):
         self._all = view["books"]
         self.reading = [c for c in cards if c.status == "Reading"]
         self.strip = (self.reading + [c for c in cards if c.status == "Finished"]
-                      + [c for c in cards if c.status not in ("Reading", "Finished")])[:12]
+                      + [c for c in cards if c.status not in ("Reading", "Finished")])
         self.shelves = [BookShelf(title=title, size=len(group), books=group) for key, title in books_data.SHELVES[1:]
                         for group in [[c for c in cards if c.status == key]]]
         for key in ("count", "finished", "this_year", "pages_read", "avg_pages", "avg_days", "want", "abandoned",
