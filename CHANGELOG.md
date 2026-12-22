@@ -19,6 +19,13 @@ Structure and behaviour changes that existing users need to apply.
   Catalogue proposals may create new Subjects/Language options (source "import"). Open
   Library answers are cached for a week in the state folder (openlibrary-cache.json).
 
+- `sync_letterboxd` now writes the changes from your own diary at once instead of proposing them.
+  Each still has its row in the Assistant Queue (APPLIED, "auto-approved"), and `revert` works.
+  Uncertain matches (a similar title, another year, a film found by name only) are still
+  proposed, and so is the whole-diary import. `LETTERBOXD_AUTO=0` brings approval back.
+- `movie_lists(limit?)` replaces `movie_suggestions` and `movie_feedback`: the unseen watchlist and
+  TMDB's top 500 as plain data. The taste model below is gone; choosing a film is left to the
+  assistant, from the user's ratings and request. Update the app together with the server.
 - `movie_suggestions` now ranks with a model that learns the user's taste: kernel ridge
   regression on their Movies ratings over what each film is made of (genres, TMDB keywords,
   director, writers, cast, cinematographer, composer, country, language, decade, length), its

@@ -140,6 +140,52 @@ class LetterboxdTests(unittest.TestCase):
         self.assertEqual(decode(page["properties"]["Genres"]), ["Drama", "War"])   # "War" is a new option
         self.assertEqual(decode(page["properties"]["Original Language"]), "Russian")
 
+    def auto(self, text=FEED, user=None, **env):
+        with mock.patch.dict(os.environ, {"TMDB_API_KEY": "", "PERSONAL_AGENT_ENV": "/nonexistent",
+                                          "LETTERBOXD_USER": "someone", **env}):
+            return letterboxd.sync(self.ws, user, fetcher=lambda u: text)
+
+    def movies(self):
+        return {decode(p["properties"]["Name"]): {k: decode(v) for k, v in p["properties"].items()}
+                for p in self.ws.pages_of(MOVIES)}
+
+    def test_own_diary_is_written_at_once(self):
+        out = self.auto()
+        self.assertTrue(out.startswith("Synced 3, 1 to review."), out[:200])
+        rows = {r["Name"]: r for r in self.queue()}
+        self.assertEqual(rows["Create Movies: Come and See"]["Status"], "APPLIED")
+        self.assertIn("auto-approved", rows["Create Movies: Come and See"]["Reason / Evidence"])
+        films = self.movies()
+        self.assertEqual(films["Come and See"]["Rating"], 4)
+        self.assertEqual(films["Paris, Texas"]["Rating"], 4.5)
+        # "The Odissey" is only similar to "The Odyssey": it waits, untouched
+        self.assertEqual(rows["Update Movies: The Odissey"]["Status"], "PENDING")
+        self.assertIn("The Odissey", films)
+        self.assertIn("already matches", self.auto())                       # nothing twice
+
+    def test_a_similar_title_or_another_year_is_not_overwritten(self):
+        self.ws.seed(MOVIES, Name="Alien", Rating=5, Year=1979, **{"Last Watched": {"start": "2026-01-01"}})
+        self.ws.seed(MOVIES, Name="Solaris", Rating=5, Year=1972, **{"Last Watched": {"start": "2026-01-01"}})
+        out = self.auto(feed(item("letterboxd-watch-20", "Aliens", 1986, "2026-12-20", 2.0, tmdb="679"),
+                             item("letterboxd-watch-21", "Solaris", 2002, "2026-12-21", 2.0, tmdb="2103")))
+        self.assertTrue(out.startswith("Synced 0, 2 to review."), out[:200])
+        self.assertEqual((self.movies()["Alien"]["Rating"], self.movies()["Solaris"]["Rating"]), (5, 5))
+
+    def test_first_watch_logs_the_habit_at_once(self):
+        habit = self.ws.seed(tp.HABITS, Name="Watch a new movie", Status="ACTIVE", Target=1,
+                             **{"Target per": "WEEK", "Type": "POSITIVE", "Measure": "CHECK"})
+        self.assertTrue(habit)
+        self.auto()
+        self.assertEqual(len(self.ws.pages_of(tp.LOGS)), 4)                  # one per first watch
+
+    def test_still_proposed(self):
+        self.assertIn("Proposed", self.auto(user="another"))                 # someone else's diary
+        self.assertTrue(all(r["Status"] == "PENDING" for r in self.queue()))
+
+    def test_turned_off(self):
+        self.assertIn("Proposed", self.auto(LETTERBOXD_AUTO="0"))
+        self.assertNotIn("Come and See", self.movies())
+
     def test_dry_run_writes_nothing(self):
         out = self.sync(dry_run=True)
         self.assertIn("Come and See", out)

@@ -23,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import books, calllog, domain, habits, letterboxd, proposals, review as review_mod, suggest, tools
+from . import books, calllog, domain, films, habits, letterboxd, proposals, review as review_mod, tools
 from .config import load_settings
 from .guide import guide_text
 from .notion_api import NotionError
@@ -442,12 +442,13 @@ def sync_letterboxd(
     user: Annotated[str | None, Field(description="Letterboxd username (or profile address); default LETTERBOXD_USER.")] = None,
     dry_run: Annotated[bool, Field(description="Show what would be proposed without creating queue rows.")] = False,
 ) -> str:
-    """Read the user's public Letterboxd diary (its RSS feed) and PROPOSE the Movies changes it
-    implies: films missing from Movies (Name, Rating, Last Watched, the review as Comment), and
-    for films already there whatever differs (rating, a later watch, the spelling of the name).
-    Only proposals: they wait in the Assistant Queue for the user's approval. Entries proposed
-    once (approved or declined) are not proposed again; a changed rating is a new entry.
-    Diary entries only, not lists."""
+    """Bring the user's public Letterboxd diary (its RSS feed) into Movies: films missing there
+    (Name, Rating, Last Watched, the review as Comment), what differs for the others (rating, a
+    later watch), and a habit log for a first watch. The user made this automatic: changes from
+    their own diary are written at once, with their history in the Assistant Queue (`revert` undoes
+    an update). Uncertain ones (a similar title, another year) are PROPOSED and wait for approval,
+    as is everything from another user's diary. The first line says "Synced N, M to review".
+    An entry handled once is not repeated; a changed rating is a new entry. Diary only, not lists."""
     return letterboxd.sync(_workspace(), user, dry_run)
 
 
@@ -458,7 +459,7 @@ def import_letterboxd(
     diary_csv: Annotated[str, Field(description="The text of diary.csv from Letterboxd's data export.")],
     reviews_csv: Annotated[str | None, Field(description="The text of reviews.csv from the same export (optional).")] = None,
     watchlist_csv: Annotated[str | None, Field(description="The text of watchlist.csv (optional): kept on the "
-                                                           "server for movie_suggestions, not written to Notion.")] = None,
+                                                           "server for movie_lists, not written to Notion.")] = None,
     dry_run: Annotated[bool, Field(description="Show what would be proposed (runs while you wait).")] = False,
 ) -> str:
     """For apps: the user's whole Letterboxd diary from its data export (Settings → Data →
@@ -467,7 +468,7 @@ def import_letterboxd(
     diary): the user reviews them in the Assistant Queue. Entries proposed before are skipped."""
     kept = ""
     if watchlist_csv and not dry_run:
-        kept = f" Watchlist: {suggest.save_watchlist(_workspace(), watchlist_csv)} films kept for suggestions."
+        kept = f" Watchlist: {films.save_watchlist(_workspace(), watchlist_csv)} films kept."
     entries = letterboxd.parse_export(diary_csv, reviews_csv)
     if not entries:
         return "That diary.csv has no entries." + kept
@@ -483,36 +484,18 @@ def import_letterboxd(
 @mcp.tool(annotations=READ_ONLY)
 @_safe
 @_logged
-def movie_suggestions(
-    mood: Annotated[str, Field(description="Optional: intense, light, mind-bending, romantic, scary or funny.")] = "",
-    max_runtime: Annotated[int | None, Field(description="Optional: longest runtime in minutes.")] = None,
-    limit: Annotated[int, Field(description="Films per row (at most 30).")] = 12,
+def movie_lists(
+    limit: Annotated[int, Field(description="Films per list (at most 500).")] = 100,
 ) -> str:
-    """What to watch next, as JSON `rows` (From your watchlist, Best matches for you, All-time
-    greats you haven't seen: from TMDB's 500 highest-rated films), each film with `score` (the rating the user
-    would likely give it) and `why` ("Like Happy Together (5★): Wong Kar-wai, Hong Kong"), plus
-    `model` (how many ratings it learned from, what it leans on, its typical error). A model of
-    the user's taste fitted on their Movies ratings: genres, themes (TMDB keywords), director,
-    writers, cast, cinematographer, composer, country, language, decade, length. Films already
-    in Movies or dismissed are left out. To pick a film with the user ("something intense
-    tonight"), choose from these and say why; don't invent films or plots. Read-only. The first
-    call can take a few minutes (TMDB answers are then cached for a week). Data from TMDB."""
-    data = suggest.suggestions(_workspace(), mood, max_runtime, max(1, min(limit, 30)))
-    return json.dumps(data, ensure_ascii=False)
-
-
-@mcp.tool(annotations=WRITES)
-@_safe
-@_logged
-def movie_feedback(
-    tmdb_id: Annotated[int, Field(description="The film's TMDB id (from movie_suggestions).")],
-    verdict: Annotated[str, Field(description='"not-for-me" (a dislike the suggestions learn from), '
-                                              '"seen" (left out) or "clear" (undo).')],
-    title: Annotated[str, Field(description="The film's title, for the record.")] = "",
-) -> str:
-    """For apps: the user's own verdict on a suggested film. Kept on the server (not in Notion):
-    the film leaves the suggestions, and "not-for-me" counts as a low rating for the model."""
-    return suggest.feedback(_workspace(), tmdb_id, verdict, title)
+    """Films the user hasn't seen, as JSON data, not advice: `watchlist` (their Letterboxd
+    watchlist, latest added first) and `top` (TMDB's 500 highest-rated films by rank, with how
+    many they have seen). When they ask what to watch, YOU choose: read their Movies ratings and
+    comments (find "Movies"), weigh what they asked for tonight, and draw on your own knowledge
+    of cinema, on these lists or beyond them (say when a film is from neither). Give a few
+    films with an honest reason each, not a list of similar titles; never name one they have
+    already seen as new, and don't invent films. Read-only. The first call can take a minute or
+    two. Data from TMDB."""
+    return json.dumps(films.lists(_workspace(), max(1, min(limit, 500))), ensure_ascii=False)
 
 
 @mcp.tool(annotations=READ_ONLY)

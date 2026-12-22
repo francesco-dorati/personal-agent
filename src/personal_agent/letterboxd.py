@@ -279,16 +279,23 @@ def _configured_user() -> str:
 def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
          fetcher: Callable[[str], str] | None = None, tmdb: Callable[..., dict] | None = None,
          entries: list[dict] | None = None, progress: Callable[[str], None] | None = None) -> str:
-    """Propose the Movies changes your Letterboxd diary implies (nothing is written). `tmdb`
+    """The Movies changes your Letterboxd diary implies. For your own diary (LETTERBOXD_USER) they
+    are written at once, with their history in the queue, except the uncertain ones (a film
+    matched by a similar title, another year, or by name only), which are proposed. Everything is
+    only proposed for the whole-diary import, for another user's diary, and with
+    LETTERBOXD_AUTO=0. `tmdb`
     replaces the TMDB requests (tests); without it, TMDB is used when TMDB_API_KEY is set.
     `entries` (from parse_export) replaces the feed: the whole diary from Letterboxd's export."""
+    auto = entries is None and not proposals.worker_mode() and _automatic()
     if entries is None:
-        user = (user or _configured_user()).strip().strip("/")
+        own = _configured_user().strip().strip("/")
+        user = (user or own).strip().strip("/")
         user = re.sub(r"^https?://(www\.)?letterboxd\.com/", "", user).split("/")[0]
         if not user:
             raise QueryError("No Letterboxd username: pass `user`, or set LETTERBOXD_USER in the server's .env.")
         if not USER_OK.match(user):
             raise QueryError(f"'{user}' doesn't look like a Letterboxd username.")
+        auto = auto and user.lower() == re.sub(r"^https?://(www\.)?letterboxd\.com/", "", own).split("/")[0].lower()
         entries = parse((fetcher or fetch)(user))
         where = f"letterboxd.com/{user}"
     else:
@@ -495,6 +502,8 @@ def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
                            "new_options": True},
                           f"- {row['name']}: " + ", ".join(sorted(props)) + f" ({how})", [f"fill:{row['id']}"]))
 
+    if auto and not dry_run:
+        return _write(ws, items, rows, entries, where, bool(get))
     real = [(c, line, k) for c, line, k in items if c]
     if not real:
         if not entries:
@@ -516,6 +525,59 @@ def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
         if progress:
             progress(f"{min(start + size, len(real))} of {len(real)} changes proposed")
     return "\n\n".join(outputs)
+
+
+def _automatic() -> bool:
+    return (_env("LETTERBOXD_AUTO") or "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _write(ws: Workspace, items: list[tuple[dict, str, list[str]]], rows: list[dict], entries: list[dict],
+           where: str, tmdb: bool) -> str:
+    """Write the sure changes, propose the uncertain ones. First line: "Synced N, M to review."."""
+    names = {r["id"]: r for r in rows}
+    years: dict[str, set[int]] = {}
+    for e in entries:
+        if str(e.get("year", "")).isdigit():
+            years.setdefault(_key(e["title"]), set()).add(int(e["year"]))
+
+    def sure(change: dict, line: str) -> bool:
+        row = names.get(change.get("item"))
+        if row is None:
+            return True                                    # a new film, or a habit log
+        found = years.get(_key(row["name"]))
+        if not found or line.endswith("check it)"):
+            return False                                   # only a similar title, or not in the diary
+        try:
+            return row["year"] in (None, "") or any(abs(int(row["year"]) - y) <= 1 for y in found)
+        except (TypeError, ValueError):
+            return True
+
+    quiet = [k for c, _, ks in items if not c for k in ks]
+    groups = {True: [], False: []}
+    for c, line, ks in items:
+        if c:
+            groups[sure(c, line)].append((c, line, ks))
+    first = groups[True] or groups[False]
+    if not first:
+        return f"Letterboxd: Movies already matches {where} ({len(entries)} diary entries)."
+    first[0] = (first[0][0], first[0][1], first[0][2] + quiet)
+    written, tried, details_ = 0, len(groups[True]), []
+    for is_sure in (True, False):
+        for start in range(0, len(groups[is_sure]), proposals.MAX_CHANGES):
+            chunk = groups[is_sure][start:start + proposals.MAX_CHANGES]
+            reason = (f"From your Letterboxd diary ({where})" + (" and TMDB (themoviedb.org)" if tmdb else "")
+                      + (":\n" if is_sure else ", to check: is it the same film?\n")
+                      + "\n".join(line for _, line, _ in chunk)
+                      + f"\n[letterboxd: {', '.join(k for _, _, ks in chunk for k in ks)}]")
+            changes = [c for c, _, _ in chunk]
+            if is_sure:
+                n, text = proposals.write_synced(ws, changes, reason, PROPOSED_BY)
+                written += n
+            else:
+                text = proposals.propose(ws, changes, reason, source="import", proposed_by=PROPOSED_BY)
+            details_.append(text)
+    head = f"Synced {written}, {len(groups[False])} to review" + (f", {tried - written} failed" if tried > written else "")
+    return "\n\n".join([head + ".", *details_])
 
 
 # -- the background import's status ------------------------------------------------------------

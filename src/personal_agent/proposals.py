@@ -730,6 +730,23 @@ def record(ws: Workspace, changes: list[dict], reason: str, source: str = "me",
     return "\n".join(["Written directly (habit logs and check-ins the user reported need no approval).",
                       result, "", *undo])
 
+
+def write_synced(ws: Workspace, changes: list[dict], reason: str, proposed_by: str) -> tuple[int, str]:
+    """Write changes the user turned automatic (their own diary, synced) at once, with the same
+    history as an approved one: queue rows created APPROVED and applied, undone with `revert`.
+    Returns (how many were written, what happened). A change that needs explicit confirmation, or
+    any in worker mode, is refused: propose it instead."""
+    _no_worker("write")
+    prepared = _validate(ws, changes, reason, "import")
+    if any(p["guard"] or p["body"] or approval_level(p["db"]) == "context" for p in prepared):
+        raise QueryError("One of these changes needs the user's approval.")
+    batch, created = _enqueue(ws, prepared, reason + "\n[auto-approved: the user made this sync automatic]", "import",
+                              proposed_by, status="APPROVED", direct=True)
+    result = apply(ws, batch=batch)
+    failed = sum(1 for line in result.splitlines() if re.match(r"#\d+ FAILED", line))
+    return len(created) - failed, result
+
+
 # -- reading queue rows -----------------------------------------------------------------
 def _read_row(page: dict) -> dict:
     values = {name: decode(prop) for name, prop in page["properties"].items()}

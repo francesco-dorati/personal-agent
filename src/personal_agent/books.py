@@ -472,7 +472,7 @@ def _resolve(cache: Callable[..., dict], title: str, author: str) -> dict:
 def suggestions(ws: Workspace, limit: int = 12, get: Callable[..., dict] | None = None) -> dict:
     """Three rows: your Want to read shelf, more by the authors you rated highest, and well-loved
     books in the subjects of the books you liked; each film-like entry with `why`."""
-    from .suggest import Cache
+    from .films import Cache
     cache = Cache(ws, get or ol_get, name="openlibrary-cache.json")
     try:
         _, _, rows = _books(ws)
