@@ -2,9 +2,9 @@
 
 The Notion side of the system: the page tree and the databases the assistant expects.
 
-- **[Blank template](BLANK_TEMPLATE_LINK)**: the one to duplicate. Start with its
+- **[Blank template](https://personal-assistant-template.notion.site/Personal-Agent-Blank-template-43e3920e80bd811c9062fa7aef8f0070)**: the one to duplicate. Start with its
   "Start here" page.
-- **[Example](EXAMPLE_TEMPLATE_LINK)**: the same structure filled in for an invented person,
+- **[Example](https://personal-assistant-template.notion.site/Personal-Agent-Example-invented-data-43e3920e80bd81a394b4fba1cef206a5)**: the same structure filled in for an invented person,
   to see what goes where.
 
 To set up your copy, follow [QUICKSTART.md](../QUICKSTART.md).

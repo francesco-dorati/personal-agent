@@ -14,9 +14,11 @@ You need a Notion account and a Claude account. Then pick a path at step 3:
 
 ## 1. Copy the Notion template
 
-1. Open the [blank template](BLANK_TEMPLATE_LINK) and click **Duplicate**. Duplicate it
-   once: a second copy in the same workspace can't have the same short IDs.
-2. To see what a filled one looks like, open the [example](EXAMPLE_TEMPLATE_LINK). The
+1. Open the [blank template](https://personal-assistant-template.notion.site/Personal-Agent-Blank-template-43e3920e80bd811c9062fa7aef8f0070)
+   and click the **Duplicate** icon at the top right (two overlapping squares). Sign in to
+   Notion if it asks. Duplicate it once: a second copy in the same workspace can't have the
+   same short IDs.
+2. To see what a filled one looks like, open the [example](https://personal-assistant-template.notion.site/Personal-Agent-Example-invented-data-43e3920e80bd81a394b4fba1cef206a5). The
    person in it is invented. Look at it in the browser; you don't need to duplicate it.
 
 The top page of your copy is your **root page**. You can rename it.
