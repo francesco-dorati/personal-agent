@@ -271,30 +271,22 @@ def review_bundle(today: dt.date | None = None) -> dict:
 
 # ── Suggestions ────────────────────────────────────────────────────────────
 
-def suggestions() -> dict:
-    """Real films, shaped as the server's movie_suggestions returns them."""
-    def film(tmdb, title, year, director, genres, runtime, why, score, overview, votes=5000):
-        return {"tmdb": tmdb, "title": title, "year": year, "directors": [director], "genres": genres,
-                "countries": [], "language": "", "runtime": runtime, "vote": 7.8, "votes": votes,
-                "overview": overview, "poster": "", "link": "", "score": score, "base": score, "why": why}
-    perfect = film(1, "Perfect Days", 2023, "Wim Wenders", ["Drama"], 124,
-                   ["Like Paris, Texas (5★): Wim Wenders, Drama"], 4.4,
-                   "A Tokyo toilet cleaner finds quiet joy in his routines.")
-    stalker = film(2, "Stalker", 1979, "Andrei Tarkovsky", ["Drama", "Science Fiction"], 162,
-                   ["Like Solaris (4.5★): Andrei Tarkovsky"], 4.1, "A guide leads two men through the Zone.")
-    close = film(3, "Close-Up", 1990, "Abbas Kiarostami", ["Drama"], 98, ["Like Taste of Cherry (4.5★): Drama"],
-                 4.3, "A man is tried for impersonating a famous film director.", 900)
-    ran = film(4, "Ran", 1985, "Akira Kurosawa", ["War", "Drama"], 162, ["Like Come and See (5★): War"], 4.3,
-               "An ageing warlord divides his kingdom among his three sons.")
-    tokyo = film(5, "Tokyo Story", 1953, "Yasujirō Ozu", ["Drama"], 136, ["Like Late Spring (4.5★): Drama"], 4.2,
-                 "An elderly couple visit their busy grown-up children in Tokyo.", 1100)
+def film_lists() -> dict:
+    """Real films, shaped as the server's movie_lists returns them."""
+    def film(title, year, director, genres, runtime, overview, **extra):
+        return {"title": title, "year": year, "directors": [director] if director else [], "genres": genres,
+                "runtime": runtime, "overview": overview, "poster": "", "link": "", **extra}
     return {
-        "rows": [{"title": "From your watchlist", "kind": "watchlist", "films": [perfect, stalker]},
-                 {"title": "Best matches for you", "kind": "best", "films": [close, ran]},
-                 {"title": "All-time greats you haven't seen", "kind": "canon", "films": [tokyo]}],
-        "model": {"films": 56, "mean": 4.07, "leans_on": "themes", "error": 0.6, "baseline_error": 0.7,
-                  "track": {"rated": 0, "error": None}},
-        "watchlist_size": 2}
+        "watchlist": [film("Perfect Days", 2023, "Wim Wenders", ["Drama"], 124,
+                           "A Tokyo toilet cleaner finds quiet joy in his routines.", added="2026-11-02"),
+                      film("Stalker", 1979, "Andrei Tarkovsky", ["Drama", "Science Fiction"], 162,
+                           "A guide leads two men through the Zone.", added="2026-09-14")],
+        "watchlist_size": 2,
+        "top": {"name": "TMDB top 500", "size": 500, "seen": 31, "films": [
+            film("Ran", 1985, "", ["War", "Drama"], None,
+                 "An ageing warlord divides his kingdom among his three sons.", rank=112),
+            film("Tokyo Story", 1953, "", ["Drama"], None,
+                 "An elderly couple visit their busy grown-up children in Tokyo.", rank=140)]}}
 
 
 def book_suggestions() -> dict:

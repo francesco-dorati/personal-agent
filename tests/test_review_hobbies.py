@@ -97,22 +97,27 @@ class Movies(unittest.TestCase):
         self.assertEqual(movies_data.analyze({"rows": rows}, TODAY)["genres"], [{"name": "Drama", "films": 1}])
 
 
-class Picks(unittest.TestCase):
-    def test_a_suggestion_as_the_page_shows_it(self):
-        from personal_agent_app.state import _pick
-        p = _pick(sample.suggestions()["rows"][1]["films"][1], "r1", 1)
-        self.assertEqual((p.title, p.year_text, p.directors, p.runtime_text, p.tmdb),
-                         ("Ran", "1985", "Akira Kurosawa", "162 min", 4))
-        self.assertEqual((p.likely, p.why_short), ("4.5★", "Like Come and See (5★): War"))
+class FilmLists(unittest.TestCase):
+    def test_lists_as_the_page_shows_them(self):
+        from personal_agent_app.state import _film_rows, _pick
+        watch, top = _film_rows(sample.film_lists())
+        self.assertEqual((watch["title"], watch["note"]), ("Your watchlist", "2 to see"))
+        self.assertEqual((top["title"], top["note"]), ("TMDB top 500", "you've seen 31 of 500"))
+        p = _pick(watch["films"][0], "r0", 0)
+        self.assertEqual((p.title, p.directors, p.runtime_text, p.note),
+                         ("Perfect Days", "Wim Wenders", "124 min", "added 2 Nov 2026"))
+        self.assertEqual(_pick(top["films"][0], "r1", 0).note, "#112")
 
-    def test_rows_and_model_line(self):
-        from personal_agent_app.state import _model_line, _rows
-        self.assertEqual([r["title"] for r in _rows({"watchlist": [], "new": []})],
-                         ["From your watchlist", "New for you"])                  # an older server
-        self.assertEqual(_model_line(sample.suggestions()["model"]),
-                         "Learned from 56 ratings · leans on themes · usually within 0.6★")
-        self.assertIn("2 suggestions you rated: off by 0.4★",
-                      _model_line({"films": 9, "error": 0.5, "track": {"rated": 2, "error": 0.4}}))
+    def test_what_a_sync_did(self):
+        from personal_agent_app.state import _synced
+        self.assertEqual(_synced("Synced 3, 1 to review.\n\nApplied 3 of 3."), (3, 1, 0))
+        self.assertEqual(_synced("Synced 2, 0 to review, 1 failed."), (2, 0, 1))
+        self.assertEqual(_synced("Proposed 4 change(s) in batch B-1."), (0, 4, 0))
+        self.assertEqual(_synced("Letterboxd: Movies already matches"), (0, 0, 0))
+
+    def test_no_lists_yet(self):
+        from personal_agent_app.state import _film_rows
+        self.assertEqual([r["title"] for r in _film_rows({})], ["Your watchlist"])
 
 
 class HobbyWeeks(unittest.TestCase):

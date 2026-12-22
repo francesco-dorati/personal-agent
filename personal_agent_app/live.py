@@ -260,18 +260,9 @@ async def fetch_item(item: str) -> dict | None:
         raise ServerError(_short(_leaf(err))) from None
 
 
-async def movie_suggestions(mood: str = "", max_runtime: int | None = None, limit: int = 12) -> dict:
-    """What to watch next (the server's movie_suggestions): {rows, model, watchlist_size}."""
-    args: dict = {"limit": limit}
-    if mood:
-        args["mood"] = mood
-    if max_runtime:
-        args["max_runtime"] = max_runtime
-    text = await _write("movie_suggestions", args, "The server couldn't suggest films")
-    try:
-        return json.loads(text)
-    except ValueError:
-        raise ServerError("The server's suggestions were not JSON") from None
+async def movie_lists(limit: int = 100) -> dict:
+    """Films you haven't seen: {watchlist, watchlist_size, top: {name, size, seen, films}}."""
+    return await _read_json("movie_lists", {"limit": limit}, "The server couldn't get the film lists")
 
 
 # ── books ─────────────────────────────────────────────────────────────
@@ -315,13 +306,6 @@ async def fill_books() -> str:
 
 async def book_suggestions(limit: int = 12) -> dict:
     return await _read_json("book_suggestions", {"limit": limit}, "The server couldn't suggest books")
-
-
-async def movie_feedback(tmdb: int, verdict: str, title: str = "") -> str:
-    """The user's verdict on a suggested film: "not-for-me" (left out, and the model learns from
-    it), "seen" (left out) or "clear"."""
-    return await _write("movie_feedback", {"tmdb_id": tmdb, "verdict": verdict, "title": title},
-                        "The server couldn't note that")
 
 
 async def import_letterboxd(diary_csv: str, reviews_csv: str = "", watchlist_csv: str = "") -> str:

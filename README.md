@@ -68,19 +68,15 @@ terminal version is on `tui`.
   hours watched, average length, films this month and rewatches; charts by month, by your
   rating, genre and decade, and your directors. Click a poster for the film's window: its
   details, when you watched it (first watch or rewatch), your comment and the notes on its
-  Notion page. "Sync Letterboxd" brings your latest diary entries; "Import whole diary" takes
-  Letterboxd's data export (Settings → Data → Export) for everything before. Both only propose:
-  the changes wait in To review. "What to watch next" (from the server's `movie_suggestions`):
-  films from your Letterboxd watchlist (kept on the server when you import the export) and new
-  ones from TMDB, in three rows (your watchlist, best matches, and all-time greats you haven't
-  seen, from TMDB's 500 highest-rated films), at the bottom of the page. A model fitted on your ratings ranks them
-  and says why; it refits as you rate, and "Not for me" in a film's window teaches it ("Seen
-  it" only leaves the film out). Filters for mood (intense, light, mind-bending, romantic,
-  funny), under 2 hours, and genre. "All films" shows the
-  first rows, with Show all. "Sync from Letterboxd" (and, quietly, every refresh at
-  most every 6 hours) asks the server's `sync_letterboxd` for the Movies changes your
-  Letterboxd diary implies: they arrive in To review, nothing is written until you
-  approve. The server needs `LETTERBOXD_USER` in its .env; with `TMDB_API_KEY` too, the
+  Notion page. "Sync Letterboxd" (and, quietly, every
+  refresh, at most hourly) writes your latest diary entries to Movies at once, with a habit log
+  for a first watch; only uncertain matches (a similar title, another year) wait in To review.
+  "Import whole diary" takes Letterboxd's data export (Settings → Data → Export) for everything
+  before; that one proposes, in To review. "To watch", at the
+  bottom (from the server's `movie_lists`): your Letterboxd watchlist (as of the last export you
+  imported) and TMDB's 500 highest-rated films, with how many you've seen; plain lists, filtered
+  by genre. The app doesn't recommend films: ask the assistant, which can use the same lists. "All films" shows the
+  first rows, with Show all. The server needs `LETTERBOXD_USER` in its .env; with `TMDB_API_KEY` too, the
   films come with year, director, country, runtime, genres, language and poster, and the
   Movies list shows the poster and "year · director · runtime".
 - **About me**: who you are, your four directions, what matters (priorities by

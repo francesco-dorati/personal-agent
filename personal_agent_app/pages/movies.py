@@ -30,7 +30,7 @@ def header() -> rx.Component:
                                                           text_overflow="ellipsis")),
             rx.button(rx.icon("refresh-cw", size=13), "Sync Letterboxd", size="2", variant="soft",
                       color_scheme="gray", loading=HobbiesState.syncing, on_click=HobbiesState.sync_letterboxd(True),
-                      title="Your latest diary entries: new films and ratings go to To review"),
+                      title="Your latest diary entries, saved to Notion at once; uncertain matches wait in To review"),
             rx.button(rx.icon("upload", size=13), "Import whole diary", size="2", variant="soft",
                       color_scheme="gray", on_click=s.set_import_open(True)),
             align="center", spacing="3", width="100%", class_name="pa-head"),
@@ -223,20 +223,6 @@ def film_window() -> rx.Component:
         open=s.film_open, on_open_change=s.set_film_open)
 
 
-MOODS = [("intense", "Intense"), ("light", "Light"), ("mind-bending", "Mind-bending"), ("romantic", "Romantic"),
-         ("funny", "Funny")]
-
-
-def mood_chip(key: str, label: str) -> rx.Component:
-    on = MoviesState.picks_mood == key
-    return rx.box(rx.text(label, size="1", weight=rx.cond(on, "medium", "regular")),
-                  padding="4px 11px", border_radius="999px", cursor="pointer",
-                  background=rx.cond(on, "var(--gray-a5)", "transparent"),
-                  border=rx.cond(on, "1px solid var(--gray-a7)", f"1px solid {C['line']}"),
-                  color=rx.cond(on, "var(--gray-12)", "var(--gray-11)"), _hover={"background": "var(--gray-a4)"},
-                  on_click=MoviesState.set_mood(key))
-
-
 def pick_tile(p: Pick) -> rx.Component:
     return rx.vstack(
         rx.box(rx.cond(p.poster != "",
@@ -254,14 +240,14 @@ def pick_tile(p: Pick) -> rx.Component:
         rx.text(p.year_text + rx.cond((p.year_text != "") & (p.directors != ""), " · ", "") + p.directors,
                 size="1", color="var(--gray-10)", white_space="nowrap", overflow="hidden",
                 text_overflow="ellipsis", width="100%"),
-        rx.text(p.why_short, size="1", color=C["rose"], white_space="nowrap", overflow="hidden",
-                text_overflow="ellipsis", width="100%"),
+        rx.text(p.note, size="1", color="var(--gray-9)", white_space="nowrap"),
         spacing="1", width="128px", flex_shrink="0", cursor="pointer", on_click=MoviesState.open_pick(p.key))
 
 
 def pick_row(row) -> rx.Component:
     return rx.vstack(
-        rx.text(row.title, size="2", weight="bold", color="var(--gray-11)"),
+        rx.hstack(rx.text(row.title, size="2", weight="bold", color="var(--gray-11)"),
+                  rx.text(row.note, size="1", color="var(--gray-9)"), align="baseline", spacing="2"),
         rx.cond(row.picks.length() > 0,
                 rx.hstack(rx.foreach(row.picks, pick_tile), spacing="4", overflow_x="auto", width="100%",
                           padding_bottom="8px", align="start", class_name="pa-scroll"),
@@ -279,34 +265,23 @@ def genre_chip(g) -> rx.Component:
                   on_click=MoviesState.set_picks_genre(g))
 
 
-def what_to_watch() -> rx.Component:
-    """Suggestions in rows (watchlist, best matches, because you loved…, hidden gems…), ranked by a
-    model of your taste that learns from your ratings and from "not for me"."""
+def lists() -> rx.Component:
+    """Films you haven't seen, as they are: your watchlist and the top 500. No recommendations."""
     s = MoviesState
-    short = rx.box(rx.text("Under 2h", size="1"), padding="4px 11px", border_radius="999px", cursor="pointer",
-                   background=rx.cond(s.picks_short, "var(--gray-a5)", "transparent"),
-                   border=rx.cond(s.picks_short, "1px solid var(--gray-a7)", f"1px solid {C['line']}"),
-                   on_click=s.toggle_short)
     return card(rx.vstack(
         rx.hstack(
-            rx.vstack(card_title("What to watch next"),
-                      rx.text(rx.cond(s.picks_model != "", s.picks_model, "Ranked by what your ratings say you like"),
-                              size="1", color="var(--gray-10)"),
-                      spacing="1"),
-            rx.spacer(),
+            card_title("To watch"), rx.spacer(),
             rx.cond(s.picks_loading, rx.hstack(rx.spinner(size="1"),
-                                               rx.text("Looking…", size="1", color="var(--gray-10)"),
+                                               rx.text("Updating…", size="1", color="var(--gray-10)"),
                                                spacing="2", align="center")),
             rx.icon_button(rx.icon("refresh-cw", size=14), size="1", variant="ghost", color_scheme="gray",
-                           on_click=s.fetch_picks, title="Suggest again", disabled=s.picks_loading),
+                           on_click=s.fetch_picks, title="Update the lists", disabled=s.picks_loading),
             align="center", width="100%"),
-        rx.hstack(*[mood_chip(k, label) for k, label in MOODS], short, spacing="2", wrap="wrap"),
         rx.cond(s.picks_genres.length() > 0,
-                rx.hstack(rx.text("Genre", size="1", color="var(--gray-9)"), rx.foreach(s.picks_genres, genre_chip),
-                          spacing="1", wrap="wrap", align="center")),
+                rx.hstack(rx.foreach(s.picks_genres, genre_chip), spacing="1", wrap="wrap", align="center")),
         rx.cond(s.picks_note != "", rx.text(s.picks_note, size="1", color=C["amber"])),
         rx.foreach(s.pick_rows, pick_row),
-        spacing="4", width="100%"), width="100%", border_top="3px solid", border_top_color=C["rose"])
+        spacing="4", width="100%"), width="100%")
 
 
 def pick_window() -> rx.Component:
@@ -324,12 +299,6 @@ def pick_window() -> rx.Component:
                           rx.text(p.year_text + rx.cond(p.directors != "", " · " + p.directors, "")
                                   + rx.cond(p.runtime_text != "", " · " + p.runtime_text, ""),
                                   size="2", color="var(--gray-11)"), spacing="1"),
-                rx.cond(p.likely != "", rx.hstack(rx.text("You'd likely give it", size="2", color="var(--gray-10)"),
-                                                  rx.text(p.likely, size="3", weight="bold", color=C["amber"]),
-                                                  spacing="2", align="baseline")),
-                rx.vstack(rx.foreach(p.why, lambda w: rx.hstack(rx.icon("sparkles", size=13, color=C["rose"]),
-                                                                rx.text(w, size="2"), spacing="2", align="center")),
-                          spacing="1"),
                 rx.cond(p.overview != "", rx.text(p.overview, size="2", color="var(--gray-11)")),
                 rx.vstack(fact("Genres", p.genres), fact("Country", p.countries), fact("Language", p.language),
                           spacing="2", width="100%"),
@@ -339,14 +308,6 @@ def pick_window() -> rx.Component:
                                                         href=p.link, is_external=True, color="var(--gray-11)",
                                                         underline="none")),
                           rx.spacer(),
-                          rx.cond(p.tmdb != 0, rx.hstack(
-                              rx.button(rx.icon("eye", size=14), "Seen it", size="2", variant="ghost",
-                                        color_scheme="gray", on_click=s.dismiss_pick("seen"),
-                                        title="Leave it out of suggestions"),
-                              rx.button(rx.icon("thumbs-down", size=14), "Not for me", size="2", variant="ghost",
-                                        color_scheme="gray", on_click=s.dismiss_pick("not-for-me"),
-                                        title="Leave it out, and suggest fewer films like it"),
-                              spacing="2")),
                           rx.dialog.close(rx.button("Close", size="2", variant="soft", color_scheme="gray")),
                           width="100%", align="center", spacing="3"),
                 spacing="4", flex="1", min_width="0"),
@@ -365,5 +326,5 @@ def movies() -> rx.Component:
         stats(),
         grid(),
         charts(),
-        what_to_watch(),
+        lists(),
     )

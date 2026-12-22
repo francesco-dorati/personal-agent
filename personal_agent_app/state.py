@@ -1348,7 +1348,7 @@ class MovieCard:
 
 @dataclasses.dataclass
 class Pick:
-    """A suggested film."""
+    """A film you haven't seen, from one of the lists."""
     key: str = ""
     tmdb: int = 0
     title: str = ""
@@ -1362,55 +1362,47 @@ class Pick:
     poster: str = ""
     big: str = ""
     link: str = ""
-    likely: str = ""
-    why: list[str] = dataclasses.field(default_factory=list)
-    why_short: str = ""
+    note: str = ""                                    # "#12", or when you added it
 
 
 def _pick(f: dict, where: str, i: int) -> "Pick":
     year = f.get("year")
     runtime = f.get("runtime")
-    score = f.get("score")
-    why = [str(w) for w in f.get("why") or []]
+    note = f"#{f['rank']}" if f.get("rank") else f"added {_added(f['added'])}" if f.get("added") else ""
     return Pick(key=f"{where}-{i}", tmdb=int(f.get("tmdb") or 0), title=f.get("title") or "", year_text=str(year) if year else "",
                 directors=", ".join(f.get("directors") or []), genres=", ".join(f.get("genres") or []),
                 countries=", ".join(f.get("countries") or []), language=f.get("language") or "",
                 runtime_text=f"{runtime} min" if runtime else "", overview=f.get("overview") or "",
                 poster=pics.small(f.get("poster")), big=pics.big(f.get("poster")), link=f.get("link") or "",
-                likely=f"{min(5.0, max(0.5, round(score * 2) / 2)):g}★" if isinstance(score, (int, float)) else "",
-                why=why, why_short=why[0] if why else "")
+                note=note)
+
+
+def _added(day: str) -> str:
+    try:
+        return time.strftime("%-d %b %Y", time.strptime(day[:10], "%Y-%m-%d"))
+    except ValueError:
+        return day
 
 
 @dataclasses.dataclass
 class PickRow:
-    """One row of suggestions: "From your watchlist", "Because you loved …", "Hidden gems"…"""
+    """One list: your watchlist, or the top 500."""
     title: str = ""
     kind: str = ""
+    note: str = ""
     picks: list[Pick] = dataclasses.field(default_factory=list)
 
 
-def _model_line(m: dict) -> str:
-    """'Learned from 55 ratings · leans on themes · usually within 0.6★'."""
-    if not m or not m.get("films"):
-        return ""
-    parts = [f"Learned from {m['films']} ratings"]
-    if m.get("leans_on") and m["leans_on"] != "balanced":
-        parts.append(f"leans on {m['leans_on']}")
-    if m.get("error") is not None:
-        parts.append(f"usually within {m['error']:.1f}★")
-    track = m.get("track") or {}
-    if track.get("rated"):
-        parts.append(f"{track['rated']} suggestion{'s' if track['rated'] != 1 else ''} you rated: "
-                     f"off by {track['error']:.1f}★")
-    return " · ".join(parts)
-
-
-def _rows(data: dict) -> list[dict]:
-    """The server's rows; older servers sent only watchlist and new."""
-    if data.get("rows"):
-        return data["rows"]
-    return [{"title": "From your watchlist", "kind": "watchlist", "films": data.get("watchlist") or []},
-            {"title": "New for you", "kind": "best", "films": data.get("new") or []}]
+def _film_rows(data: dict) -> list[dict]:
+    """The server's movie_lists as rows: the watchlist (latest added first), the top list (by rank)."""
+    top = data.get("top") or {}
+    watch = data.get("watchlist") or []
+    rows = [{"title": "Your watchlist", "kind": "watchlist", "films": watch,
+             "note": f"{data.get('watchlist_size', len(watch))} to see" if watch else ""}]
+    if top.get("films"):
+        rows.append({"title": top.get("name") or "Top 500", "kind": "top", "films": top["films"],
+                     "note": f"you've seen {top.get('seen', 0)} of {top.get('size', 0)}"})
+    return rows
 
 
 @dataclasses.dataclass
@@ -1434,6 +1426,15 @@ def _export_file(z, name: str) -> str:
 def _movies_bundle() -> dict:
     saved = live.load_cache("hobbies") if live.configured() else None
     return saved if saved and (saved.get("rows") or {}).get("Movies") else sample.hobbies_bundle()
+
+
+def _synced(message: str) -> tuple[int, int, int]:
+    """(written, waiting in To review, failed) from the server's sync answer; servers that only
+    propose say "Proposed N change(s)"."""
+    m = re.match(r"Synced (\d+), (\d+) to review(?:, (\d+) failed)?", message)
+    if m:
+        return int(m[1]), int(m[2]), int(m[3] or 0)
+    return 0, sum(int(n) for n in re.findall(r"^Proposed (\d+) change", message, re.M)), 0
 
 
 def _card(f: dict) -> "MovieCard":
@@ -1502,15 +1503,16 @@ class HobbiesState(AppState):
 
     @rx.event(background=True)
     async def sync_letterboxd(self, asked: bool = True):
-        """Letterboxd → Movies, as proposals in To review. On its own after a refresh (at most
-        every 6 hours, quietly), or when you press Sync."""
+        """Letterboxd → Movies. The server writes your diary's changes at once; only uncertain
+        matches wait in To review. On its own after a refresh (at most hourly, quietly), or when
+        you press Sync."""
         async with self:
             if self.syncing or not live.configured():
                 if asked and not live.configured():
                     yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             last = (live.load_cache("letterboxd") or {}).get("at", 0)
-            if not asked and time.time() - last < 6 * 3600:
+            if not asked and time.time() - last < 3600:
                 return
             self.syncing = True
         try:
@@ -1519,27 +1521,31 @@ class HobbiesState(AppState):
         except live.ServerError as err:
             message, ok = str(err), False
         live.save_cache("letterboxd", {"at": time.time(), "message": message[:500], "ok": ok})
-        proposed = ok and message.startswith("Proposed")
-        n = message.split()[1] if proposed and len(message.split()) > 1 else ""
+        written, waiting, failed = _synced(message) if ok else (0, 0, 0)
         when = time.strftime("%-d %b, %H:%M")
         async with self:
             self.syncing = False
-            self.sync_note = (f"Synced {when} · {n} to review" if proposed else f"Synced {when}" if ok
-                              else "Couldn't sync")
-        if proposed:
-            n = message.split()[1] if len(message.split()) > 1 else ""
-            yield rx.toast.success("Waiting in To review for your approval", title=f"Letterboxd: {n} change(s)")
+            self.sync_note = "Couldn't sync" if not ok else f"Synced {when}" + (
+                f" · {waiting} to review" if waiting else "") + (f" · {failed} failed" if failed else "")
+        if not ok:
+            if asked:
+                yield rx.toast.error(message[:300], title="Couldn't sync Letterboxd")
+            return
+        if written or waiting:
+            parts = ([f"{written} change{'s' if written != 1 else ''} saved to Notion"] if written else []) + (
+                [f"{waiting} to check in To review"] if waiting else [])
+            yield rx.toast.success(" · ".join(parts), title="Letterboxd")
             try:
-                bundles = await live.fetch_all(["review"])
-                live.save_cache("review", bundles["review"])
+                for name, bundle in (await live.fetch_all(["hobbies", "habits", "review"])).items():
+                    live.save_cache(name, bundle)
             except live.ServerError:
                 pass
+            yield HobbiesState.load
+            yield MoviesState.load
+            yield HabitsState.load
             yield ReviewState.load
         elif asked:
-            if ok:
-                yield rx.toast.info(message.splitlines()[0][:200], title="Letterboxd")
-            else:
-                yield rx.toast.error(message[:300], title="Couldn't sync Letterboxd")
+            yield rx.toast.info("Nothing new in your diary", title="Letterboxd")
 
 
 # ── To review ──────────────────────────────────────────────────────────────
@@ -1690,14 +1696,21 @@ class ReviewState(AppState):
             yield ReviewState.reload
             return
         yield rx.toast.success(message, title=title)
+        # what was just written shows at once: films, books, habits and their numbers too
+        names = ["review"] if action == "reject" else ["review", "hobbies", "habits"]
         try:
-            bundles = await live.fetch_all(["review"])
-            live.save_cache("review", bundles["review"])
+            for name, bundle in (await live.fetch_all(names)).items():
+                live.save_cache(name, bundle)
         except live.ServerError:
             pass
         async with self:
             self.busy = [n for n in self.busy if n not in ids]
         yield ReviewState.load
+        if action != "reject":
+            yield HabitsState.load
+            yield HobbiesState.load
+            yield MoviesState.load
+            yield BooksState.load
 
     @rx.event(background=True)
     async def reload(self):
@@ -1729,17 +1742,13 @@ class MoviesState(AppState):
     languages: list[dict[str, Any]] = []
     directors: list[Bar2] = []
     favourites: str = ""
-    # what to watch next
+    # the lists: watchlist, top 500
     pick_rows: list[PickRow] = []
     picks_genres: list[str] = []
     picks_genre: str = ""
-    picks_model: str = ""
     _picks_data: dict = {}
-    picks_mood: str = ""
-    picks_short: bool = False
     picks_loading: bool = False
     picks_note: str = ""
-    picks_has: bool = False
     pick_open: bool = False
     pick: Pick = Pick()
     films_all: bool = False
@@ -1764,23 +1773,20 @@ class MoviesState(AppState):
             setattr(self, key, view[key])
         self.directors = [Bar2(**d) for d in view["directors"]]
         self.favourites = ", ".join(view["favourites"])
-        self._show_picks(live.load_cache(self._picks_cache()) if not self.sample else sample.suggestions())
-        fetched = (live.load_cache(self._picks_cache()) or {}).get("at", 0)
-        if not self.sample and live.configured() and time.time() - fetched > 12 * 3600 and not self.picks_loading:
+        self._show_picks(live.load_cache("film-lists") if not self.sample else sample.film_lists())
+        fetched = (live.load_cache("film-lists") or {}).get("at", 0)
+        if not self.sample and live.configured() and time.time() - fetched > 24 * 3600 and not self.picks_loading:
             return MoviesState.fetch_picks
         wanted = str(self.router.page.params.get("film", "") or "")
         if wanted:
             return MoviesState.open_film(wanted)
 
-    # ── what to watch next ────────────────────────────────────────────────
-
-    def _picks_cache(self) -> str:
-        return "suggestions-" + (self.picks_mood or "any") + ("-short" if self.picks_short else "")
+    # ── the lists ─────────────────────────────────────────────────────────
 
     def _show_picks(self, data: dict | None):
         data = data or {}
         self._picks_data = data
-        rows = _rows(data)
+        rows = _film_rows(data)
         genres = Counter(g for r in rows for f in r["films"] for g in f.get("genres") or [])
         self.picks_genres = [g for g, _ in genres.most_common(8)]
         if self.picks_genre not in self.picks_genres:
@@ -1789,11 +1795,9 @@ class MoviesState(AppState):
         for r, row in enumerate(rows):
             films = [f for f in row["films"] if not self.picks_genre or self.picks_genre in (f.get("genres") or [])]
             if films or row.get("kind") == "watchlist":
-                out.append(PickRow(title=row["title"], kind=row.get("kind", ""),
+                out.append(PickRow(title=row["title"], kind=row["kind"], note=row["note"],
                                    picks=[_pick(f, f"r{r}", i) for i, f in enumerate(films)]))
         self.pick_rows = out
-        self.picks_has = any(row.picks for row in out)
-        self.picks_model = _model_line(data.get("model") or {})
 
     @rx.event
     def set_picks_genre(self, genre: str):
@@ -1801,72 +1805,26 @@ class MoviesState(AppState):
         self._show_picks(self._picks_data)
 
     @rx.event
-    def dismiss_pick(self, verdict: str):
-        """"Not for me" or "Seen it": the film leaves every row here and on the server, where
-        "not for me" also teaches the model."""
-        p = self.pick
-        self.pick_open = False
-        if not p.tmdb:
-            return
-        data = dict(self._picks_data)
-        data["rows"] = [{**r, "films": [f for f in r["films"] if int(f.get("tmdb") or 0) != p.tmdb]}
-                        for r in _rows(data)]
-        self._show_picks(data)
-        if not self.sample:
-            live.save_cache(self._picks_cache(), {**data, "at": (live.load_cache(self._picks_cache()) or {})
-                                                  .get("at", time.time())})
-            return MoviesState.send_feedback(p.tmdb, verdict, p.title)
-
-    @rx.event(background=True)
-    async def send_feedback(self, tmdb: int, verdict: str, title: str):
-        try:
-            await live.movie_feedback(tmdb, verdict, title)
-            note = f"{title}: noted, " + ("it'll shape what comes next" if verdict == "not-for-me" else "left out")
-        except live.ServerError as err:
-            note = str(err)[:200]
-        async with self:
-            self.picks_note = note
-
-    @rx.event
-    def set_mood(self, mood: str):
-        self.picks_mood = "" if mood == self.picks_mood else mood
-        self._show_picks(live.load_cache(self._picks_cache()) if not self.sample else sample.suggestions())
-        if not self.sample:
-            return MoviesState.fetch_picks
-
-    @rx.event
-    def toggle_short(self):
-        self.picks_short = not self.picks_short
-        self._show_picks(live.load_cache(self._picks_cache()) if not self.sample else sample.suggestions())
-        if not self.sample:
-            return MoviesState.fetch_picks
-
-    @rx.event
     def toggle_films_all(self):
         self.films_all = not self.films_all
 
     @rx.event(background=True)
     async def fetch_picks(self):
-        """Ask the server for suggestions (the first time can take a minute: TMDB lookups)."""
+        """The lists from the server (the first time can take a minute: TMDB lookups)."""
         async with self:
             if self.picks_loading or not live.configured():
                 return
             self.picks_loading, self.picks_note = True, ""
-            mood, short, cache = self.picks_mood, self.picks_short, self._picks_cache()
         try:
-            data = await live.movie_suggestions(mood, 120 if short else None)
+            data = await live.movie_lists()
         except live.ServerError as err:
             async with self:
-                self.picks_loading = False
-                self.picks_note = str(err)[:200]
+                self.picks_loading, self.picks_note = False, str(err)[:200]
             return
-        live.save_cache(cache, {**data, "at": time.time()})
+        live.save_cache("film-lists", {**data, "at": time.time()})
         async with self:
             self.picks_loading = False
-            if cache == self._picks_cache():
-                self._show_picks(data)
-            if not data.get("watchlist_size"):
-                self.picks_note = "Import your Letterboxd export to add your watchlist"
+            self._show_picks(data)
 
     @rx.event
     def open_pick(self, key: str):
