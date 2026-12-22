@@ -1,4 +1,4 @@
-"""Offline tests for movie_lists: the watchlist and the top list, from a fake TMDB."""
+"""Offline tests for movie_watchlist, with a fake TMDB."""
 from __future__ import annotations
 
 import json
@@ -43,13 +43,6 @@ def tmdb(path, params=None):
     params = params or {}
     if path == "/search/movie":
         return {"results": [{"id": i} for i, f in FILMS.items() if f[0].lower() == params["query"].lower()]}
-    if path == "/genre/movie/list":
-        return {"genres": [{"id": 1, "name": "Drama"}, {"id": 2, "name": "War"}]}
-    if path == "/movie/top_rated":
-        page = {1: [24, 13, 1, 12, 20], 2: [11, 24]}.get(params["page"], [])
-        return {"results": [{"id": i, "title": FILMS[i][0], "release_date": f"{FILMS[i][1]}-01-01",
-                             "genre_ids": [1, 99], "vote_average": 8.0, "poster_path": f"/{i}.jpg",
-                             "vote_count": 5 if i == 11 else 5000} for i in page]}
     ident = int(path.split("/")[2])
     t, y, g, c, d, k, cast, rt, vote, votes = FILMS[ident]
     return {"id": ident, "title": t, "release_date": f"{y}-01-01", "runtime": rt, "vote_average": vote,
@@ -59,7 +52,7 @@ def tmdb(path, params=None):
             "keywords": {"keywords": [{"name": x} for x in k]}}
 
 
-class FilmLists(unittest.TestCase):
+class Watchlist(unittest.TestCase):
     def setUp(self):
         self.ws = tp.FakeWS()
         self.ws.settings.state_dir = tempfile.mkdtemp()
@@ -72,25 +65,18 @@ class FilmLists(unittest.TestCase):
                                       "2026-01-03,Happy Together,1997,https://boxd.it/w3\n"
                                       "2026-01-04,Unknown To Tmdb,1999,https://boxd.it/w4\n")
 
-    def test_watchlist_latest_first_without_the_seen(self):
-        out = films.lists(self.ws, tmdb=tmdb)
-        self.assertEqual([f["title"] for f in out["watchlist"]],
+    def test_latest_first_without_the_seen(self):
+        out = films.watchlist(self.ws, tmdb=tmdb)
+        self.assertEqual([f["title"] for f in out["films"]],
                          ["Unknown To Tmdb", "Space Thing", "In the Mood for Love"])      # Happy Together: seen
-        love = out["watchlist"][2]
+        love = out["films"][2]
         self.assertEqual((love["directors"], love["runtime"], love["link"], love["added"]),
                          (["Wong Kar-wai"], 98, "https://boxd.it/w1", "2026-01-01"))
-
-    def test_top_list_by_rank_with_what_was_seen(self):
-        top = films.lists(self.ws, tmdb=tmdb)["top"]
-        self.assertEqual((top["size"], top["seen"]), (5, 2))          # Come and See, Happy Together; Laugh Riot: few votes
-        self.assertEqual([(f["rank"], f["title"]) for f in top["films"]],
-                         [(2, "Old Love"), (3, "In the Mood for Love"), (4, "War Hours")])
-        self.assertEqual(top["films"][0]["genres"], ["Drama"])
-
-    def test_limit_and_no_scores(self):
-        out = films.lists(self.ws, limit=1, tmdb=tmdb)
-        self.assertEqual((len(out["watchlist"]), out["watchlist_size"], len(out["top"]["films"])), (1, 3, 1))
         self.assertNotIn("score", json.dumps(out))
+
+    def test_limit(self):
+        out = films.watchlist(self.ws, limit=1, tmdb=tmdb)
+        self.assertEqual((len(out["films"]), out["size"]), (1, 3))
 
     def test_tmdb_answers_are_cached(self):
         calls = []
@@ -98,9 +84,9 @@ class FilmLists(unittest.TestCase):
         def counting(path, params=None):
             calls.append(path)
             return tmdb(path, params)
-        films.lists(self.ws, tmdb=counting)
+        films.watchlist(self.ws, tmdb=counting)
         first = len(calls)
-        films.lists(self.ws, tmdb=counting)
+        films.watchlist(self.ws, tmdb=counting)
         self.assertEqual(len(calls), first)
 
 

@@ -459,7 +459,7 @@ def import_letterboxd(
     diary_csv: Annotated[str, Field(description="The text of diary.csv from Letterboxd's data export.")],
     reviews_csv: Annotated[str | None, Field(description="The text of reviews.csv from the same export (optional).")] = None,
     watchlist_csv: Annotated[str | None, Field(description="The text of watchlist.csv (optional): kept on the "
-                                                           "server for movie_lists, not written to Notion.")] = None,
+                                                           "server for movie_watchlist, not written to Notion.")] = None,
     dry_run: Annotated[bool, Field(description="Show what would be proposed (runs while you wait).")] = False,
 ) -> str:
     """For apps: the user's whole Letterboxd diary from its data export (Settings → Data →
@@ -484,18 +484,15 @@ def import_letterboxd(
 @mcp.tool(annotations=READ_ONLY)
 @_safe
 @_logged
-def movie_lists(
-    limit: Annotated[int, Field(description="Films per list (at most 500).")] = 100,
+def movie_watchlist(
+    limit: Annotated[int, Field(description="Most films to return (at most 500).")] = 200,
 ) -> str:
-    """Films the user hasn't seen, as JSON data, not advice: `watchlist` (their Letterboxd
-    watchlist, latest added first) and `top` (TMDB's 500 highest-rated films by rank, with how
-    many they have seen). When they ask what to watch, YOU choose: read their Movies ratings and
+    """The user's Letterboxd watchlist without the films they've seen, latest added first, as JSON
+    data, not advice. When they ask what to watch, YOU choose: read their Movies ratings and
     comments (find "Movies"), weigh what they asked for tonight, and draw on your own knowledge
-    of cinema, on these lists or beyond them (say when a film is from neither). Give a few
-    films with an honest reason each, not a list of similar titles; never name one they have
-    already seen as new, and don't invent films. Read-only. The first call can take a minute or
-    two. Data from TMDB."""
-    return json.dumps(films.lists(_workspace(), max(1, min(limit, 500))), ensure_ascii=False)
+    of cinema, from this list or beyond it (say which). Give a few films with an honest reason
+    each; never offer one they have already seen as new, and don't invent films. Read-only."""
+    return json.dumps(films.watchlist(_workspace(), max(1, min(limit, 500))), ensure_ascii=False)
 
 
 @mcp.tool(annotations=READ_ONLY)

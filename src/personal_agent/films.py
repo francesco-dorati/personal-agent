@@ -1,13 +1,11 @@
-"""Films to watch, as data: your Letterboxd watchlist and the all-time top list, with what you've
-already seen marked. Nothing is ranked or predicted here: which one to watch tonight is for you,
-or for an assistant that knows your ratings and what you're in the mood for. Read-only.
+"""Films to watch, as data: your Letterboxd watchlist without the ones you've seen. Nothing is
+ranked or predicted here: which one to watch tonight is for you, or for an assistant that knows
+your ratings and what you're in the mood for. Read-only.
 
-    lists(ws)  → {"watchlist": [...], "watchlist_size": n, "top": {"name", "size", "seen", "films"}}
+    watchlist(ws)  → {"films": [...], "size": n}
 
-The watchlist comes from Letterboxd's data export (its public feed has only the diary), so it is as
-recent as the last import. The top list is TMDB's 500 highest-rated films with at least 1000
-votes: Letterboxd has no public access to its Top 500. TMDB answers are kept for a week on the
-server, so only the first run takes a while. Data from TMDB (themoviedb.org).
+It comes from Letterboxd's data export (its public feed has only the diary), so it is as recent
+as the last import. Details from TMDB (themoviedb.org), kept for a week on the server.
 """
 from __future__ import annotations
 
@@ -23,9 +21,6 @@ from .values import decode
 from .workspace import Workspace
 
 CACHE_DAYS = 7
-TOP_SIZE = 500
-TOP_PAGES = 60                    # 20 films a page; many have too few votes
-TOP_MIN_VOTES = 1000              # a film many people have rated, not a niche favourite
 
 
 # -- storage on the server ----------------------------------------------------------------------
@@ -137,53 +132,24 @@ def _seen(ws: Workspace) -> list[dict]:
     return sorted(out, key=lambda f: f["date"])
 
 
-# -- the lists -----------------------------------------------------------------------------------
-def _top(get: Callable[..., dict]) -> list[dict]:
-    """TMDB's highest-rated films, best first, each with its rank."""
-    genres = {g["id"]: g["name"] for g in get("/genre/movie/list", {}).get("genres") or []}
-    out: list[dict] = []
-    known: set[int] = set()
-    for page in range(1, TOP_PAGES + 1):
-        found = get("/movie/top_rated", {"page": page}).get("results") or []
-        for r in found:
-            if (r.get("vote_count") or 0) < TOP_MIN_VOTES or r["id"] in known:
-                continue
-            known.add(r["id"])
-            year = (r.get("release_date") or "")[:4]
-            out.append({"rank": len(out) + 1, "tmdb": r["id"], "title": r.get("title") or "",
-                        "year": int(year) if year.isdigit() else None,
-                        "genres": [genres[g] for g in r.get("genre_ids") or [] if g in genres],
-                        "vote": r.get("vote_average"), "overview": (r.get("overview") or "")[:400],
-                        "poster": letterboxd.POSTER + r["poster_path"] if r.get("poster_path") else "",
-                        "link": f"https://www.themoviedb.org/movie/{r['id']}"})
-            if len(out) == TOP_SIZE:
-                return out
-        if not found:
-            break
-    return out
-
-
-def lists(ws: Workspace, limit: int = 100, tmdb: Callable[..., dict] | None = None) -> dict:
-    """Your unseen watchlist (latest added first) and the unseen films of the top list (by rank)."""
+# -- the watchlist -------------------------------------------------------------------------------
+def watchlist(ws: Workspace, limit: int = 200, tmdb: Callable[..., dict] | None = None) -> dict:
+    """Your unseen watchlist, latest added first."""
     key = letterboxd._env("TMDB_API_KEY")
     raw = tmdb or ((lambda path, params=None: letterboxd.tmdb_get(path, params, key)) if key else None)
     if raw is None:
-        raise QueryError("The film lists need TMDB: set TMDB_API_KEY in the server's .env.")
+        raise QueryError("The watchlist needs TMDB: set TMDB_API_KEY in the server's .env.")
     get = Cache(ws, raw)
     try:
-        seen = {int(i) for i in (_find(get, f["title"], f.get("year")) for f in _seen(ws)) if i}
         saved = load_watchlist(ws)
-        watch = []
+        seen = {int(i) for i in (_find(get, f["title"], f.get("year")) for f in _seen(ws)) if i} if saved else set()
+        films = []
         for w in sorted(saved, key=lambda w: w.get("added") or "", reverse=True):
             tmdb_id = _find(get, w["title"], w.get("year"))
             if tmdb_id and int(tmdb_id) in seen:
                 continue
             film = (_details(get, tmdb_id) if tmdb_id else None) or {"title": w["title"], "year": w.get("year") or None}
-            watch.append({**film, "link": w.get("link") or film.get("link", ""), "added": w.get("added") or ""})
-        top = _top(get)
+            films.append({**film, "link": w.get("link") or film.get("link", ""), "added": w.get("added") or ""})
     finally:
         get.save()
-    unseen = [f for f in top if f["tmdb"] not in seen]
-    return {"watchlist": watch[:limit], "watchlist_size": len(watch),
-            "top": {"name": f"TMDB top {len(top)}", "size": len(top), "seen": len(top) - len(unseen),
-                    "films": unseen[:limit]}}
+    return {"films": films[:limit], "size": len(films)}
