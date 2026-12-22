@@ -83,11 +83,66 @@ def sidebar(current: str) -> rx.Component:
     )
 
 
+# ── on a phone (assets/theme.css, under 768 px): a bar at the bottom instead of the sidebar ──
+
+PHONE_TABS = [("home", "Home"), ("habits", "Habits"), ("hobbies", "Hobbies"), ("review", "Review")]
+MORE_TABS = ["work", "people", "chat", "about"]
+
+
+def bar_item(icon: str, label: str, color: str, active: bool, badge=None) -> rx.Component:
+    return rx.vstack(
+        rx.box(rx.icon(icon, size=22, color=color if active else "var(--gray-10)"), badge or rx.fragment(),
+               position="relative"),
+        rx.text(label, size="1", weight="medium", color=color if active else "var(--gray-10)", line_height="1"),
+        spacing="1", align="center", width="100%", padding="9px 0 7px")
+
+
+def more_line(icon: str, label: str, note, color: str) -> rx.Component:
+    return rx.hstack(
+        rx.center(rx.icon(icon, size=18, color=color), width="36px", height="36px", flex_shrink="0",
+                  border_radius="var(--radius-3)", background=soft(color)),
+        rx.text(label, size="3", weight="medium", color="var(--gray-12)"), rx.spacer(),
+        rx.text(note, size="1", color="var(--gray-10)"),
+        align="center", spacing="3", width="100%", padding="7px 0")
+
+
+def more_sheet(active: bool) -> rx.Component:
+    """The tabs that don't fit in the bar, a refresh, and the connection."""
+    def link(content, href):
+        return rx.dialog.close(rx.link(content, href=href, underline="none", width="100%", display="block"))
+    return rx.dialog.root(
+        rx.dialog.trigger(rx.box(bar_item("ellipsis", "More", C["text"], active), flex="1", cursor="pointer",
+                                 role="button", aria_label="More", id="pa-more")),
+        rx.dialog.content(
+            rx.dialog.title("More", size="4", margin_bottom="6px"),
+            *[link(more_line(TAB[t].icon, TAB[t].label, SUBTITLE[t], TAB[t].color), TAB[t].route)
+              for t in MORE_TABS],
+            rx.separator(size="4", margin_y="8px"),
+            rx.dialog.close(rx.box(more_line("refresh-cw", "Refresh your data", AppState.status_label, C["green"]),
+                                   on_click=AppState.refresh, cursor="pointer", width="100%")),
+            link(more_line(CONNECTION.icon, CONNECTION.label, "Server and settings", CONNECTION.color),
+                 CONNECTION.route),
+            background=C["box"]))
+
+
+def phone_bar(current: str) -> rx.Component:
+    waiting = rx.cond((ReviewState.count > 0) & ~ReviewState.sample, rx.box(
+        rx.text(ReviewState.count, size="1", weight="bold", color=C["ink"], line_height="16px"),
+        position="absolute", top="-6px", left="13px", min_width="16px", height="16px", padding="0 4px",
+        border_radius="8px", background=C["amber"], text_align="center"))
+    return rx.hstack(
+        *[rx.link(bar_item(TAB[t].icon, label, TAB[t].color, t == current, waiting if t == "review" else None),
+                  href=TAB[t].route, underline="none", flex="1", custom_attrs={"aria-label": TAB[t].label})
+          for t, label in PHONE_TABS],
+        more_sheet(current in [*MORE_TABS, "connection"]),
+        spacing="0", class_name="pa-bar", background=C["side"], border_top=f"1px solid {C['line']}")
+
+
 def page_header(tab_id: str, subtitle, *right) -> rx.Component:
     tab = TAB[tab_id]
     return rx.hstack(
         rx.hstack(
-            rx.center(rx.icon(tab.icon, size=20, color=tab.color), width="40px", height="40px",
+            rx.center(rx.icon(tab.icon, size=20, color=tab.color), width="40px", height="40px", flex_shrink="0",
                       border_radius="var(--radius-3)", background=soft(tab.color, "1f")),
             rx.vstack(rx.heading(tab.label, size="7", weight="bold"),
                       rx.text(subtitle, size="2", color="var(--gray-11)"), spacing="1"),
@@ -95,7 +150,7 @@ def page_header(tab_id: str, subtitle, *right) -> rx.Component:
         ),
         rx.spacer(),
         *right,
-        width="100%", align="center",
+        width="100%", align="center", class_name="pa-head",
     )
 
 
@@ -127,9 +182,10 @@ def frame(current: str, *content) -> rx.Component:
         sidebar(current),
         rx.box(
             rx.vstack(*content, spacing="5", width="100%", max_width="1180px",
-                      padding="36px 40px 56px 40px", margin_x="auto"),
+                      padding="36px 40px 56px 40px", margin_x="auto", class_name="pa-content"),
             flex="1", min_width="0", height="100vh", overflow_y="auto", class_name="pa-main",
         ),
+        phone_bar(current),
         spacing="0", align="start", width="100%", background=C["bg"],
     )
 

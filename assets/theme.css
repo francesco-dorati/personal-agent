@@ -40,3 +40,45 @@ html.pa-mod .pa-key { opacity: 1; }
 .pa-scan-box p { margin: 12px 0; color: #c9c6c1; }
 .pa-scan-box button { padding: 6px 16px; border-radius: 8px; border: 1px solid #555; background: #3a3936;
                       color: #e8e6e3; cursor: pointer; }
+
+/* ── Phone (and the Mac app's Phone Preview): under 768 px ─────────────────────────────────
+   One column, a bar at the bottom instead of the sidebar, windows as sheets from the bottom. */
+.pa-bar, .pa-phone { display: none !important; }
+
+@media (max-width: 767px) {
+  .pa-sidebar { display: none !important; }
+  .pa-main { height: 100dvh !important; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; overflow-x: hidden; }
+  .pa-content { padding: calc(18px + env(safe-area-inset-top)) 14px calc(84px + env(safe-area-inset-bottom)) !important;
+                gap: 14px !important; }
+  .pa-bar { display: flex !important; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+            padding: 0 6px env(safe-area-inset-bottom); }
+  .pa-head { flex-wrap: wrap; row-gap: 10px !important; }
+  .pa-break { flex: 0 0 100% !important; height: 0; margin-top: -10px; }
+  .pa-key, .pa-wide { display: none !important; }
+  .pa-phone { display: block !important; }
+  .pa-content svg.lucide { flex-shrink: 0; }
+  .pa-name { white-space: normal !important; font-size: 14px !important; line-height: 1.25 !important;
+             display: -webkit-box !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .pa-day { font-size: 10px !important; white-space: nowrap; }
+  .pa-covers { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 14px 10px !important; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { -webkit-tap-highlight-color: transparent; }
+
+  /* iPhones zoom the page when a field's text is smaller than 16px */
+  .radix-themes input, .radix-themes textarea, .radix-themes select { font-size: 16px !important; }
+
+  /* windows: a sheet from the bottom, as wide as the screen */
+  .rt-BaseDialogContent { position: fixed !important; left: 0; right: 0; bottom: 0; max-width: none !important; width: 100% !important; margin: 0 !important;
+                          max-height: calc(100dvh - env(safe-area-inset-top) - 24px) !important; overflow-y: auto;
+                          border-radius: 18px 18px 0 0 !important;
+                          padding: 20px 16px calc(20px + env(safe-area-inset-bottom)) !important; }
+  .pa-split { flex-direction: column !important; gap: 16px !important; }
+  .pa-split > :first-child { width: 92px !important; }
+  .pa-split > :first-child > * { width: 100% !important; }
+  .pa-split > :last-child { width: 100%; min-width: 0; }
+  .rt-SegmentedControlRoot { max-width: 100%; min-width: 0 !important; }
+  .rt-SegmentedControlItemLabel { padding: 0 7px !important; }
+
+  /* a chosen habit stands alone: its numbers come right under it, not after every other card */
+  .pa-dim { display: none; }
+}

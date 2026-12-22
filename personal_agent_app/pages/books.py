@@ -40,19 +40,19 @@ def header() -> rx.Component:
                 href="/hobbies", id="pa-back", color="var(--gray-11)", underline="none",
                 _hover={"color": "var(--gray-12)"}),
         rx.hstack(
-            rx.center(rx.icon("book-open", size=20, color=tab.color), width="40px", height="40px",
+            rx.center(rx.icon("book-open", size=20, color=tab.color), width="40px", height="40px", flex_shrink="0",
                       border_radius="var(--radius-3)", background=soft(tab.color, "1f")),
             rx.vstack(rx.heading("Books", size="7", weight="bold"),
                       rx.text(s.count.to_string() + " books · " + s.reading.length().to_string() + " reading now",
                               size="2", color="var(--gray-11)"), spacing="1"),
-            rx.spacer(), rx.cond(s.sample, sample_badge()),
+            rx.spacer(class_name="pa-break"), rx.cond(s.sample, sample_badge()),
             rx.cond(s.missing_details > 0, rx.button(
                 rx.icon("sparkles", size=13), "Fill details", size="2", variant="soft", color_scheme="gray",
                 loading=s.filling, on_click=s.fill_details,
                 title="Covers, pages and subjects for the books that have an ISBN: they go to To review")),
             rx.button(rx.icon("plus", size=14), "Add a book", size="2", variant="soft", color_scheme="gray",
                       on_click=s.set_add_open(True)),
-            align="center", spacing="3", width="100%"),
+            align="center", spacing="3", width="100%", class_name="pa-head"),
         rx.hstack(rx.text("Book details and covers from Open Library", size="1", color="var(--gray-8)"),
                   rx.spacer(),
                   rx.cond(s.missing_isbn > 0, rx.text(s.missing_isbn.to_string()
@@ -117,7 +117,7 @@ def shelf(sh: BookShelf) -> rx.Component:
         rx.hstack(card_title(sh.title), rx.text(sh.size, size="1", color="var(--gray-9)"), spacing="2",
                   align="center"),
         rx.grid(rx.foreach(sh.books, tile), grid_template_columns="repeat(auto-fill, minmax(104px, 1fr))",
-                gap="16px 12px", width="100%"),
+                gap="16px 12px", width="100%", class_name="pa-covers"),
         spacing="3", width="100%"), width="100%"))
 
 
@@ -237,7 +237,7 @@ def pick_window() -> rx.Component:
                                                                  color_scheme="gray")),
                           width="100%", align="center", padding_top="8px"),
                 spacing="3", flex="1", min_width="0"),
-            align="start", spacing="5", width="100%"),
+            align="start", spacing="5", width="100%", class_name="pa-split"),
         max_width="600px", background=C["box"]),
         open=s.pick_open, on_open_change=s.set_pick_open)
 
@@ -256,7 +256,7 @@ def scan_buttons(input_id: str) -> rx.Component:
                   on_click=rx.call_script(f"paScan('{input_id}')")),
         rx.button(rx.icon("image", size=14), "From a photo", size="2", variant="ghost", color_scheme="gray",
                   on_click=rx.call_script(f"paScanPhoto('{input_id}')")),
-        spacing="2")
+        spacing="4", align="center")
 
 
 def found_card(e: Edition, action) -> rx.Component:
@@ -367,7 +367,7 @@ def book_window() -> rx.Component:
                     rx.spacer(), rx.dialog.close(rx.button("Close", size="2", variant="soft", color_scheme="gray")),
                     width="100%", align="center", padding_top="6px"),
                 spacing="4", flex="1", min_width="0"),
-            align="start", spacing="5", width="100%"),
+            align="start", spacing="5", width="100%", class_name="pa-split"),
         max_width="720px", background=C["box"]),
         open=s.book_open, on_open_change=s.set_book_open)
 

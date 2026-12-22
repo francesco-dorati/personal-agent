@@ -60,4 +60,12 @@
       if (click("pa-shortcuts")) e.preventDefault();
     }
   });
+
+  // On a phone the app stays open for days: coming back to it after a while refreshes the data.
+  let seen = Date.now();
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState !== "visible") { seen = Date.now(); return; }
+    if (window.matchMedia("(pointer: coarse)").matches && Date.now() - seen > 15 * 60 * 1000)
+      setTimeout(window.personalAgentRefresh, 1500);          // once the page has reconnected
+  });
 })();

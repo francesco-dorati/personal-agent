@@ -12,9 +12,22 @@ from .pages.review import review
 from .pages.simple import home, placeholder
 from .state import (AboutState, AppState, BooksState, HabitPage, HabitsState, HobbiesState, MoviesState,
                     ReviewState)
+from .guard import private_only
 from .theme import TAB
 
-app = rx.App(stylesheets=["/theme.css"], head_components=[rx.script(src="/keys.js"), rx.script(src="/scan.js")])
+HEAD = [
+    rx.script(src="/keys.js"), rx.script(src="/scan.js"),
+    # On a phone: fill the whole screen, and "Add to Home Screen" makes it an app of its own.
+    rx.el.meta(name="viewport", content="width=device-width, initial-scale=1, viewport-fit=cover"),
+    rx.el.meta(name="theme-color", content="#262624"),
+    rx.el.meta(name="mobile-web-app-capable", content="yes"),
+    rx.el.meta(name="apple-mobile-web-app-capable", content="yes"),
+    rx.el.meta(name="apple-mobile-web-app-status-bar-style", content="black-translucent"),
+    rx.el.meta(name="apple-mobile-web-app-title", content="Agent"),
+    rx.el.link(rel="manifest", href="/manifest.json"),
+    rx.el.link(rel="apple-touch-icon", href="/icons/apple-touch-icon.png"),
+]
+app = rx.App(stylesheets=["/theme.css"], head_components=HEAD, api_transformer=private_only)
 LOAD = [AppState.load, HabitsState.load, AboutState.load, HobbiesState.load, ReviewState.load]
 
 app.add_page(home, route="/", title="Personal Agent", on_load=LOAD)

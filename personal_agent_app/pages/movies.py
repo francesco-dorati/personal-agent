@@ -18,13 +18,13 @@ def header() -> rx.Component:
                 href="/hobbies", id="pa-back", color="var(--gray-11)", underline="none",
                 _hover={"color": "var(--gray-12)"}),
         rx.hstack(
-            rx.center(rx.icon("clapperboard", size=20, color=tab.color), width="40px", height="40px",
+            rx.center(rx.icon("clapperboard", size=20, color=tab.color), width="40px", height="40px", flex_shrink="0",
                       border_radius="var(--radius-3)", background=soft(tab.color, "1f")),
             rx.vstack(rx.heading("Movies", size="7", weight="bold"),
                       rx.text(s.count.to_string() + rx.cond(s.count == 1, " film · ", " films · ")
                               + s.watches.to_string() + rx.cond(s.watches == 1, " watch", " watches"),
                               size="2", color="var(--gray-11)"), spacing="1"),
-            rx.spacer(), rx.cond(s.sample, sample_badge()),
+            rx.spacer(class_name="pa-break"), rx.cond(s.sample, sample_badge()),
             rx.cond(HobbiesState.sync_note != "", rx.text(HobbiesState.sync_note, size="1", color="var(--gray-9)",
                                                           max_width="300px", white_space="nowrap", overflow="hidden",
                                                           text_overflow="ellipsis")),
@@ -33,7 +33,7 @@ def header() -> rx.Component:
                       title="Your latest diary entries: new films and ratings go to To review"),
             rx.button(rx.icon("upload", size=13), "Import whole diary", size="2", variant="soft",
                       color_scheme="gray", on_click=s.set_import_open(True)),
-            align="center", spacing="3", width="100%"),
+            align="center", spacing="3", width="100%", class_name="pa-head"),
         rx.hstack(rx.text("Film details and posters from TMDB (themoviedb.org)", size="1", color="var(--gray-8)"),
                   rx.spacer(),
                   rx.cond(s.import_note != "", rx.text(s.import_note, size="1",
@@ -163,7 +163,7 @@ def grid() -> rx.Component:
                   rx.text("latest first", size="1", color="var(--gray-10)", white_space="nowrap"), width="100%",
                   align="center"),
         rx.box(rx.grid(rx.foreach(MoviesState.films, tile),
-                       grid_template_columns="repeat(auto-fill, minmax(120px, 1fr))", gap="18px 14px", width="100%"),
+                       grid_template_columns="repeat(auto-fill, minmax(120px, 1fr))", gap="18px 14px", width="100%", class_name="pa-covers"),
                max_height=rx.cond(MoviesState.films_all, "none", "560px"), overflow="hidden", width="100%",
                position="relative"),
         rx.cond(MoviesState.count > 16, rx.center(
@@ -218,7 +218,7 @@ def film_window() -> rx.Component:
                     rx.spacer(), rx.dialog.close(rx.button("Close", size="2", variant="soft", color_scheme="gray")),
                     width="100%", align="center", padding_top="6px"),
                 spacing="4", flex="1", min_width="0"),
-            align="start", spacing="5", width="100%"),
+            align="start", spacing="5", width="100%", class_name="pa-split"),
         max_width="680px", background=C["box"]),
         open=s.film_open, on_open_change=s.set_film_open)
 
@@ -350,7 +350,7 @@ def pick_window() -> rx.Component:
                           rx.dialog.close(rx.button("Close", size="2", variant="soft", color_scheme="gray")),
                           width="100%", align="center", spacing="3"),
                 spacing="4", flex="1", min_width="0"),
-            align="start", spacing="5", width="100%"),
+            align="start", spacing="5", width="100%", class_name="pa-split"),
         max_width="680px", background=C["box"]),
         open=s.pick_open, on_open_change=s.set_pick_open)
 

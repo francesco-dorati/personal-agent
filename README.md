@@ -129,13 +129,32 @@ version's app (the terminal version itself stays on the `tui` branch). The first
 the page and downloads its packages, so it takes a few minutes; after that the
 app opens in about five seconds. Re-run it after pulling changes.
 
+View > Phone Preview (⇧⌘P) gives the window a phone's size, so the page shows its phone
+layout; again, and it's back as it was.
+
+**On your phone (iPhone or Android), from a machine that stays on:**
+
+```sh
+git clone -b app <this repo> personal-agent-app && cd personal-agent-app
+bash jetson/install.sh      # again after every git pull; --remove takes it off
+```
+
+It runs the app as a service beside the personal-agent server (taking the server's token from
+`~/personal-agent/.env`) and prints its address, `https://<machine>.<tailnet>.ts.net:8443`.
+With Tailscale on, open it on the phone, then: iPhone, Safari > Share > Add to Home Screen;
+Android, Chrome > ⋮ > Add to Home screen > Install.
+
+The app has no login, so this address must stay private: it uses Tailscale **Serve** (your own
+devices only), never Funnel (the public internet). The script refuses a port that is on Funnel,
+and the app itself refuses any request that came through it (`personal_agent_app/guard.py`).
+
 **In a browser, while working on it:**
 
 ```sh
 uv run reflex run           # http://localhost:3000, reloads on every save
 ```
 
-The app only listens on this computer (127.0.0.1), never on your network.
+The app only listens on the computer it runs on (127.0.0.1), never on your network.
 What it fetched last is saved in `~/.cache/personal-agent-app/`, so it opens
 with your data even when the server can't be reached.
 
@@ -145,9 +164,11 @@ with your data even when the server can't be reached.
 rxconfig.py                  Reflex settings (theme, this computer only)
 assets/theme.css             the warm dark gray on top of Radix Themes
 assets/keys.js               keyboard shortcuts
+assets/manifest.json, icons/ the home screen app (phone)
+jetson/install.sh            runs the app on the Jetson, for your phone
 personal_agent_app/
   personal_agent_app.py      the pages and their addresses
-  layout.py                  sidebar, page frame, cards
+  layout.py                  sidebar, the phone's bottom bar, page frame, cards
   state.py                   status, refresh, connection check
   live.py                    settings, saved data, talking to the server
   theme.py                   colours and tabs

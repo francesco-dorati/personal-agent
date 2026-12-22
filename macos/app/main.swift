@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var pageURL: URL?
     var retries = 0
     var flagsMonitor: Any?
+    var desktopFrame: NSRect?            // the window as it was, while Phone Preview is on
     let logURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/PersonalAgentApp.log")
 
@@ -174,6 +175,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     @objc func goTab(_ sender: NSMenuItem) {
         webView.evaluateJavaScript("window.personalAgentGo && window.personalAgentGo(\(sender.tag))", completionHandler: nil)
     }
+
+    // View > Phone Preview: the window takes a phone's size and the page switches to its phone
+    // layout (it follows the width); again, and the window is back as it was.
+    @objc func togglePhone(_ sender: NSMenuItem) {
+        if let old = desktopFrame {
+            desktopFrame = nil
+            sender.state = .off
+            window.title = "Personal Agent"
+            window.setFrame(old, display: true, animate: true)
+            window.minSize = NSSize(width: 900, height: 600)
+            window.setFrameAutosaveName("PersonalAgentMain")
+        } else {
+            if window.styleMask.contains(.fullScreen) { return NSSound.beep() }
+            desktopFrame = window.frame
+            sender.state = .on
+            window.title = "Phone Preview"
+            window.setFrameAutosaveName("")          // the phone's size is not the one to remember
+            window.minSize = NSSize(width: 340, height: 560)
+            let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
+            var size = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 393, height: 852)).size
+            size.height = min(size.height, screen.height)
+            let y = max(screen.minY, min(window.frame.maxY, screen.maxY) - size.height)
+            window.setFrame(NSRect(x: window.frame.midX - size.width / 2, y: y, width: size.width, height: size.height),
+                            display: true, animate: true)
+        }
+    }
     @objc func goBack() { if webView.canGoBack { webView.goBack() } }
 
     // The starting screen (Resources/splash.html): the animated star; with a message for problems.
@@ -220,6 +247,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let reload = viewMenu.addItem(withTitle: "Reload Page", action: #selector(reloadPage), keyEquivalent: "r")
         reload.keyEquivalentModifierMask = [.command, .shift]
         reload.target = self
+        viewMenu.addItem(.separator())
+        let phone = viewMenu.addItem(withTitle: "Phone Preview", action: #selector(togglePhone(_:)), keyEquivalent: "p")
+        phone.keyEquivalentModifierMask = [.command, .shift]
+        phone.target = self
         viewItem.submenu = viewMenu
         main.addItem(viewItem)
 

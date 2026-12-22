@@ -3,6 +3,10 @@ mode on this computer only, and print `READY <url>` once the page answers.
 
     .venv/bin/python -m personal_agent_app.launch
 
+PA_PORT fixes the port. PA_PUBLIC_URL is the address your phone opens (the Tailscale Serve
+address, see jetson/install.sh): the page then talks to that address, and only pages from it
+may connect. The app itself still listens on this computer only.
+
 Stops Reflex when it is stopped itself, or when the Mac app that started it goes away.
 """
 from __future__ import annotations
@@ -38,10 +42,14 @@ def main() -> None:
     port = int(os.environ.get("PA_PORT") or free_port())
     url = f"http://127.0.0.1:{port}/"
     reflex = Path(sys.executable).with_name("reflex.exe" if os.name == "nt" else "reflex")
+    env = dict(os.environ)
+    public = env.get("PA_PUBLIC_URL", "").rstrip("/")
+    if public:
+        env["REFLEX_API_URL"] = env["REFLEX_DEPLOY_URL"] = public
     proc = subprocess.Popen(
         [str(reflex), "run", "--env", "prod", "--single-port", "--frontend-port", str(port),
          "--backend-host", "127.0.0.1", "--loglevel", "warning"],
-        cwd=REPO, stdout=sys.stderr, stderr=sys.stderr,
+        cwd=REPO, env=env, stdout=sys.stderr, stderr=sys.stderr,
         start_new_session=(os.name != "nt"),
     )
 

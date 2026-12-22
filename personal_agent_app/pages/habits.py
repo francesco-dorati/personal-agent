@@ -181,7 +181,8 @@ def dot(r: HabitRow, d: Dot) -> rx.Component:
 def fortnight(r: HabitRow) -> rx.Component:
     return rx.grid(
         rx.foreach(HabitsState.fortnight_heads,
-                   lambda h: rx.text(h, size="1", color="var(--gray-9)", text_align="center", line_height="1")),
+                   lambda h: rx.text(h, size="1", color="var(--gray-9)", text_align="center", line_height="1",
+                                     class_name="pa-day")),
         rx.foreach(r.fortnight, lambda d: dot(r, d)),
         grid_template_columns="repeat(7, minmax(0, 22px))", justify_content="space-between",
         row_gap="4px", column_gap="4px", width="100%")
@@ -194,11 +195,11 @@ def habit_card(r: HabitRow) -> rx.Component:
     return card(rx.vstack(
         rx.hstack(habit_icon(r, 18),
                   rx.text(r.name, size="3", weight="bold", white_space="nowrap", overflow="hidden",
-                          text_overflow="ellipsis", flex="1", min_width="0"),
+                          text_overflow="ellipsis", flex="1", min_width="0", class_name="pa-name"),
                   check_button(r), align="center", width="100%", spacing="2"),
         rx.hstack(state_badge(r), rx.spacer(),
                   rx.text(r.big, size="1", weight="bold", color="var(--gray-11)"),
-                  rx.text(r.big_label, size="1", color="var(--gray-9)"), align="center", spacing="1",
+                  rx.text(r.big_label, size="1", color="var(--gray-9)", class_name="pa-wide"), align="center", spacing="1",
                   width="100%"),
         fortnight(r),
         spacing="3"),
@@ -207,6 +208,7 @@ def habit_card(r: HabitRow) -> rx.Component:
         opacity=rx.cond(dim, "0.35", "1"), filter=rx.cond(dim, "grayscale(1)", "none"),
         _hover={"background": "#353532", "opacity": "1", "filter": "none"},
         transition="background 120ms, opacity 160ms, filter 160ms",
+        class_name=rx.cond(dim, "pa-dim", ""),
         on_click=s.select(r.slug))
 
 
@@ -319,12 +321,12 @@ def day_panel() -> rx.Component:
         arrow("chevron-right", 1, "pa-next-day", s.day_is_today),
         rx.cond(~s.day_is_today, rx.button("Today", size="1", variant="soft", color_scheme="gray",
                                            on_click=s.go_today)),
-        rx.spacer(),
+        rx.spacer(class_name="pa-break"),
         log_menu(),
         rx.button(rx.cond(s.ci_has, rx.icon("pencil", size=14), rx.icon("plus", size=14)),
                   rx.cond(s.ci_has, "Edit check-in", "Check in"), size="1", variant="soft", color_scheme="gray",
                   on_click=s.open_checkin, disabled=s.day_future),
-        align="center", spacing="3", width="100%")
+        align="center", spacing="3", width="100%", class_name="pa-head")
     left = rx.vstack(
         section("Habits",
                 rx.cond(s.day_done.length() > 0,

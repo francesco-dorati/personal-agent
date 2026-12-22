@@ -52,7 +52,7 @@ def header(title: str, colour: str, icon: str, subtitle) -> rx.Component:
         rx.link(rx.hstack(rx.icon("arrow-left", size=14), rx.text("About me", size="2"), spacing="1", align="center"),
                 href="/about", id="pa-back", color="var(--gray-11)", underline="none", _hover={"color": SAND}),
         rx.hstack(
-            rx.center(rx.icon(icon, size=20, color=colour), width="40px", height="40px",
+            rx.center(rx.icon(icon, size=20, color=colour), width="40px", height="40px", flex_shrink="0",
                       border_radius="var(--radius-3)", background=soft(colour, "1f")),
             rx.vstack(rx.heading(title, size="7", weight="bold"),
                       rx.text(subtitle, size="2", color="var(--gray-11)"), spacing="1"),
@@ -172,7 +172,7 @@ def overview() -> rx.Component:
     return frame(
         "about",
         rx.hstack(
-            rx.center(rx.icon(tab.icon, size=20, color=tab.color), width="40px", height="40px",
+            rx.center(rx.icon(tab.icon, size=20, color=tab.color), width="40px", height="40px", flex_shrink="0",
                       border_radius="var(--radius-3)", background=soft(tab.color, "1f")),
             rx.vstack(rx.heading("About me", size="7", weight="bold"),
                       rx.text("What the assistant knows about you. Open any card for the details.",
@@ -261,6 +261,9 @@ def direction_page(key: str):
     return page
 
 
+MATRIX = rx.breakpoints(initial="84px repeat(3, minmax(0, 1fr))", sm="120px repeat(3, 1fr)")
+
+
 def priorities() -> rx.Component:
     p = AboutState
 
@@ -272,7 +275,7 @@ def priorities() -> rx.Component:
                                                     rx.text(c.title, size="2"), spacing="2", align="start")),
                 rx.cond(col.length() == 0, rx.text("·", size="2", color="var(--gray-8)")),
                 spacing="1")),
-            grid_template_columns="120px repeat(3, 1fr)", gap="12px", width="100%", padding_y="10px",
+            grid_template_columns=MATRIX, gap="12px", width="100%", padding_y="10px",
             border_top=f"1px solid {C['line']}")
 
     def group_card(g: PriorityGroup):
@@ -297,7 +300,7 @@ def priorities() -> rx.Component:
             horizon_bar(),
             rx.grid(rx.box(), *[rx.text(n, size="2", weight="bold", color=c) for n, c in
                                 [("Short-term", C["amber"]), ("Medium-term", C["teal"]), ("Long-term", C["azure"])]],
-                    grid_template_columns="120px repeat(3, 1fr)", gap="12px", width="100%", padding_top="8px"),
+                    grid_template_columns=MATRIX, gap="12px", width="100%", padding_top="8px"),
             rx.foreach(p.groups, matrix_row),
             spacing="3"), width="100%"),
         rx.grid(rx.foreach(p.groups, group_card), columns=rx.breakpoints(initial="1", md="2"), spacing="4",
@@ -323,8 +326,9 @@ def limits() -> rx.Component:
     return frame(
         "about",
         header("Limits", C["red"], "lock", "Hard limits every plan has to respect, and softer ones."),
-        card(rx.vstack(rx.text("The next 12 months", size="3", weight="bold"),
-                       timeline(p.limits, p.months, compact=False),
+        card(rx.vstack(rx.text("The months ahead", size="3", weight="bold"),
+                       rx.box(timeline(p.limits, p.months, compact=False), class_name="pa-wide", width="100%"),
+                       rx.box(timeline(p.limits, p.months, compact=True), class_name="pa-phone", width="100%"),
                        rx.text("A bar where a limit applies; a thin line when it always does.", size="1",
                                color="var(--gray-10)"),
                        spacing="3"), width="100%"),

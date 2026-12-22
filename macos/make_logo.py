@@ -1,6 +1,6 @@
 """Draws the app icon: the North Star, smooth (the terminal app's pixel star, redrawn).
 
-    python macos/make_logo.py            # writes macos/icon.png, macos/PersonalAgent.icns, assets/favicon.ico
+    python macos/make_logo.py            # writes macos/icon.png, macos/PersonalAgent.icns, assets/favicon.ico, assets/icons/
     python macos/make_logo.py --sheet    # also a preview of the variants
 
 Needs cairocffi and Pillow. The starting screen (macos/app/splash.html) draws the same
@@ -84,17 +84,23 @@ def traced_path(ctx, cx, cy, body=105, smooth=4, scale=1.0):
     ctx.close_path()
 
 
-def draw(path, waist=0.16, tip=10, hole="square", glow=False, gradient=True, size=S, shape="traced", body=105, smooth=4):
+def draw(path, waist=0.16, tip=10, hole="square", glow=False, gradient=True, size=S, shape="traced", body=105, smooth=4,
+         full=False):
+    """full: the colour fills the whole square (phones cut their own corners)."""
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
     ctx = cairo.Context(surf)
     ctx.scale(size / S, size / S)
     # the tile (macOS icon grid: 824 px tile with a 100 px margin)
-    rounded_rect(ctx, 100, 100, 824, 824, 186)
-    ctx.set_source_rgba(*rgb(BG))
-    ctx.fill_preserve()
-    ctx.set_line_width(6)
-    ctx.set_source_rgba(*rgb(BORDER))
-    ctx.stroke()
+    if full:
+        ctx.set_source_rgba(*rgb(BG))
+        ctx.paint()
+    else:
+        rounded_rect(ctx, 100, 100, 824, 824, 186)
+        ctx.set_source_rgba(*rgb(BG))
+        ctx.fill_preserve()
+        ctx.set_line_width(6)
+        ctx.set_source_rgba(*rgb(BORDER))
+        ctx.stroke()
 
     cx, cy = 512, 512
     if glow:
@@ -143,6 +149,15 @@ def main():
             sizes=[(16, 16), (32, 32), (64, 64), (128, 128), (256, 256), (512, 512), (1024, 1024)])
     im.crop((100, 100, 924, 924)).resize((128, 128), Image.LANCZOS).save(
         HERE.parent / "assets" / "favicon.ico", sizes=[(64, 64), (32, 32), (16, 16)])
+    # the home screen icons: iPhone (square), Android (a tile, and one its launcher cuts to shape)
+    icons = HERE.parent / "assets" / "icons"
+    icons.mkdir(exist_ok=True)
+    tile = im.crop((97, 97, 927, 927))
+    tile.resize((192, 192), Image.LANCZOS).save(icons / "icon-192.png")
+    tile.resize((512, 512), Image.LANCZOS).save(icons / "icon-512.png")
+    square = Image.open(draw(icons / "maskable-512.png", **VARIANTS["soft"], full=True)).convert("RGB")
+    square.resize((512, 512), Image.LANCZOS).save(icons / "maskable-512.png")
+    square.crop((100, 100, 924, 924)).resize((180, 180), Image.LANCZOS).save(icons / "apple-touch-icon.png")
     if "--sheet" in sys.argv:
         tiles = [Image.open(draw(Path(f"/tmp/logo-{k}.png"), **v)).convert("RGBA").resize((360, 360), Image.LANCZOS)
                  for k, v in VARIANTS.items()]

@@ -1,4 +1,6 @@
 """Connection: the server, what was fetched, and where the settings live."""
+import os
+
 import reflex as rx
 
 from ..layout import card, card_title, frame, page_header
@@ -106,7 +108,8 @@ def settings_card() -> rx.Component:
         row("Settings file", AppState.settings_path),
         row("Saved data", AppState.cache_path),
         row("Name on Home", AppState.name),
-        rx.text("Only this computer can open the app; it is not shared on your network.",
+        rx.text(os.environ.get("PA_PUBLIC_URL") and "Open to your own devices only, through Tailscale."
+                or "Only this computer can open the app; it is not shared on your network.",
                 size="2", color="var(--gray-10)", padding_top="4px"),
         spacing="3"), height="100%")
 
