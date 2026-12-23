@@ -23,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import books, calllog, domain, films, habits, letterboxd, proposals, review as review_mod, tools
+from . import books, calllog, domain, films, habits, letterboxd, places, proposals, review as review_mod, tools
 from .config import load_settings
 from .guide import guide_text
 from .notion_api import NotionError
@@ -42,8 +42,8 @@ mcp = MCPServer(
         "Assistant Queue. Show the user the preview and wait for their OK; then `approve` and "
         "`apply`. Exception: habit logs and check-ins the user reported (`log_habit`, "
         "`log_checkin`) are written at once. `review` gives the weekly review. "
-        "Nothing is ever deleted, except a habit log the user un-ticks in an app "
-        "(`unlog_habit`: moved to Notion's trash; never on your own initiative)."
+        "Nothing is ever deleted, except a habit log the user un-ticks or a place they remove in an app "
+        "(`unlog_habit`, `remove_place`: moved to Notion's trash; never on your own initiative)."
     ),
 )
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -517,6 +517,20 @@ def unlog_habit(
     trash (restorable there for 30 days). Only on the user's own request (source "me"); never
     on your own initiative. If it was logged more than once that day, the latest log goes."""
     return habits.unlog_habit(_workspace(), habit, date, reason, source)
+
+
+@mcp.tool(annotations=WRITES)
+@_safe
+@_logged
+def remove_place(
+    place: Annotated[str, Field(description="City or country: its name, ID like CITY-3, or page ID.")],
+    database: Annotated[str, Field(description='"Cities" or "Countries".')] = "Cities",
+    source: Annotated[str, Field(description='Must be "me": only the user removes places.')] = "me",
+) -> str:
+    """For apps, when the user removes a city or a country: move it to Notion's trash
+    (restorable there for 30 days). Only on the user's own request (source "me"); never on
+    your own initiative. Trips and other items linked to it stay."""
+    return places.remove_place(_workspace(), place, database, source)
 
 
 @mcp.tool(annotations=WRITES)

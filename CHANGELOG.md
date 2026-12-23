@@ -19,6 +19,11 @@ Structure and behaviour changes that existing users need to apply.
   Catalogue proposals may create new Subjects/Language options (source "import"). Open
   Library answers are cached for a week in the state folder (openlibrary-cache.json).
 
+- New tool `remove_place(place, database)`: when the user removes a city or a country in an app,
+  it moves to Notion's trash (restorable for 30 days). Only on the user's own request.
+  Optional structure for it: a Cities database (Country, Been There, Liked, Would Live, Notes)
+  and a Countries one (Region, Been There, Liked, Appeal).
+
 - `sync_letterboxd` now writes the changes from your own diary at once instead of proposing them.
   Each still has its row in the Assistant Queue (APPLIED, "auto-approved"), and `revert` works.
   Uncertain matches (a similar title, another year, a film found by name only) are still

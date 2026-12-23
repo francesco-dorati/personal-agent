@@ -130,6 +130,11 @@ class Names:
         if cached:
             cached[1][item.page_id] = item
 
+    def forget(self, db: Database, page_id: str) -> None:
+        cached = self._by_source.get(db.data_source_id)
+        if cached:
+            cached[1].pop(norm_id(page_id), None)
+
     def name_of(self, db: Database | None, page_id: str) -> str:
         if db is None:
             return page_id

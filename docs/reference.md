@@ -8,9 +8,10 @@ misspelled names and returns compact text.
 
 Every write is a row in the **Assistant Queue** database first.
 `propose` → the user approves (Approve button in Notion, or `approve` after their
-OK in the chat) → `apply`. Nothing is deleted: removing means `SET-INACTIVE`. The one
-exception is `unlog_habit`, for the user's own un-tick in an app: it moves that habit log to
-Notion's trash, where it can be restored for 30 days.
+OK in the chat) → `apply`. Nothing is deleted: removing means `SET-INACTIVE`. The two
+exceptions are the user's own actions in an app: `unlog_habit` (un-ticking a day) and
+`remove_place` (removing a city or a country). They move the item to Notion's trash, where it
+can be restored for 30 days.
 
 - `propose` checks the change against the schema: unknown properties and select
   options are refused (options are never created), relations resolve by name or ID,
@@ -75,6 +76,7 @@ Tests: `uv run python -m unittest discover -s tests -v` (offline, fake Notion).
 | `revert` | Proposes the inverse of an applied change | `revert(12)` |
 | `log_habit` | Writes a Habits Log row per habit at once (direct log; warns if paused or already logged) | `log_habit("Learn Mandarin")` |
 | `unlog_habit` | For apps: the user un-ticks a day, and that habit's log for the day (the latest, if several) moves to Notion's trash, restorable for 30 days. Only with source "me" | `unlog_habit("Learn Mandarin", date="2026-12-18")` |
+| `remove_place` | For apps: the user removes a city or a country. It moves to Notion's trash, restorable for 30 days; linked trips stay. Only with source "me" | `remove_place("Oslo")` |
 | `log_checkin` | Writes the day's Daily Check-In at once (creates, or updates that day's row) | `log_checkin(sleep_hours=7.5, morning_energy=70)` |
 | `sync_letterboxd` | Brings your public Letterboxd diary into Movies, with a habit log for each first watch. Your own diary is written at once (with history, undone with `revert`); uncertain matches are proposed. `LETTERBOXD_AUTO=0`: propose everything | `sync_letterboxd()` |
 | `movie_watchlist` | Your Letterboxd watchlist (from the last export you imported) without the films you've seen. Plain data: the assistant chooses from your ratings and what you ask for. Read-only | `movie_watchlist()` |
