@@ -545,7 +545,9 @@ def log_checkin(
     satisfaction: Annotated[float | None, Field(description="0-100.")] = None,
     log_complete: Annotated[bool | None, Field(description="True when the day's habit logs are all in (unlogged then means not done).")] = None,
     note: Annotated[str | None, Field(description="Free text for the day.")] = None,
-    city: Annotated[str | None, Field(description="Where the user is from that day on: a city in Cities. Only when it changes: later days keep it, and trips in Experiences count by themselves. \"\" removes it.")] = None,
+    city: Annotated[str | None, Field(description="Where the user was: a city in Cities. Only when it changes; trips in Experiences count by themselves. Said for today, the days after keep it; for a past day it is that day only. \"\" removes it.")] = None,
+    city_until: Annotated[str | None, Field(description="With city: the last day there (YYYY-MM-DD), for a stretch of past days.")] = None,
+    still_there: Annotated[bool | None, Field(description="With city: true if the days after keep it until the next change, false for this day only. Default: true for today, false for a past day.")] = None,
     reason: Annotated[str, Field(description="The user's words.")] = "",
     source: Annotated[str, Field(description='"me", "assistant" or "import".')] = "me",
     dry_run: Annotated[bool, Field(description="Show the preview without writing anything.")] = False,
@@ -556,7 +558,7 @@ def log_checkin(
 
     Example: log_checkin(sleep_hours=7.5, morning_energy=70, log_complete=True)."""
     return habits.log_checkin(_workspace(), date, sleep_hours, wakeup_time, morning_energy, evening_energy,
-                              satisfaction, log_complete, note, reason, source, dry_run, city)
+                              satisfaction, log_complete, note, reason, source, dry_run, city, city_until, still_there)
 
 
 @mcp.tool(annotations=READ_ONLY)

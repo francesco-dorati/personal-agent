@@ -148,11 +148,24 @@ def _percent(label: str, raw: Any) -> float:
     return int(number) if number.is_integer() else number
 
 
+def _city_span(ws: Workspace, db: Database, day: str, is_set: bool, until: str | None, still: bool | None) -> dict:
+    """How long a day's city lasts. Said today, it goes on until the next change; said about a
+    past day, it's that day only, unless `until` or `still` says otherwise."""
+    last = _day(ws, until).isoformat() if until and is_set else ""
+    if last and last < day:
+        raise QueryError(f"city_until ({last}) is before the day ({day}).")
+    if still is None:
+        still = is_set and not last and day == _day(ws, "today").isoformat()
+    span = {"Still There": bool(is_set and still), "City Until": last if last > day and not still else None}
+    return {_prop(db, name): value for name, value in span.items() if _prop(db, name)}
+
+
 def log_checkin(ws: Workspace, date: str = "today", sleep_hours: float | str | None = None,
                 wakeup_time: float | str | None = None, morning_energy: float | None = None,
                 evening_energy: float | None = None, satisfaction: float | None = None,
                 log_complete: bool | None = None, note: str | None = None, reason: str = "",
-                source: str = "me", dry_run: bool = False, city: str | None = None) -> str:
+                source: str = "me", dry_run: bool = False, city: str | None = None,
+                city_until: str | None = None, still_there: bool | None = None) -> str:
     """Record that day's Daily Check-In: a new row, or an update of the existing one (only the fields given)."""
     reg = ws.registry()
     db = resolve_database(reg, "Daily Check-In")
@@ -172,6 +185,9 @@ def log_checkin(ws: Workspace, date: str = "today", sleep_hours: float | str | N
         values[_need(db, *candidates)] = check(raw)
     if city is not None:                                 # "" takes it off again
         values[_need(db, "City")] = [city.strip()] if city.strip() else None
+        values.update(_city_span(ws, db, day, bool(city.strip()), city_until, still_there))
+    elif city_until is not None or still_there is not None:
+        raise QueryError("city_until and still_there say how long a city lasts: give the city too.")
     if not values:
         raise QueryError("Nothing to record: give at least one of sleep_hours, wakeup_time, morning_energy, "
                          "evening_energy, satisfaction, log_complete, note, city.")

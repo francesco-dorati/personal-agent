@@ -66,13 +66,26 @@ class DirectLogTests(unittest.TestCase):
         db = next(d for d in self.ws.registry().databases if d.data_source_id == CHECKIN)
         relation = tp.prop("City", "relation", relation_to=cities)
         cities_db = tp.database("Cities", ["Collections"], cities, [tp.prop("Name", "title")])
-        with mock.patch.object(db, "properties", [*db.properties, relation]), \
-                mock.patch.dict(tp.TYPES, {cities: {"Name": "title"}, CHECKIN: {**tp.TYPES[CHECKIN], "City": "relation"}}), \
+        with mock.patch.object(db, "properties", [*db.properties, relation, tp.prop("Still There", "checkbox"),
+                                                    tp.prop("City Until", "date")]), \
+                mock.patch.dict(tp.TYPES, {cities: {"Name": "title"}, CHECKIN: {**tp.TYPES[CHECKIN], "City": "relation",
+                                                                              "Still There": "checkbox", "City Until": "date"}}), \
                 mock.patch.object(tp.REGISTRY, "databases", [*tp.REGISTRY.databases, cities_db]):
             milan = self.ws.seed(cities, Name="Milan")
             habits.log_checkin(self.ws, date=TODAY, city="milan")
             row = self.ws.pages_of(CHECKIN)[0]
             self.assertEqual([r["id"] for r in row["properties"]["City"]["relation"]], [milan])
+            still = lambda n=0: decode(self.ws.pages_of(CHECKIN)[n]["properties"]["Still There"])      # noqa: E731
+            self.assertFalse(still())                                       # a past day: that day only
+            habits.log_checkin(self.ws, date=TODAY, city="Milan", still_there=True)
+            self.assertTrue(still())
+            habits.log_checkin(self.ws, date=TODAY, city="Milan", city_until="2026-10-30")
+            row = self.ws.pages_of(CHECKIN)[0]["properties"]
+            self.assertEqual((still(), decode(row["City Until"])["start"]), (False, "2026-10-30"))
+            habits.log_checkin(self.ws, date="today", city="Milan")
+            self.assertTrue(still(1))                                       # today: until the next change
+            with self.assertRaises(Exception):
+                habits.log_checkin(self.ws, date=TODAY, city="Milan", city_until="2026-10-01")
             habits.log_checkin(self.ws, date=TODAY, city="")
             self.assertEqual(self.ws.pages_of(CHECKIN)[0]["properties"]["City"]["relation"], [])
 
