@@ -50,10 +50,14 @@ terminal version is on `tui`.
   often in 30 days; click it for the habit.
   Then "Want to try" and "Paused", as short lists.
   "Experiences" (the Experiences database): trips, concerts, dinners. "Log one" (and Edit) saves
-  at once; a country not in Places yet is added, and names found in People are linked. Open one
+  at once; a country or city you don't have yet is added, and names found in People are linked. Open one
   to see what else you have from those days: journal, people met, films and habits.
   Covers and posters load from the app's own copies (`pics.py`, in
   `~/.cache/personal-agent-app/pics/`), fetched once from Open Library and TMDB.
+- **Places** (Hobbies → Experiences → Places): the Countries and Cities databases in one view, by
+  Lived, Visited, Want to go and Not been. A country has its cities under it with how much you
+  liked each; open one for your trips there, and a country's organizations and opportunities.
+  "Add a city" and Edit save at once. A trip marks its new places as visited.
 - **Books** (Hobbies → Books): what you're reading now with how far you are (page, percent,
   which day), your shelves as covers (Want to read, Finished, Abandoned), numbers (finished this
   year, pages read, pages on average, days to finish a book) and charts by year, verdict,

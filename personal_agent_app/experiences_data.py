@@ -32,7 +32,7 @@ def experiences(bundle: dict | None, today: dt.date | None = None) -> list[dict]
         p = _props(r)
         start = _date(p.get("Date"))
         end = _date((p.get("Date") or {}).get("end")) if isinstance(p.get("Date"), dict) else None
-        city, country = str(p.get("City") or ""), ", ".join(_names(p.get("Country")))
+        city, country = ", ".join(_names(p.get("City"))), ", ".join(_names(p.get("Country")))
         raw = str(p.get("Verdict") or "")
         label, scheme = VERDICTS.get(raw.upper(), ("", "gray"))
         kind = str(p.get("Type") or "")
@@ -75,24 +75,20 @@ def during(habits_bundle: dict | None, start: str, end: str, today: dt.date | No
         for name, n in sorted(habits.items(), key=lambda kv: (-kv[1], kv[0].lower()))]
 
 
-def changes(form: dict, item: str, places: list[str], people: list[str]) -> list[dict]:
-    """The form as changes for the server's `propose`. A country not in Places yet is added first;
+def changes(form: dict, item: str, countries: list[str], cities: dict[str, str], people: list[str]) -> list[dict]:
+    """The form as changes for the server's `propose`. A country or city you don't have yet is added first;
     names found in People are linked, the others go in With."""
     known = {n.lower(): n for n in people}
     typed = [n.strip() for n in form.get("people", "").split(",") if n.strip()]
     linked = [known[n.lower()] for n in typed if n.lower() in known]
     others = [n for n in typed if n.lower() not in known]
     start, end = form.get("start", ""), form.get("end", "")
-    props = {"Name": form["name"].strip(), "City": form.get("city", "").strip(), "Type": form.get("type", ""),
+    props = {"Name": form["name"].strip(), "Type": form.get("type", ""),
              "Verdict": form.get("verdict", ""), "Highlight": form.get("highlight", "").strip(),
              "With": ", ".join(others), "People": linked,
              "Date": {"start": start, "end": end if end > start else None} if start else ""}
-    out = []
-    country = form.get("country", "").strip()
-    match = next((p for p in places if p.lower() == country.lower()), "")
-    if country and not match:
-        out.append({"operation": "CREATE", "database": "Places", "properties": {"Name": country}})
-    props["Country"] = [match or "$1"] if country else []
+    from .places_data import add_places
+    out, props["City"], props["Country"] = add_places(form.get("city", ""), form.get("country", ""), cities, countries)
     if not item:
         props = {k: v for k, v in props.items() if v not in ("", [], None)}
         return [*out, {"operation": "CREATE", "database": "Experiences", "properties": props}]

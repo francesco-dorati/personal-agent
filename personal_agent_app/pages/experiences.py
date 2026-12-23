@@ -38,6 +38,8 @@ def experiences() -> rx.Component:
     return card(rx.vstack(
         rx.hstack(card_title("Experiences"), rx.cond(s.size > 0, rx.text(s.size, size="1", color="var(--gray-9)")),
                   rx.spacer(),
+                  rx.link(rx.button(rx.icon("map-pin", size=14), "Places", size="1", variant="soft",
+                                    color_scheme="gray"), href="/hobbies/places"),
                   rx.button(rx.icon("plus", size=14), "Log one", size="1", variant="soft", color_scheme="gray",
                             on_click=s.open_form(False)),
                   align="center", spacing="2", width="100%"),
@@ -105,9 +107,10 @@ def form_window() -> rx.Component:
             row("To", field("end", s.f_end, type="date")),
             row("Type", rx.segmented_control.root(*[rx.segmented_control.item(t, value=t) for t in TYPES],
                                                   value=s.f_type, on_change=lambda v: s.set_field("type", v), size="1")),
-            row("City", field("city", s.f_city)),
+            row("City", field("city", s.f_city, list="pa-cities", placeholder="More than one: separate with commas")),
+            rx.el.datalist(rx.foreach(s.cities, lambda p: rx.el.option(value=p)), id="pa-cities"),
             row("Country", field("country", s.f_country, list="pa-places")),
-            rx.el.datalist(rx.foreach(s.places, lambda p: rx.el.option(value=p)), id="pa-places"),
+            rx.el.datalist(rx.foreach(s.countries, lambda p: rx.el.option(value=p)), id="pa-places"),
             row("With", field("people", s.f_people, placeholder="Names, separated by commas")),
             row("Verdict", rx.segmented_control.root(*[rx.segmented_control.item(label, value=v)
                                                        for v, (label, _) in reversed(VERDICTS.items())],

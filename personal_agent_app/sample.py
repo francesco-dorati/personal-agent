@@ -228,12 +228,21 @@ def hobbies_bundle(today: dt.date | None = None) -> dict:
     def span(first, last):
         return {"start": days_ago(first)["start"], "end": days_ago(last)["start"] if last is not None else None}
     experiences = [
-        row(50, "Long weekend in Lisbon", Date=span(9, 6), Type="Travel", City="Lisbon", Country=["Portugal"],
+        row(50, "Long weekend in Lisbon", Date=span(9, 6), Type="Travel", City=["Lisbon"], Country=["Portugal"],
             People=["Sam Lee"], With="Mia", Verdict="ESSENTIAL", Highlight="Sunset from the Graça viewpoint"),
-        row(51, "Jazz night", Date=span(40, None), Type="Concert", City="Milan", Country=["Italy"], Verdict="GOOD")]
+        row(51, "Jazz night", Date=span(40, None), Type="Concert", City=["Milan"], Country=["Italy"], Verdict="GOOD")]
     return {"fetched_at": 0, "sample": True, "missing": [], "problems": [],
             "rows": {"Hobbies": hobbies, "Books": books, "Movies": movies, "Experiences": experiences,
-                     "Places": [row(60, "Portugal"), row(61, "Italy")], "People": [row(62, "Sam Lee")]}}
+                     "Countries": [
+                         row(60, "Portugal", Appeal="STRONG", **{"Been There": "VISITED"}),
+                         row(61, "Italy", Appeal="MODERATE", Organizations=["Example Lab"], **{"Been There": "LIVED"}),
+                         row(63, "Norway", Appeal="STRONG"), row(64, "Canada")],
+                     "Cities": [
+                         row(65, "Lisbon", Country=["Portugal"], Liked="STRONG", Notes="Light, hills and grilled fish",
+                             **{"Been There": "VISITED"}),
+                         row(66, "Porto", Country=["Portugal"], Liked="NEUTRAL", **{"Been There": "VISITED"}),
+                         row(67, "Milan", Country=["Italy"], **{"Been There": "LIVED"})],
+                     "People": [row(62, "Sam Lee")]}}
 
 
 # ── To review ──────────────────────────────────────────────────────────────

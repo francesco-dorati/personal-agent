@@ -8,10 +8,11 @@ from .pages.habit import habit_page
 from .pages.habits import habits
 from .pages.hobbies import hobbies
 from .pages.movies import movies
+from .pages.places import places
 from .pages.review import review
 from .pages.simple import home, placeholder
 from .state import (AboutState, AppState, BooksState, ExperiencesState, HabitPage, HabitsState, HobbiesState, MoviesState,
-                    ReviewState)
+                    PlacesState, ReviewState)
 from .guard import private_only
 from .pics import with_pictures
 from .theme import TAB
@@ -39,6 +40,7 @@ app.add_page(hobbies, route="/hobbies", title="Hobbies · Personal Agent",
              on_load=[*LOAD, BooksState.load, ExperiencesState.load])
 app.add_page(movies, route="/hobbies/movies", title="Movies · Personal Agent", on_load=[*LOAD, MoviesState.load])
 app.add_page(books, route="/hobbies/books", title="Books · Personal Agent", on_load=[*LOAD, BooksState.load])
+app.add_page(places, route="/hobbies/places", title="Places · Personal Agent", on_load=[*LOAD, PlacesState.load])
 app.add_page(connection, route="/connection", title="Connection · Personal Agent", on_load=LOAD)
 app.add_page(about.overview, route="/about", title="About me · Personal Agent", on_load=LOAD)
 app.add_page(about.who, route="/about/who", title="Who I am · Personal Agent", on_load=LOAD)

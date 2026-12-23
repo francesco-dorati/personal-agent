@@ -36,13 +36,17 @@ class Experiences(unittest.TestCase):
     def test_form(self):
         form = {"name": " Weekend ", "start": "2026-12-19", "end": "2026-12-20", "type": "Travel", "city": "Berlin",
                 "country": "germany", "people": "sam lee, Mia", "verdict": "ESSENTIAL", "highlight": ""}
-        (new,) = ex.changes(form, "", ["Germany"], ["Sam Lee"])
+        (new,) = ex.changes(form, "", ["Germany"], {"Berlin": "Germany"}, ["Sam Lee"])
         self.assertEqual(new["properties"], {
-            "Name": "Weekend", "City": "Berlin", "Type": "Travel", "Verdict": "ESSENTIAL", "With": "Mia",
+            "Name": "Weekend", "City": ["Berlin"], "Type": "Travel", "Verdict": "ESSENTIAL", "With": "Mia",
             "People": ["Sam Lee"], "Date": {"start": "2026-12-19", "end": "2026-12-20"}, "Country": ["Germany"]})
-        place, new = ex.changes({**form, "country": "Morocco"}, "", ["Germany"], [])
-        self.assertEqual((place["database"], new["properties"]["Country"]), ("Places", ["$1"]))
-        (edit,) = ex.changes({**form, "end": "", "verdict": ""}, "abc", ["Germany"], [])
+        # a city you have brings its country; new places come first and are linked by number
+        (known,) = ex.changes({**form, "country": ""}, "", ["Germany"], {"Berlin": "Germany"}, [])
+        self.assertEqual(known["properties"]["Country"], ["Germany"])
+        country, one, two, new = ex.changes({**form, "country": "Morocco", "city": "Fes, Rabat"}, "", ["Germany"], {}, [])
+        self.assertEqual([country["database"], one["database"], two["properties"]["Country"]], ["Countries", "Cities", ["$1"]])
+        self.assertEqual((new["properties"]["City"], new["properties"]["Country"]), (["$2", "$3"], ["$1"]))
+        (edit,) = ex.changes({**form, "end": "", "verdict": ""}, "abc", ["Germany"], {"Berlin": "Germany"}, [])
         self.assertEqual((edit["operation"], edit["item"], edit["properties"]["Verdict"]), ("UPDATE", "abc", None))
         self.assertIsNone(edit["properties"]["Date"]["end"])
 

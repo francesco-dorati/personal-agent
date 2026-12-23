@@ -33,7 +33,7 @@ BUNDLES: dict[str, dict] = {
                         "Academic Direction", "Financial Direction"]},
     "habits": {"rows": ["Habits", "Habit Categories", "Journaling", "Interactions", "Movies"],
                "dated": {"Habits Log": "Date", "Daily Check-In": "Date"}},
-    "hobbies": {"rows": ["Hobbies", "Books", "Movies", "Experiences", "Places", "People"]},
+    "hobbies": {"rows": ["Hobbies", "Books", "Movies", "Experiences", "Countries", "Cities", "People"]},
     # the Assistant Queue: what's waiting (rows, and the server's own preview of each), and
     # what was applied lately
     "review": {"queries": {"pending": {"database": "Assistant Queue", "where": {"Status": "PENDING"}},
