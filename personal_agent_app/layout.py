@@ -8,12 +8,12 @@ from .theme import C, CONNECTION, TAB, TABS, soft
 SUBTITLE = {
     "home": "Your day",
     "review": ReviewState.subtitle,
-    "work": "4 areas",
+    "direction": "Where to go",
+    "areas": "What you look after",
+    "work": "Your job now",
     "hobbies": HobbiesState.subtitle,
-    "people": "5 people",
+    "network": "Who you know",
     "habits": HabitsState.subtitle,
-    "chat": "Ask anything",
-    "about": "Your profile",
 }
 
 
@@ -71,7 +71,7 @@ def sidebar(current: str) -> rx.Component:
             rx.text("Personal Agent", weight="bold", size="3"),
             spacing="2", align="center", padding="4px 12px 18px 12px",
         ),
-        *[nav_item(t, t.id == current, i) for i, t in enumerate(TABS, 1)],
+        *[nav_item(t, t.id == ("direction" if current == "about" else current), i) for i, t in enumerate(TABS, 1)],
         rx.spacer(),
         rx.hstack(keycap("?"), rx.text("Keyboard shortcuts", size="1", color="var(--gray-9)"),
                   spacing="2", align="center", padding="6px 12px", cursor="pointer",
@@ -86,7 +86,7 @@ def sidebar(current: str) -> rx.Component:
 # ── on a phone (assets/theme.css, under 768 px): a bar at the bottom instead of the sidebar ──
 
 PHONE_TABS = [("home", "Home"), ("habits", "Tracking"), ("hobbies", "Activities"), ("review", "Review")]
-MORE_TABS = ["work", "people", "chat", "about"]
+MORE_TABS = ["direction", "areas", "work", "network"]
 
 
 def bar_item(icon: str, label: str, color: str, active: bool, badge=None) -> rx.Component:
@@ -134,7 +134,7 @@ def phone_bar(current: str) -> rx.Component:
         *[rx.link(bar_item(TAB[t].icon, label, TAB[t].color, t == current, waiting if t == "review" else None),
                   href=TAB[t].route, underline="none", flex="1", custom_attrs={"aria-label": TAB[t].label})
           for t, label in PHONE_TABS],
-        more_sheet(current in [*MORE_TABS, "connection"]),
+        more_sheet(current in [*MORE_TABS, "about", "connection"]),
         spacing="0", class_name="pa-bar", background=C["side"], border_top=f"1px solid {C['line']}")
 
 

@@ -9,7 +9,7 @@
 //   ?         the list of shortcuts
 // Holding ⌘ (Ctrl) shows the keys next to the tabs.
 (function () {
-  const TABS = ["home", "review", "work", "hobbies", "people", "habits", "chat", "about"];
+  const TABS = ["home", "review", "direction", "areas", "work", "network", "hobbies", "habits"];
 
   function click(id) {
     const el = document.getElementById(id);

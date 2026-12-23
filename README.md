@@ -98,7 +98,11 @@ terminal version is on `tui`.
   first rows, with Show all. The server needs `LETTERBOXD_USER` in its .env; with `TMDB_API_KEY` too, the
   films come with year, director, country, runtime, genres, language and poster, and the
   Movies list shows the poster and "year · director · runtime".
-- **About me**: who you are, your four directions, what matters (priorities by
+- **Direction, Areas, Work, Network**: templates for now (`blueprint.py` says which blocks go on
+  each, `pages/template.py` draws them). Every area shares one frame (how it's going, next steps,
+  goals, history, people) with a slot of its own graphs that depends on the kind of area; Work is
+  the current job, the same idea with much more detail.
+- **About me** (from Direction): who you are, your four directions, what matters (priorities by
   group and time horizon), limits on a 12-month timeline, preferences, and how
   the assistant should behave; each card opens its own page.
 - **Connection** (the status line at the bottom of the sidebar): whether the
@@ -196,7 +200,7 @@ personal_agent_app/
   about_data.py              About me: profile and direction pages, priorities, limits
   sample.py                  invented data for every tab, in the server's format
   launch.py                  what the Mac app runs
-  pages/                     home, habits, review, hobbies, about, connection, placeholders
+  pages/                     home, habits, review, hobbies, about, connection, templates
 tests/                       python -m unittest discover tests
 macos/                       the Mac window (Swift), its build script, the icon
                              (make_logo.py draws it; icon-pixel.png is the original)

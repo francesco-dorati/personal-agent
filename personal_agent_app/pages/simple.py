@@ -1,16 +1,10 @@
-"""Home, and the tabs that haven't moved over from the terminal app yet."""
+"""Home: for now, a way in to the other pages."""
 import reflex as rx
 
-from ..layout import card, frame, page_header  # noqa: F401
+from ..blueprint import PAGES
+from ..layout import card, frame
 from ..state import AppState
 from ..theme import CONNECTION, TAB, soft
-
-NEXT = {
-    "work": "Your areas and goals, and how each is going.",
-    "people": "The people in your life and when you last talked.",
-    "chat": "Talking to the assistant.",
-}
-
 
 def shortcut(tab_id: str, text: str) -> rx.Component:
     tab = TAB[tab_id]
@@ -47,34 +41,17 @@ def home() -> rx.Component:
         rx.grid(
             shortcut("habits", "Your day, a calendar, and every habit"),
             shortcut("review", "What the assistant proposed, to approve or decline"),
-            shortcut("hobbies", "Your hobbies, books and films"),
+            shortcut("hobbies", "Films, books, hobbies, experiences and places"),
             shortcut("about", "Who you are, direction, what matters, limits and preferences"),
             shortcut(CONNECTION.id, "Your server, what was fetched, and settings"),
             columns=rx.breakpoints(initial="1", md="3"), spacing="4", width="100%"),
-        rx.text("Moving over from the terminal app", size="2", weight="bold", color="var(--gray-10)",
+        rx.text("Still to build: open one to see its template", size="2", weight="bold", color="var(--gray-10)",
                 padding_top="8px"),
         card(rx.vstack(
-            *[rx.hstack(rx.icon(TAB[t].icon, size=16, color=TAB[t].color),
+            *[rx.link(rx.hstack(rx.icon(TAB[t].icon, size=16, color=TAB[t].color),
                         rx.text(TAB[t].label, size="2", weight="medium", width="96px"),
-                        rx.text(text, size="2", color="var(--gray-11)"), align="center", spacing="3")
-              for t, text in NEXT.items()],
+                        rx.text(text, size="2", color="var(--gray-11)"), align="center", spacing="3"),
+                      href=TAB[t].route, underline="none", color="var(--gray-12)")
+              for t, text in ((k, p.question) for k, p in PAGES.items())],
             spacing="3"), width="100%"),
     )
-
-
-def placeholder(tab_id: str):
-    tab = TAB[tab_id]
-
-    def page() -> rx.Component:
-        return frame(
-            tab_id,
-            page_header(tab_id, "Not moved over yet"),
-            card(rx.vstack(
-                rx.icon(tab.icon, size=28, color=tab.color),
-                rx.heading(f"{tab.label} is coming", size="5"),
-                rx.text(NEXT[tab_id], size="3", color="var(--gray-11)"),
-                rx.text("Until then, it's in the terminal app.", size="2", color="var(--gray-10)"),
-                spacing="3", align="start"), width="100%", padding="28px"),
-        )
-    page.__name__ = f"{tab_id}_page"
-    return page

@@ -1,6 +1,7 @@
 """Personal Agent: the app. Run with `uv run reflex run` (development) or via the Mac app."""
 import reflex as rx
 
+from .blueprint import PAGES
 from .pages import about
 from .pages.books import books
 from .pages.connection import connection
@@ -10,7 +11,8 @@ from .pages.hobbies import hobbies
 from .pages.movies import movies
 from .pages.places import places
 from .pages.review import review
-from .pages.simple import home, placeholder
+from .pages.simple import home
+from .pages.template import template
 from .state import (AboutState, AppState, BooksState, ExperiencesState, HabitPage, HabitsState, HobbiesState, MoviesState,
                     PlacesState, ReviewState)
 from .guard import private_only
@@ -51,6 +53,6 @@ for key in about.DIRECTION_KEYS:
 for name, page in [("priorities", about.priorities), ("limits", about.limits),
                    ("preferences", about.preferences), ("rules", about.rules)]:
     app.add_page(page, route=f"/about/{name}", title=f"{name.title()} · Personal Agent", on_load=LOAD)
-for tab_id in ["work", "people", "chat"]:
-    app.add_page(placeholder(tab_id), route=f"/{tab_id}", title=f"{TAB[tab_id].label} · Personal Agent",
+for tab_id in PAGES:            # still to build: their templates (blueprint.py)
+    app.add_page(template(tab_id), route=f"/{tab_id}", title=f"{TAB[tab_id].label} · Personal Agent",
                  on_load=LOAD)

@@ -25,16 +25,18 @@ class Tab:
 TABS = [
     Tab("home", "Home", "house", C["azure"]),
     Tab("review", "To review", "inbox", C["amber"]),
+    Tab("direction", "Direction", "signpost", C["sand"]),
+    Tab("areas", "Areas", "layers", C["orange"]),
     Tab("work", "Work", "briefcase", C["teal"]),
+    Tab("network", "Network", "users", C["peach"]),
     Tab("hobbies", "Activities", "compass", C["rose"]),
-    Tab("people", "People", "users", C["peach"]),
     Tab("habits", "Tracking", "calendar-check", C["green"]),
-    Tab("chat", "Chat", "message-circle", C["orange"]),
-    Tab("about", "About me", "id-card", C["sand"]),
 ]
+# Part of Direction, with pages of its own.
+ABOUT = Tab("about", "About me", "id-card", C["sand"])
 # Not in the sidebar list: opened from the status line under the tabs.
 CONNECTION = Tab("connection", "Connection", "plug-zap", C["azure"])
-TAB = {t.id: t for t in [*TABS, CONNECTION]}
+TAB = {t.id: t for t in [*TABS, ABOUT, CONNECTION]}
 
 
 def soft(color: str, alpha: str = "24") -> str:

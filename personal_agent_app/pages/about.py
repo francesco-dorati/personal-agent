@@ -171,6 +171,8 @@ def overview() -> rx.Component:
     tab = TAB["about"]
     return frame(
         "about",
+        rx.link(rx.hstack(rx.icon("arrow-left", size=14), rx.text("Direction", size="2"), spacing="1", align="center"),
+                href="/direction", id="pa-back", color="var(--gray-11)", underline="none", _hover={"color": SAND}),
         rx.hstack(
             rx.center(rx.icon(tab.icon, size=20, color=tab.color), width="40px", height="40px", flex_shrink="0",
                       border_radius="var(--radius-3)", background=soft(tab.color, "1f")),
