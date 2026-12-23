@@ -152,7 +152,7 @@ def log_checkin(ws: Workspace, date: str = "today", sleep_hours: float | str | N
                 wakeup_time: float | str | None = None, morning_energy: float | None = None,
                 evening_energy: float | None = None, satisfaction: float | None = None,
                 log_complete: bool | None = None, note: str | None = None, reason: str = "",
-                source: str = "me", dry_run: bool = False) -> str:
+                source: str = "me", dry_run: bool = False, city: str | None = None) -> str:
     """Record that day's Daily Check-In: a new row, or an update of the existing one (only the fields given)."""
     reg = ws.registry()
     db = resolve_database(reg, "Daily Check-In")
@@ -170,9 +170,11 @@ def log_checkin(ws: Workspace, date: str = "today", sleep_hours: float | str | N
         if raw is None:
             continue
         values[_need(db, *candidates)] = check(raw)
+    if city is not None:                                 # "" takes it off again
+        values[_need(db, "City")] = [city.strip()] if city.strip() else None
     if not values:
         raise QueryError("Nothing to record: give at least one of sleep_hours, wakeup_time, morning_energy, "
-                         "evening_energy, satisfaction, log_complete, note.")
+                         "evening_energy, satisfaction, log_complete, note, city.")
 
     existing = ws.api.query(db.data_source_id, filter={"and": proposals._day_window(date_prop, day)}, limit=1)
     if existing:

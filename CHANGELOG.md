@@ -19,6 +19,9 @@ Structure and behaviour changes that existing users need to apply.
   Catalogue proposals may create new Subjects/Language options (source "import"). Open
   Library answers are cached for a week in the state folder (openlibrary-cache.json).
 
+- `log_checkin` takes `city`: where you are from that day on, only when it changes. Optional
+  structure for it: Daily Check-In gains City (relation to Cities); run `overview(refresh=true)`.
+
 - New tool `remove_place(place, database)`: when the user removes a city or a country in an app,
   it moves to Notion's trash (restorable for 30 days). Only on the user's own request.
   Optional structure for it: a Cities database (Country, Been There, Liked, Would Live, Notes)
