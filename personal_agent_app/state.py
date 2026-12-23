@@ -387,7 +387,8 @@ def _remember_checkin(day: str, fields: dict) -> None:
         return
     names = {"sleep_hours": "Sleep hours", "wakeup_time": "Wake-up time", "morning_energy": "Morning Energy",
              "evening_energy": "Evening Energy", "satisfaction": "Satisfaction", "note": "Note",
-             "log_complete": "Log Complete", "city": "City"}
+             "log_complete": "Log Complete", "city": "City", "city_until": "City Until",
+             "still_there": "Still There"}
     rows = saved.setdefault("rows", {}).setdefault("Daily Check-In", [])
     row = next((r for r in rows if ((r.get("properties", {}).get("Date") or {}).get("start") or "")[:10] == day), None)
     if row is None:
@@ -403,6 +404,8 @@ def _remember_checkin(day: str, fields: dict) -> None:
                 continue
         elif key == "city":
             value = [value] if value else None
+        elif key == "city_until":
+            value = {"start": value, "end": None} if value else None
         row["properties"][names[key]] = value
     live.save_cache("habits", saved)
 
@@ -654,6 +657,10 @@ class HabitsState(AppState):
     where_saving: bool = False
     w_city: str = ""
     w_country: str = ""
+    w_span: str = "day"                # how long: "day", "until" (w_until) or "still"
+    w_until: str = ""
+    _where_until: str = ""
+    _where_still: bool = False
     # the check-in form
     ci_open: bool = False
     ci_saving: bool = False
@@ -950,6 +957,7 @@ class HabitsState(AppState):
         habits, hobbies = _habits_bundle(), _movies_bundle()
         w = where_data.where(habits, hobbies, self.day_iso)
         self.where, self.where_city, self.where_why, self.where_own = w["label"], w["city"], w["why"], w["own"]
+        self._where_until, self._where_still = w["until"], w["still"]
         country = places_data.city_countries(hobbies).get(w["city"], "") or w["label"].rsplit(", ", 1)[-1]
         self.where_flag = countries.flag(country)
         self.where_recent = where_data.recent(habits, hobbies)
@@ -964,7 +972,20 @@ class HabitsState(AppState):
     @rx.event
     def open_where(self):
         self.w_city = self.w_country = ""
+        # today goes on until the next change; a past day is just that day, unless you say more
+        self.w_until = self._where_until
+        self.w_span = ("still" if self._where_still else "until" if self._where_until else "day") if self.where_own else (
+            "still" if self.day_is_today else "day")
         self.where_open = True
+
+    @rx.event
+    def set_w_span(self, value: str | list[str]):
+        if value in ("day", "until", "still"):
+            self.w_span = value
+
+    @rx.event
+    def set_w_until(self, value: str):
+        self.w_until = value
 
     @rx.event
     def set_where_open(self, value: bool):
@@ -980,7 +1001,8 @@ class HabitsState(AppState):
 
     @rx.event(background=True)
     async def save_where(self, city: str):
-        """From this day on you're there: written in the day's check-in at once. "" takes it off."""
+        """Where you were that day, for as long as the window says: written in the day's check-in at
+        once. "" takes it off."""
         from . import experiences_data, places_data
         async with self:
             city = city.strip()
@@ -989,7 +1011,12 @@ class HabitsState(AppState):
             if not live.configured():
                 yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
+            if city and self.w_span == "until" and self.w_until <= self.day_iso:
+                yield rx.toast.warning("Pick the last day you were there")
+                return
             self.where_saving = True
+            span = {"city_until": self.w_until if city and self.w_span == "until" else "",
+                    "still_there": bool(city) and self.w_span == "still"}
             day, country = self.day_iso, self.w_country
             known = next((c for c in self.where_cities if c.lower() == city.lower()), "")
         try:
@@ -997,13 +1024,13 @@ class HabitsState(AppState):
                 countries = experiences_data.names(_movies_bundle(), "Countries")
                 await live.save_changes(places_data.add({"name": city, "country": country, "been": "VISITED"}, False,
                                                         countries), f"Added in the app: {city}")
-            await live.log_checkin(day, {"city": known or city})
+            await live.log_checkin(day, {"city": known or city, **span})
         except live.ServerError as err:
             async with self:
                 self.where_saving = False
             yield rx.toast.error(str(err)[:400], title="Couldn't save where you were", duration=12000)
             return
-        _remember_checkin(day, {"city": known or city})
+        _remember_checkin(day, {"city": known or city, **span})
         if city and not known:
             try:
                 await live.refresh_places()

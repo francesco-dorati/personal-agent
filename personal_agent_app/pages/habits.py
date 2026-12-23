@@ -331,6 +331,18 @@ def where_dialog() -> rx.Component:
         rx.vstack(
             rx.cond(s.where != "", rx.text(s.where + rx.cond(s.where_why != "", ", " + s.where_why, ""), size="2",
                                            color="var(--gray-11)")),
+            rx.vstack(
+                rx.segmented_control.root(
+                    rx.segmented_control.item(rx.cond(s.day_is_today, "Only today", "Only this day"), value="day"),
+                    rx.cond(~s.day_is_today, rx.segmented_control.item("Until…", value="until")),
+                    rx.segmented_control.item(rx.cond(s.day_is_today, "From today on", "From then on"),
+                                              value="still"),
+                    value=s.w_span, on_change=s.set_w_span, size="1"),
+                rx.cond(s.w_span == "until", rx.hstack(
+                    rx.text("Last day there", size="2", color="var(--gray-11)"),
+                    rx.input(type="date", value=s.w_until, on_change=s.set_w_until, min=s.day_iso, size="2"),
+                    align="center", spacing="3")),
+                spacing="3", width="100%"),
             rx.hstack(rx.foreach(s.where_recent, pick), spacing="2", wrap="wrap"),
             rx.form(rx.vstack(
                 rx.hstack(rx.input(value=s.w_city, on_change=s.set_w_city, placeholder="Another city", size="2",
@@ -341,8 +353,7 @@ def where_dialog() -> rx.Component:
                                                  placeholder="Its country (new city)")),
                 spacing="2", width="100%"), on_submit=lambda _: s.save_where(s.w_city), width="100%"),
             rx.el.datalist(rx.foreach(s.where_cities, lambda c: rx.el.option(value=c)), id="pa-where"),
-            rx.text("The days after keep this city until you change it. Trips and longer stays in Experiences "
-                    "count by themselves.", size="1", color="var(--gray-9)"),
+            rx.text("Pick a city to save it. Days you don't set follow your trips and longer stays in Experiences.", size="1", color="var(--gray-9)"),
             rx.cond(s.where_own, rx.button("Take it off this day", size="1", variant="ghost", color_scheme="gray",
                                            on_click=s.save_where(""), disabled=s.where_saving)),
             spacing="4", width="100%", padding_top="4px"),

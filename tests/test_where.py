@@ -21,7 +21,13 @@ HOBBIES = {"rows": {"Cities": [row("Bilbao")], "Experiences": [
 
 
 def habits(**days):
-    return {"rows": {"Daily Check-In": [row(d, Date={"start": d}, City=[c]) for d, c in days.items()]}}
+    """{day: city} said that day and still true after; (city, "") is that day only, (city, day) up to it."""
+    rows = []
+    for d, c in days.items():
+        city, until = c if isinstance(c, tuple) else (c, None)
+        rows.append(row(d, Date={"start": d}, City=[city], **{"Still There": until is None,
+                                                              "City Until": {"start": until} if until else None}))
+    return {"rows": {"Daily Check-In": rows}}
 
 
 def on(day, said=None):
@@ -56,6 +62,20 @@ class Where(unittest.TestCase):
                          ["China trip", "Shanghai", "Beijing", ""])
         # home on the last day of the trip: that's where you stay
         self.assertEqual(on("2026-12-22", {"2026-12-20": "Milan"}), ("Milan", "since 20 Dec"))
+
+    def test_a_past_day_changes_only_itself(self):
+        said = {"2026-12-22": "Valenza", "2026-12-30": ("Milan", ""), "2026-03-10": ("Bilbao", "")}
+        self.assertEqual([on(d, said)[0] for d in ("2026-12-29", "2026-12-30", "2026-12-31")], ["Valenza", "Milan", "Valenza"])
+        self.assertEqual([on(d, said)[0] for d in ("2026-03-10", "2026-03-11", "2026-11-01", "2026-12-21")],
+                         ["Bilbao", "Barcelona", "Hildesheim", "Hildesheim"])
+
+    def test_a_stretch_of_past_days(self):
+        said = {"2026-07-05": ("Shanghai", "2026-07-12"), "2026-07-08": ("Suzhou", "")}
+        self.assertEqual([on(d, said) for d in ("2026-07-07", "2026-07-08", "2026-07-12", "2026-07-13")],
+                         [("Shanghai", "5 Jul to 12 Jul"), ("Suzhou", ""), ("Shanghai", "5 Jul to 12 Jul"),
+                          ("China trip", "from China trip")])
+        # it wins over a trip in the middle, and over what was going on before
+        self.assertEqual(on("2026-12-19", {"2026-12-17": ("Milan", "2026-12-19")})[0], "Milan")
 
     def test_recent(self):
         self.assertEqual(w.recent(habits(**{"2026-12-22": "Milan"}), HOBBIES),

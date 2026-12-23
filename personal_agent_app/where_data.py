@@ -1,6 +1,6 @@
-"""Where you were on a day, without logging it every day: a check-in says it only when it
-changes, trips and longer stays (Experiences) say it by themselves, and every other day keeps
-the last answer. Pure functions, tested in tests/."""
+"""Where you were on a day, without logging it every day. What you say yourself comes first: a
+check-in's City, for that day only, up to City Until, or, with Still There, until the next
+change. Then trips and longer stays (Experiences). Pure functions, tested in tests/."""
 from __future__ import annotations
 
 import datetime as dt
@@ -9,18 +9,21 @@ from .experiences_data import LIVING, experiences
 from .habits_data import _date_of, _get
 from .hobbies_data import _names
 
-NOTHING = {"city": "", "label": "", "why": "", "own": False}
+NOTHING = {"city": "", "label": "", "why": "", "own": False, "until": "", "still": False}
 
 
-def set_by_you(habits_bundle: dict | None) -> list[tuple[str, str]]:
-    """[(day, city)] from the check-ins that say a city, the first one first."""
+def set_by_you(habits_bundle: dict | None) -> list[dict]:
+    """The check-ins that say a city, the first one first: [{day, city, until, still}]. until is
+    the last day it covers by itself (the same day if it's just that one)."""
     found = {}
     for r in ((habits_bundle or {}).get("rows", {}) or {}).get("Daily Check-In", []) or []:
         p = r.get("properties", {}) or {}
         day, city = _date_of(_get(p, "Date")) or _date_of(r.get("title")), _names(_get(p, "City"))
         if day and city:
-            found[day.isoformat()] = city[0]
-    return sorted(found.items())
+            until = _date_of(_get(p, "City Until"))
+            found[day] = {"day": day.isoformat(), "city": city[0], "still": bool(_get(p, "Still There")),
+                          "until": max(day, until or day).isoformat()}
+    return [found[d] for d in sorted(found)]
 
 
 def _stays(hobbies_bundle: dict | None) -> tuple[list[dict], list[dict]]:
@@ -39,42 +42,54 @@ def _stays(hobbies_bundle: dict | None) -> tuple[list[dict], list[dict]]:
 
 
 def where(habits_bundle: dict | None, hobbies_bundle: dict | None, day: str) -> dict:
-    """{city, label, why, own}: city is one of your cities ("" if it isn't just one), own when
-    this day's check-in says it."""
-    mine = [m for m in set_by_you(habits_bundle) if m[0] <= day]
-    if mine and mine[-1][0] == day:
-        return {"city": mine[-1][1], "label": mine[-1][1], "why": "", "own": True}
+    """{city, label, why, own, until, still}: city is one of your cities ("" if it isn't just
+    one), own when this day's check-in says it (then until and still are that check-in's)."""
+    mine = [m for m in set_by_you(habits_bundle) if m["day"] <= day]
+    if mine and mine[-1]["day"] == day:
+        m = mine[-1]
+        return {**NOTHING, "city": m["city"], "label": m["city"], "own": True, "still": m["still"],
+                "until": m["until"] if m["until"] > day else ""}
+    stretch = next((m for m in reversed(mine) if m["until"] >= day), None)
+    if stretch:
+        return {**NOTHING, "city": stretch["city"], "label": stretch["city"],
+                "why": f"{_short(stretch['day'])} to {_short(stretch['until'])}"}
+    going = [m for m in mine if m["still"]]
     trips, living = _stays(hobbies_bundle)
     trip = max((t for t in trips if t["start"] <= day <= t["end"]), key=lambda t: t["start"], default=None)
     if trip:
-        inside = [m for m in mine if m[0] >= trip["start"]]
+        inside = [m for m in going if m["day"] >= trip["start"]]
         return _since(inside[-1]) if inside else _from(trip)
 
-    def ended_with_a_trip(m: tuple[str, str]) -> bool:
+    def ended_with_a_trip(m: dict) -> bool:
         """Said during a trip, so it was about the trip, unless it's its last day somewhere else."""
-        return any(t["start"] <= m[0] <= t["end"] and not (m[0] == t["end"] and m[1] not in t["cities"]) for t in trips)
-    last = next((m for m in reversed(mine) if not ended_with_a_trip(m)), None)
+        return any(t["start"] <= m["day"] <= t["end"] and not (m["day"] == t["end"] and m["city"] not in t["cities"])
+                   for t in trips)
+    last = next((m for m in reversed(going) if not ended_with_a_trip(m)), None)
     stay = max((s for s in living if s["start"] <= day), key=lambda s: s["start"], default=None)
-    if last and (stay is None or last[0] >= stay["start"]):
-        over = stay and day > stay["end"] >= last[0] and last[1] in stay["cities"]
+    if last and (stay is None or last["day"] >= stay["start"]):
+        over = stay and day > stay["end"] >= last["day"] and last["city"] in stay["cities"]
         return dict(NOTHING) if over else _since(last)
     return _from(stay) if stay and day <= stay["end"] else dict(NOTHING)
 
 
-def _since(m: tuple[str, str]) -> dict:
-    d = dt.date.fromisoformat(m[0])
-    return {"city": m[1], "label": m[1], "why": f"since {d.day} {d:%b}", "own": False}
+def _short(day: str) -> str:
+    d = dt.date.fromisoformat(day)
+    return f"{d.day} {d:%b}"
+
+
+def _since(m: dict) -> dict:
+    return {**NOTHING, "city": m["city"], "label": m["city"], "why": f"since {_short(m['day'])}"}
 
 
 def _from(e: dict) -> dict:
-    return {"city": e["cities"][0] if len(e["cities"]) == 1 else "", "label": e["label"], "why": f"from {e['name']}",
-            "own": False}
+    return {**NOTHING, "city": e["cities"][0] if len(e["cities"]) == 1 else "", "label": e["label"],
+            "why": f"from {e['name']}"}
 
 
 def recent(habits_bundle: dict | None, hobbies_bundle: dict | None, most: int = 6) -> list[str]:
     """Cities to pick from: the ones you were in lately first, then your others."""
     trips, living = _stays(hobbies_bundle)
-    seen = [*set_by_you(habits_bundle), *((e["start"], c) for e in trips + living for c in e["cities"])]
+    seen = [*((m["day"], m["city"]) for m in set_by_you(habits_bundle)), *((e["start"], c) for e in trips + living for c in e["cities"])]
     names = [c for _, c in sorted(seen, reverse=True)]
     names += [r["title"] for r in ((hobbies_bundle or {}).get("rows", {}) or {}).get("Cities", []) or [] if r.get("title")]
     return list(dict.fromkeys(names))[:most]
