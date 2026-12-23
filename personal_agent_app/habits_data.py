@@ -262,7 +262,7 @@ def _parse(bundle: dict, today: dt.date):
     for r in check_rows:
         p = r.get("properties", {}) or {}
         day = _date_of(_get(p, "Date")) or _date_of(r.get("title"))
-        if day is None:
+        if day is None or only_city(p):
             continue
         checkins[day] = {label: _number(_get(p, *names)) for label, names in METRICS}
     return habits, logs, checkins
@@ -848,6 +848,13 @@ def _hours_text(value) -> str:
     return f"{h}:{round((value - h) * 60):02d}"
 
 
+def only_city(p: dict) -> bool:
+    """A Daily Check-In row that says just where you were (where_data.py): not a check-in yet."""
+    return bool(_get(p, "City")) and not any(_get(p, *names) not in (None, "", False) for names in (
+        ("Sleep hours",), ("Wake-up time", "Wakeup Time"), ("Morning Energy",), ("Evening Energy",),
+        ("Satisfaction",), ("Note",), ("Log Complete",)))
+
+
 def day_view(bundle: dict | None, iso: str, today: dt.date | None = None) -> dict:
     """Everything known about one day, for the day panel: the habits logged, the check-in,
     and what Notion holds for that date (journal entries, interactions, films watched)."""
@@ -863,7 +870,7 @@ def day_view(bundle: dict | None, iso: str, today: dt.date | None = None) -> dic
     checkin = None
     for r in rows.get("Daily Check-In", []) or []:
         p = r.get("properties", {}) or {}
-        if (_date_of(_get(p, "Date")) or _date_of(r.get("title"))) != day:
+        if (_date_of(_get(p, "Date")) or _date_of(r.get("title"))) != day or only_city(p):
             continue
         wake = _get(p, "Wake-up time", "Wakeup Time")
         checkin = {"sleep": _number(_get(p, "Sleep hours")), "wake": _hours_text(wake),

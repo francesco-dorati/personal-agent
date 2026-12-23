@@ -56,6 +56,9 @@ terminal version is on `tui`.
   and marks the place as lived in.
   Covers and posters load from the app's own copies (`pics.py`, in
   `~/.cache/personal-agent-app/pics/`), fetched once from Open Library and TMDB.
+- **Where you were**: the pill next to the day on Habits. You only say it when it changes (it's saved
+  in that day's check-in, City): the days after keep it, and trips and longer stays in Experiences
+  count by themselves. The Places card shows where you are now.
 - **Places** (the card with flags on Hobbies): the Countries and Cities databases in one view, by
   Lived, Visited, Would live there and the rest. The heart is whether you liked it, the house
   whether you'd live there. Open a place to change it: one tap saves (tap again to clear), notes

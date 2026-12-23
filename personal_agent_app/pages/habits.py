@@ -308,6 +308,47 @@ def note_line(n: DayNote) -> rx.Component:
         _hover={"background": "var(--gray-a3)"})
 
 
+def where_pill() -> rx.Component:
+    """Where you were that day; click it to say you were somewhere else."""
+    s = HabitsState
+    return rx.hstack(
+        rx.cond(s.where_flag != "", rx.text(s.where_flag, size="3", line_height="1"),
+                rx.icon("map-pin", size=14, color="var(--gray-10)")),
+        rx.text(rx.cond(s.where != "", s.where, "Where were you?"), size="2",
+                color=rx.cond(s.where != "", "var(--gray-12)", "var(--gray-10)")),
+        align="center", spacing="2", padding="5px 12px", border_radius="999px", background="var(--gray-a3)",
+        cursor="pointer", _hover={"background": "var(--gray-a4)"}, on_click=s.open_where, title=s.where_why,
+        role="button", aria_label="Where you were")
+
+
+def where_dialog() -> rx.Component:
+    s = HabitsState
+    def pick(c) -> rx.Component:
+        return rx.button(c, size="2", radius="full", variant=rx.cond(s.where_city == c, "solid", "soft"),
+                         color_scheme="gray", on_click=s.save_where(c), disabled=s.where_saving)
+    return rx.dialog.root(rx.dialog.content(
+        rx.dialog.title(rx.cond(s.day_is_today, "Where are you?", "Where were you on " + s.day_date + "?"), size="4"),
+        rx.vstack(
+            rx.cond(s.where != "", rx.text(s.where + rx.cond(s.where_why != "", ", " + s.where_why, ""), size="2",
+                                           color="var(--gray-11)")),
+            rx.hstack(rx.foreach(s.where_recent, pick), spacing="2", wrap="wrap"),
+            rx.form(rx.vstack(
+                rx.hstack(rx.input(value=s.w_city, on_change=s.set_w_city, placeholder="Another city", size="2",
+                                   flex="1", min_width="0", list="pa-where"),
+                          rx.button("Save", type="submit", loading=s.where_saving, disabled=s.w_city == ""),
+                          width="100%", spacing="2"),
+                rx.cond(s.where_is_new, rx.input(value=s.w_country, on_change=s.set_w_country, size="2", width="100%",
+                                                 placeholder="Its country (new city)")),
+                spacing="2", width="100%"), on_submit=lambda _: s.save_where(s.w_city), width="100%"),
+            rx.el.datalist(rx.foreach(s.where_cities, lambda c: rx.el.option(value=c)), id="pa-where"),
+            rx.text("The days after keep this city until you change it. Trips and longer stays in Experiences "
+                    "count by themselves.", size="1", color="var(--gray-9)"),
+            rx.cond(s.where_own, rx.button("Take it off this day", size="1", variant="ghost", color_scheme="gray",
+                                           on_click=s.save_where(""), disabled=s.where_saving)),
+            spacing="4", width="100%", padding_top="4px"),
+        max_width="440px", background=C["box"]), open=s.where_open, on_open_change=s.set_where_open)
+
+
 def day_panel() -> rx.Component:
     """Today by default; any day clicked in the calendar, or ← → from here."""
     s = HabitsState
@@ -321,6 +362,7 @@ def day_panel() -> rx.Component:
         arrow("chevron-right", 1, "pa-next-day", s.day_is_today),
         rx.cond(~s.day_is_today, rx.button("Today", size="1", variant="soft", color_scheme="gray",
                                            on_click=s.go_today)),
+        rx.cond(~s.day_future, where_pill()),
         rx.spacer(class_name="pa-break"),
         log_menu(),
         rx.button(rx.cond(s.ci_has, rx.icon("pencil", size=14), rx.icon("plus", size=14)),
@@ -595,7 +637,7 @@ def habits() -> rx.Component:
         page_window(),
         day_panel(),
         behind_line(),
-        checkin_dialog(),
+        checkin_dialog(), where_dialog(),
         confirm_dialog(),
         filters(),
         calendar(),

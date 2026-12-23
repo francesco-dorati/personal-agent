@@ -387,7 +387,7 @@ def _remember_checkin(day: str, fields: dict) -> None:
         return
     names = {"sleep_hours": "Sleep hours", "wakeup_time": "Wake-up time", "morning_energy": "Morning Energy",
              "evening_energy": "Evening Energy", "satisfaction": "Satisfaction", "note": "Note",
-             "log_complete": "Log Complete"}
+             "log_complete": "Log Complete", "city": "City"}
     rows = saved.setdefault("rows", {}).setdefault("Daily Check-In", [])
     row = next((r for r in rows if ((r.get("properties", {}).get("Date") or {}).get("start") or "")[:10] == day), None)
     if row is None:
@@ -401,6 +401,8 @@ def _remember_checkin(day: str, fields: dict) -> None:
                 value = float(h) + (float(m) / 60 if m else 0)
             except ValueError:
                 continue
+        elif key == "city":
+            value = [value] if value else None
         row["properties"][names[key]] = value
     live.save_cache("habits", saved)
 
@@ -640,6 +642,18 @@ class HabitsState(AppState):
     ci_note: str = ""
     ci_complete: bool = False
     ci_url: str = ""
+    # where you were that day (where_data.py), and the window that changes it
+    where: str = ""
+    where_flag: str = ""
+    where_why: str = ""
+    where_own: bool = False
+    where_city: str = ""
+    where_recent: list[str] = []
+    where_cities: list[str] = []
+    where_open: bool = False
+    where_saving: bool = False
+    w_city: str = ""
+    w_country: str = ""
     # the check-in form
     ci_open: bool = False
     ci_saving: bool = False
@@ -927,6 +941,78 @@ class HabitsState(AppState):
         self.ci_morning, self.ci_evening = num(c.get("morning")), num(c.get("evening"))
         self.ci_satisfaction, self.ci_note = num(c.get("satisfaction")), c.get("note", "")
         self.ci_complete, self.ci_url = bool(c.get("complete")), c.get("url", "")
+        self._fill_where()
+
+    # ── where you were ─────────────────────────────────────────────────────
+
+    def _fill_where(self):
+        from . import countries, experiences_data, places_data, where_data
+        habits, hobbies = _habits_bundle(), _movies_bundle()
+        w = where_data.where(habits, hobbies, self.day_iso)
+        self.where, self.where_city, self.where_why, self.where_own = w["label"], w["city"], w["why"], w["own"]
+        country = places_data.city_countries(hobbies).get(w["city"], "") or w["label"].rsplit(", ", 1)[-1]
+        self.where_flag = countries.flag(country)
+        self.where_recent = where_data.recent(habits, hobbies)
+        self.where_cities = experiences_data.names(hobbies, "Cities")
+
+    @rx.var
+    def where_is_new(self) -> bool:
+        """The city typed isn't one of yours: the window asks its country too."""
+        name = self.w_city.strip().lower()
+        return bool(name) and name not in {c.lower() for c in self.where_cities}
+
+    @rx.event
+    def open_where(self):
+        self.w_city = self.w_country = ""
+        self.where_open = True
+
+    @rx.event
+    def set_where_open(self, value: bool):
+        self.where_open = value
+
+    @rx.event
+    def set_w_city(self, value: str):
+        self.w_city = value
+
+    @rx.event
+    def set_w_country(self, value: str):
+        self.w_country = value
+
+    @rx.event(background=True)
+    async def save_where(self, city: str):
+        """From this day on you're there: written in the day's check-in at once. "" takes it off."""
+        from . import experiences_data, places_data
+        async with self:
+            city = city.strip()
+            if self.where_saving or (not city and not self.where_own):
+                return
+            if not live.configured():
+                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            self.where_saving = True
+            day, country = self.day_iso, self.w_country
+            known = next((c for c in self.where_cities if c.lower() == city.lower()), "")
+        try:
+            if city and not known:
+                countries = experiences_data.names(_movies_bundle(), "Countries")
+                await live.save_changes(places_data.add({"name": city, "country": country, "been": "VISITED"}, False,
+                                                        countries), f"Added in the app: {city}")
+            await live.log_checkin(day, {"city": known or city})
+        except live.ServerError as err:
+            async with self:
+                self.where_saving = False
+            yield rx.toast.error(str(err)[:400], title="Couldn't save where you were", duration=12000)
+            return
+        _remember_checkin(day, {"city": known or city})
+        if city and not known:
+            try:
+                await live.refresh_places()
+            except live.ServerError:
+                pass
+        async with self:
+            self.where_saving = self.where_open = False
+            self._fill_day()
+        yield PlacesState.load
 
     @rx.event
     def open_day(self, iso: str):
@@ -2650,6 +2736,7 @@ class PlacesState(AppState):
     countries: list[str] = []          # yours
     all_countries: list[str] = []      # yours and every other, as suggestions
     summary: str = ""
+    now: str = ""                      # where you are today
     # the open place: a country, or a city shown with the same fields
     view_open: bool = False
     v: Country = Country()
@@ -2696,6 +2783,8 @@ class PlacesState(AppState):
         n, cities = len(self.lived) + len(self.visited), sum(
             x.been != "NEVER" for g in self.groups for c in g.countries for x in c.cities)
         self.summary = f"{n} {'country' if n == 1 else 'countries'} · {cities} {'city' if cities == 1 else 'cities'}"
+        from . import where_data
+        self.now = where_data.where(_habits_bundle(), bundle, _today_iso())["label"]
         if self.view_open:
             self._show(self.v.id)
 

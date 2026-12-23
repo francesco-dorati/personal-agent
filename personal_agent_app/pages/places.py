@@ -290,7 +290,10 @@ def places_card() -> rx.Component:
         rx.hstack(card_title("Places"), rx.spacer(), rx.icon("chevron-right", size=16, color="var(--gray-9)"),
                   align="center", width="100%"),
         flags("Lived", s.lived, "34px"), flags("Visited", s.visited, "24px"),
-        rx.spacer(), rx.text(s.summary, size="1", color="var(--gray-9)"),
+        rx.spacer(),
+        rx.cond(s.now != "", rx.hstack(rx.icon("map-pin", size=13, color=C["peach"]), rx.text("Now in " + s.now, size="2"),
+                                       spacing="1", align="center")),
+        rx.text(s.summary, size="1", color="var(--gray-9)"),
         spacing="3", width="100%", height="100%"), height="100%", min_height="200px",
         _hover={"border_color": "var(--gray-8)"}), href="/hobbies/places", underline="none", color="var(--gray-12)",
         display="block", height="100%")
