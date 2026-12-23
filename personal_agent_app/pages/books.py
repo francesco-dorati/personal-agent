@@ -36,7 +36,7 @@ def header() -> rx.Component:
     s = BooksState
     tab = TAB["hobbies"]
     return rx.vstack(
-        rx.link(rx.hstack(rx.icon("arrow-left", size=14), rx.text("Hobbies", size="2"), spacing="1", align="center"),
+        rx.link(rx.hstack(rx.icon("arrow-left", size=14), rx.text("Activities", size="2"), spacing="1", align="center"),
                 href="/hobbies", id="pa-back", color="var(--gray-11)", underline="none",
                 _hover={"color": "var(--gray-12)"}),
         rx.hstack(

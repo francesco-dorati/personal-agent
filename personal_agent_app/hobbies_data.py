@@ -179,7 +179,7 @@ def analyze(bundle: dict | None, habits_bundle: dict | None = None, today: dt.da
     active = sum(1 for x in hobbies if x["status"] == "ACTIVE")
     return {
         "has_data": True,
-        "subtitle": f"{active} active" if hobbies else f"{len(books)} books",
+        "subtitle": f"{active} active {'hobby' if active == 1 else 'hobbies'}" if hobbies else f"{len(books)} books",
         "groups": groups,
         "shelves": shelves, "books": len(books),
         "films": films, "film_count": len(films), "avg": f"{avg:.1f}" if ratings else "–",

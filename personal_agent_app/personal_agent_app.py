@@ -33,10 +33,10 @@ app = rx.App(stylesheets=["/theme.css"], head_components=HEAD, api_transformer=l
 LOAD = [AppState.load, HabitsState.load, AboutState.load, HobbiesState.load, ReviewState.load]
 
 app.add_page(home, route="/", title="Personal Agent", on_load=LOAD)
-app.add_page(habits, route="/habits", title="Habits · Personal Agent", on_load=[*LOAD, BooksState.load])
+app.add_page(habits, route="/habits", title="Tracking · Personal Agent", on_load=[*LOAD, BooksState.load])
 app.add_page(habit_page, route="/habits/[habit]", title="Habit · Personal Agent", on_load=[*LOAD, HabitPage.open])
 app.add_page(review, route="/review", title="To review · Personal Agent", on_load=LOAD)
-app.add_page(hobbies, route="/hobbies", title="Hobbies · Personal Agent",
+app.add_page(hobbies, route="/hobbies", title="Activities · Personal Agent",
              on_load=[*LOAD, BooksState.load, ExperiencesState.load, PlacesState.load])
 app.add_page(movies, route="/hobbies/movies", title="Movies · Personal Agent", on_load=[*LOAD, MoviesState.load])
 app.add_page(books, route="/hobbies/books", title="Books · Personal Agent", on_load=[*LOAD, BooksState.load])

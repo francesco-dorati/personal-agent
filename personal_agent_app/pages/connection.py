@@ -92,7 +92,7 @@ def data_card() -> rx.Component:
                 rx.cond(AppState.missing.length() > 0,
                         row("Not found", AppState.missing.join(", "), "var(--amber-11)")),
                 rx.foreach(AppState.problems, lambda p: row("Problem", p, "var(--red-11)")),
-                rx.text("Habits uses its databases; About me's move over next.", size="2",
+                rx.text("Tracking uses its databases; About me's move over next.", size="2",
                         color="var(--gray-10)", padding_top="4px"),
                 spacing="3", width="100%"),
             rx.text("Nothing fetched yet. The pages show sample data.", size="2", color="var(--gray-11)"),

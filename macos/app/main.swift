@@ -257,7 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         // Go: the same as the page's shortcuts (⌘1–8 tabs, ⌘9 Connection)
         let goItem = NSMenuItem()
         let goMenu = NSMenu(title: "Go")
-        let tabs = ["Home", "To Review", "Work", "Hobbies", "People", "Habits", "Chat", "About Me", "Connection"]
+        let tabs = ["Home", "To Review", "Work", "Activities", "People", "Tracking", "Chat", "About Me", "Connection"]
         for (i, name) in tabs.enumerated() {
             if i == 8 { goMenu.addItem(.separator()) }
             let item = goMenu.addItem(withTitle: name, action: #selector(goTab(_:)), keyEquivalent: "\(i + 1)")

@@ -10,7 +10,7 @@ terminal version is on `tui`.
 ## What's in it so far
 
 - **Home**: a greeting, where your data comes from, what has moved over.
-- **Habits**: from your Habits, Habits Log and Daily Check-In (plus Journaling,
+- **Tracking**: from your Habits, Habits Log and Daily Check-In (plus Journaling,
   Interactions and Movies for the day panel). At the top, one day: today, or any day
   clicked in the calendar or reached with ← →. It shows the habits logged that day (click
   one to remove it; "Log habit" adds one for that day), its check-in (sleep, wake-up,
@@ -43,7 +43,7 @@ terminal version is on `tui`.
   "Approve all" / "Decline all" for a batch; a change that closes something or moves a
   date asks for an explicit yes. To change a proposal first, use "Edit in Notion": the
   preview then shows your version. Below: what was applied lately.
-- **Hobbies**: Movies and Books side by side, one line of posters and covers each (it scrolls
+- **Activities**: Movies and Books side by side, one line of posters and covers each (it scrolls
   sideways; click the card for its page, a picture for that film or book). Under them the
   hobbies you're active in, each with the last 12 weeks of the habit it's linked to (brighter:
   more days; hover one for its dates), that habit's name, how long since the last time and how
@@ -58,19 +58,19 @@ terminal version is on `tui`.
   and marks the place as lived in.
   Covers and posters load from the app's own copies (`pics.py`, in
   `~/.cache/personal-agent-app/pics/`), fetched once from Open Library and TMDB.
-- **Where you were**: the pill next to the day on Habits. You only say it when it changes, and it's
+- **Where you were**: the pill next to the day on Tracking. You only say it when it changes, and it's
   saved in that day's check-in (City). Said for today, the days after keep it until the next
   change (Still There); said for a past day, it's that day only, unless you pick a last day (City
   Until) or "From then on". It wins over trips and longer stays in Experiences, which
   fill the days you don't set. The Places card shows where you are now.
-- **Places** (the card with flags on Hobbies): the Countries and Cities databases in one view, by
+- **Places** (the card with flags on Activities): the Countries and Cities databases in one view, by
   Lived, Visited, Would live there and the rest. The heart is whether you liked it, the house
   whether you'd live there. Open a place to change it: one tap saves (tap again to clear), notes
   save when you leave them, cities are added right there, and the icons at the top rename it or
   remove it (to Notion's trash, 30 days). "Would live there" is Would Live on a city and Appeal on
   a country. A country's organizations and opportunities are under "Work". New countries get
   their region and flag by themselves (`countries.py`).
-- **Books** (Hobbies → Books): what you're reading now with how far you are (page, percent,
+- **Books** (Activities → Books): what you're reading now with how far you are (page, percent,
   which day), your shelves as covers (Want to read, Finished, Abandoned), numbers (finished this
   year, pages read, pages on average, days to finish a book) and charts by year, verdict,
   category, language and subject. A book's window takes the page you reached, its status and
@@ -83,7 +83,7 @@ terminal version is on `tui`.
   Book…) asks which book and which page. "What to read next" (the server's `book_suggestions`):
   your Want to read shelf, more by the authors you rated highest, and well-loved books in the
   subjects of the books you liked. The barcode scanner is ZXing (Apache-2.0, assets/vendor).
-- **Movies** (Hobbies → See all): every film as a poster, latest first, with your average,
+- **Movies** (Activities → See all): every film as a poster, latest first, with your average,
   hours watched, average length, films this month and rewatches; charts by month, by your
   rating, genre and decade, and your directors. Click a poster for the film's window: its
   details, when you watched it (first watch or rewatch), your comment and the notes on its

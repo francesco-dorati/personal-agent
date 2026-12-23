@@ -68,9 +68,11 @@ def hobby_line(h: Hobby) -> rx.Component:
 
 
 def active(g: HobbyGroup) -> rx.Component:
-    return rx.cond(g.active, rx.grid(
-        rx.foreach(g.hobbies, hobby_card),
-        grid_template_columns="repeat(auto-fit, minmax(min(100%, 250px), 1fr))", gap="var(--space-4)", width="100%"))
+    return rx.cond(g.active, rx.vstack(
+        rx.text("Hobbies", size="3", weight="bold"),
+        rx.grid(rx.foreach(g.hobbies, hobby_card), gap="var(--space-4)", width="100%",
+                grid_template_columns="repeat(auto-fit, minmax(min(100%, 250px), 1fr))"),
+        spacing="3", width="100%"))
 
 
 def rest(g: HobbyGroup) -> rx.Component:

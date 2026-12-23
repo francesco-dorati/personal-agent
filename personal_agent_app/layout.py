@@ -85,7 +85,7 @@ def sidebar(current: str) -> rx.Component:
 
 # ── on a phone (assets/theme.css, under 768 px): a bar at the bottom instead of the sidebar ──
 
-PHONE_TABS = [("home", "Home"), ("habits", "Habits"), ("hobbies", "Hobbies"), ("review", "Review")]
+PHONE_TABS = [("home", "Home"), ("habits", "Tracking"), ("hobbies", "Activities"), ("review", "Review")]
 MORE_TABS = ["work", "people", "chat", "about"]
 
 
@@ -156,7 +156,7 @@ def page_header(tab_id: str, subtitle, *right) -> rx.Component:
 
 SHORTCUTS = [("⌘1 … ⌘8", "Go to a tab, in sidebar order"), ("⌘9", "Connection"),
              ("⌘R", "Refresh your data"), ("⇧⌘R", "Reload the page"),
-             ("Esc", "Back, on a detail page"), ("← →", "The day before / after, on Habits"),
+             ("Esc", "Back, on a detail page"), ("← →", "The day before / after, on Tracking"),
              ("?", "This list")]
 # (holding ⌘ shows each tab's key in the sidebar)
 

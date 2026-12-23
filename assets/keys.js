@@ -5,7 +5,7 @@
 //   ⌘9        Connection
 //   ⌘R        refresh your data                 (⇧⌘R reloads the page)
 //   Esc       back, on a detail page
-//   ← →       the day before / after (Habits)
+//   ← →       the day before / after (Tracking)
 //   ?         the list of shortcuts
 // Holding ⌘ (Ctrl) shows the keys next to the tabs.
 (function () {

@@ -21,13 +21,14 @@ class Tab:
         return "/" if self.id == "home" else f"/{self.id}"
 
 
+# The ids (and so the addresses) keep the first names, so old links still work.
 TABS = [
     Tab("home", "Home", "house", C["azure"]),
     Tab("review", "To review", "inbox", C["amber"]),
     Tab("work", "Work", "briefcase", C["teal"]),
-    Tab("hobbies", "Hobbies", "palette", C["rose"]),
+    Tab("hobbies", "Activities", "compass", C["rose"]),
     Tab("people", "People", "users", C["peach"]),
-    Tab("habits", "Habits", "sprout", C["green"]),
+    Tab("habits", "Tracking", "calendar-check", C["green"]),
     Tab("chat", "Chat", "message-circle", C["orange"]),
     Tab("about", "About me", "id-card", C["sand"]),
 ]
