@@ -22,6 +22,7 @@ PREFIXES = {
     "Areas": "AREA", "Area Logs": "ALOG", "Goals": "GOAL", "Open Questions": "QUEST",
     "Opportunities": "OPP", "Organizations": "ORG", "People": "PER", "University Courses": "CRS",
     "Habits": "HAB", "Hobbies": "HOB", "Movies": "MOV", "Journaling": "JRNL", "Places": "CTRY",
+    "Countries": "CTRY", "Cities": "CITY", "Experiences": "EXP",
     "Interactions": "INT", "Commitments": "COM", "Daily Check-In": "DAY", "Habits Log": "HLOG",
     "Conversations": "CONV", "Assistant Queue": "AQ",
 }
