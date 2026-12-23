@@ -1,13 +1,13 @@
 """Experiences, on the Hobbies page: the latest first, a form to log one, and a window that
-brings together what else you have from those days (journal, people, films, habits)."""
+brings together what else you have from those days (journal, people, films)."""
 import reflex as rx
 
-from ..experiences_data import TYPES, VERDICTS
+from ..experiences_data import LIVING, TYPES, VERDICTS
 from ..layout import card, card_title
-from ..state import Experience, ExperiencesState, Moment
+from ..state import Experience, ExperiencesState, Moment, PlacesState
 from ..theme import C
 
-MOMENT_ICONS = {"journal": "notebook-pen", "people": "users", "movies": "clapperboard", "habit": "sprout"}
+MOMENT_ICONS = {"trip": "plane", "journal": "notebook-pen", "people": "users", "movies": "clapperboard"}
 
 
 def type_icon(kind, size: int = 16) -> rx.Component:
@@ -38,8 +38,6 @@ def experiences() -> rx.Component:
     return card(rx.vstack(
         rx.hstack(card_title("Experiences"), rx.cond(s.size > 0, rx.text(s.size, size="1", color="var(--gray-9)")),
                   rx.spacer(),
-                  rx.link(rx.button(rx.icon("map-pin", size=14), "Places", size="1", variant="soft",
-                                    color_scheme="gray"), href="/hobbies/places"),
                   rx.button(rx.icon("plus", size=14), "Log one", size="1", variant="soft", color_scheme="gray",
                             on_click=s.open_form(False)),
                   align="center", spacing="2", width="100%"),
@@ -48,7 +46,7 @@ def experiences() -> rx.Component:
                           padding_bottom="8px", class_name="pa-scroll"),
                 rx.text("Trips, concerts, dinners: what you'll want to remember in a year", size="2",
                         color="var(--gray-9)")),
-        spacing="3", width="100%"), width="100%", min_width="0")
+        spacing="3", width="100%"), width="100%", min_width="0", height="100%")
 
 
 def moment(m: Moment) -> rx.Component:
@@ -72,10 +70,9 @@ def view_window() -> rx.Component:
                     + rx.cond(e.people != "", " · with " + e.people, ""), size="2", color="var(--gray-11)"),
             rx.cond(e.highlight != "", rx.box(rx.text(e.highlight, size="3"), padding="8px 14px",
                                               border_left=f"2px solid {C['peach']}", width="100%")),
-            rx.vstack(rx.text("Those days", size="2", weight="bold", color="var(--gray-10)"),
-                      rx.cond(s.moments.length() > 0, rx.vstack(rx.foreach(s.moments, moment), spacing="2"),
-                              rx.text("Nothing else logged on those days", size="2", color="var(--gray-9)")),
-                      spacing="2", width="100%", padding_top="6px"),
+            rx.cond(s.moments.length() > 0, rx.vstack(rx.text(rx.cond(e.type == LIVING, "While you were there", "Those days"), size="2", weight="bold", color="var(--gray-10)"),
+                      rx.vstack(rx.foreach(s.moments, moment), spacing="2"),
+                      spacing="2", width="100%", padding_top="6px")),
             rx.hstack(rx.cond(e.url != "", rx.link(rx.hstack(rx.icon("external-link", size=13),
                                                              rx.text("Open in Notion", size="2"), spacing="1",
                                                              align="center"),
@@ -102,15 +99,17 @@ def form_window() -> rx.Component:
     return rx.dialog.root(rx.dialog.content(
         rx.dialog.title(rx.cond(s.editing != "", "Edit experience", "Log an experience"), size="4"),
         rx.vstack(
-            row("What", field("name", s.f_name, placeholder="Weekend in Berlin", auto_focus=True)),
+            row("What", field("name", s.f_name, placeholder=rx.cond(s.f_type == LIVING, "Erasmus in Barcelona", "Weekend in Berlin"), auto_focus=True)),
             row("From", field("start", s.f_start, type="date")),
             row("To", field("end", s.f_end, type="date")),
-            row("Type", rx.segmented_control.root(*[rx.segmented_control.item(t, value=t) for t in TYPES],
-                                                  value=s.f_type, on_change=lambda v: s.set_field("type", v), size="1")),
+            row("Type", rx.hstack(*[rx.button(
+                rx.icon(icon, size=13), t, type="button", size="1", color_scheme="gray",
+                variant=rx.cond(s.f_type == t, "solid", "soft"), on_click=s.set_field("type", t))
+                for t, icon in TYPES.items()], spacing="1", wrap="wrap")),
             row("City", field("city", s.f_city, list="pa-cities", placeholder="More than one: separate with commas")),
             rx.el.datalist(rx.foreach(s.cities, lambda p: rx.el.option(value=p)), id="pa-cities"),
             row("Country", field("country", s.f_country, list="pa-places")),
-            rx.el.datalist(rx.foreach(s.countries, lambda p: rx.el.option(value=p)), id="pa-places"),
+            rx.el.datalist(rx.foreach(PlacesState.all_countries, lambda p: rx.el.option(value=p)), id="pa-places"),
             row("With", field("people", s.f_people, placeholder="Names, separated by commas")),
             row("Verdict", rx.segmented_control.root(*[rx.segmented_control.item(label, value=v)
                                                        for v, (label, _) in reversed(VERDICTS.items())],

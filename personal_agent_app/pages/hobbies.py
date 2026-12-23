@@ -8,6 +8,7 @@ from ..state import BookCard, BooksState, Hobby, HobbiesState, HobbyGroup, Movie
 from ..theme import C
 from .experiences import experiences, form_window, view_window
 from .habits import habit_icon
+from .places import places_card
 
 
 def goal(h: Hobby) -> rx.Component:
@@ -165,7 +166,8 @@ def hobbies() -> rx.Component:
         rx.grid(movies(), reading(), grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)",
                                                                           md="repeat(2, minmax(0, 1fr))"),
                 gap="var(--space-4)", width="100%"),
-        experiences(),
+        rx.grid(experiences(), places_card(), gap="var(--space-4)", width="100%", align_items="stretch",
+                grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", md="minmax(0, 1fr) 270px")),
         rx.foreach(HobbiesState.groups, active),
         rx.grid(rx.foreach(HobbiesState.groups, rest),
                 grid_template_columns="repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap="var(--space-4)",

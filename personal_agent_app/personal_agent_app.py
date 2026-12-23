@@ -37,10 +37,11 @@ app.add_page(habits, route="/habits", title="Habits · Personal Agent", on_load=
 app.add_page(habit_page, route="/habits/[habit]", title="Habit · Personal Agent", on_load=[*LOAD, HabitPage.open])
 app.add_page(review, route="/review", title="To review · Personal Agent", on_load=LOAD)
 app.add_page(hobbies, route="/hobbies", title="Hobbies · Personal Agent",
-             on_load=[*LOAD, BooksState.load, ExperiencesState.load])
+             on_load=[*LOAD, BooksState.load, ExperiencesState.load, PlacesState.load])
 app.add_page(movies, route="/hobbies/movies", title="Movies · Personal Agent", on_load=[*LOAD, MoviesState.load])
 app.add_page(books, route="/hobbies/books", title="Books · Personal Agent", on_load=[*LOAD, BooksState.load])
-app.add_page(places, route="/hobbies/places", title="Places · Personal Agent", on_load=[*LOAD, PlacesState.load])
+app.add_page(places, route="/hobbies/places", title="Places · Personal Agent", 
+             on_load=[*LOAD, PlacesState.load, ExperiencesState.load])
 app.add_page(connection, route="/connection", title="Connection · Personal Agent", on_load=LOAD)
 app.add_page(about.overview, route="/about", title="About me · Personal Agent", on_load=LOAD)
 app.add_page(about.who, route="/about/who", title="Who I am · Personal Agent", on_load=LOAD)

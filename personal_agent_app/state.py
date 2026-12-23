@@ -2517,7 +2517,11 @@ class ExperiencesState(AppState):
         if found is None:
             return
         self.one, self.view_open = found, True
-        self.moments = [Moment(**m) for m in ex.during(_habits_bundle(), found.start, found.end)]
+        if found.type == ex.LIVING:
+            bundle = (live.load_cache("hobbies") if live.configured() else None) or sample.hobbies_bundle()
+            self.moments = [Moment(**m) for m in ex.meanwhile(bundle, dataclasses.asdict(found))]
+        else:
+            self.moments = [Moment(**m) for m in ex.during(_habits_bundle(), found.start, found.end)]
 
     @rx.event
     def set_view_open(self, value: bool):
@@ -2531,6 +2535,20 @@ class ExperiencesState(AppState):
         self.f_type, self.f_city, self.f_country = e.type, e.city, e.country
         self.f_people, self.f_verdict, self.f_highlight = e.people, e.verdict_raw, e.highlight
         self.view_open, self.form_open = False, True
+
+    @rx.event
+    async def log_here(self):
+        """Log an experience in the place that's open."""
+        places = await self.get_state(PlacesState)
+        self.open_form(False)
+        self.f_country = places.v.name if places.v_is_country else places.v_country
+        self.f_city = "" if places.v_is_country else places.v.name
+        places.view_open = False
+
+    @rx.event
+    async def open_from_place(self, item: str):
+        (await self.get_state(PlacesState)).view_open = False
+        self.open_one(item)
 
     @rx.event
     def set_form_open(self, value: bool):
@@ -2576,7 +2594,7 @@ class ExperiencesState(AppState):
         yield PlacesState.load
 
 
-# ── Places (/hobbies/places) ──────────────────────────────────────────────
+# ── Places (/hobbies/places, and the card on /hobbies) ────────────────────
 
 @dataclasses.dataclass
 class City:
@@ -2586,10 +2604,10 @@ class City:
     flag: str = ""
     been: str = ""
     liked: str = ""
-    liked_raw: str = ""
-    scheme: str = "gray"
+    live: str = ""
     country: str = ""
     notes: str = ""
+    trips: int = 0
 
 
 @dataclasses.dataclass
@@ -2600,50 +2618,62 @@ class Country:
     flag: str = ""
     been: str = ""
     liked: str = ""
-    liked_raw: str = ""
-    scheme: str = "gray"
-    meta: str = ""
+    live: str = ""
+    trips: int = 0
+    orgs: int = 0
+    opps: int = 0
     cities: list[City] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass
 class PlaceGroup:
+    key: str = ""
     title: str = ""
     countries: list[Country] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass
-class PlaceLink:
-    kind: str = ""
-    title: str = ""
-    meta: str = ""
+class PlaceTrip:
     id: str = ""
+    title: str = ""
+    when: str = ""
+    text: str = ""
+    living: bool = False
 
 
 class PlacesState(AppState):
     sample: bool = True
     missing: bool = False
     groups: list[PlaceGroup] = []
-    countries: list[str] = []
+    lived: list[Country] = []
+    visited: list[Country] = []
+    countries: list[str] = []          # yours
+    all_countries: list[str] = []      # yours and every other, as suggestions
     summary: str = ""
-    # the open place, a country or a city
+    # the open place: a country, or a city shown with the same fields
     view_open: bool = False
-    v: City = City()
-    v_name: str = ""
-    v_flag: str = ""
-    v_sub: str = ""
-    v_notes: str = ""
+    v: Country = Country()
     v_is_country: bool = False
-    links: list[PlaceLink] = []
+    v_country: str = ""
+    v_notes: str = ""
+    v_trips: list[PlaceTrip] = []
+    orgs: list[str] = []
+    opps: list[str] = []
+    work_open: bool = False
+    renaming: bool = False
+    r_name: str = ""
+    r_country: str = ""
+    new_city: str = ""
+    busy: bool = False
+    remove_open: bool = False
     # the form
     form_open: bool = False
-    editing: str = ""
-    saving: bool = False
     f_is_country: bool = False
     f_name: str = ""
     f_country: str = ""
-    f_been: str = ""
+    f_been: str = "VISITED"
     f_liked: str = ""
+    f_live: str = ""
     f_notes: str = ""
 
     def _bundle(self) -> dict:
@@ -2652,102 +2682,258 @@ class PlacesState(AppState):
 
     @rx.event
     def load(self):
-        from . import experiences_data as ex, places_data
+        from . import countries as world, experiences_data as ex, places_data
         bundle = self._bundle()
         self.sample = bool(bundle.get("sample"))
         self.missing = not {"Countries", "Cities"} <= set(bundle.get("rows") or {})
-        self.groups = [PlaceGroup(title=g["title"], countries=[
+        self.groups = [PlaceGroup(key=g["key"], title=g["title"], countries=[
             Country(**{**c, "cities": [City(**x) for x in c["cities"]]}) for c in g["countries"]])
             for g in places_data.places(bundle)]
+        self.lived = [c for g in self.groups if g.key == "LIVED" for c in g.countries if c.id]
+        self.visited = [c for g in self.groups if g.key == "VISITED" for c in g.countries if c.id]
         self.countries = ex.names(bundle, "Countries")
-        been = [c for g in self.groups if g.title in ("Lived", "Visited") for c in g.countries if c.id]
-        cities = [x for g in self.groups for c in g.countries for x in c.cities if x.been != "NEVER"]
-        self.summary = (f"{len(been)} {'country' if len(been) == 1 else 'countries'} and "
-                        f"{len(cities)} {'city' if len(cities) == 1 else 'cities'} so far")
+        self.all_countries = sorted({*self.countries, *world.NAMES})
+        n, cities = len(self.lived) + len(self.visited), sum(
+            x.been != "NEVER" for g in self.groups for c in g.countries for x in c.cities)
+        self.summary = f"{n} {'country' if n == 1 else 'countries'} · {cities} {'city' if cities == 1 else 'cities'}"
+        if self.view_open:
+            self._show(self.v.id)
 
-    def _show(self, place: City, is_country: bool):
+    def _show(self, item: str) -> bool:
+        """Put a place in the window. False if it's gone."""
         from . import places_data
-        self.v, self.v_is_country = place, is_country
-        self.v_name, self.v_flag, self.v_notes = place.name, place.flag, place.notes
-        been = places_data.BEEN.get(place.been, "") if place.been != "NEVER" else "Not been yet"
-        self.v_sub = " · ".join(x for x in (place.country, been) if x)
-        self.links = [PlaceLink(**x) for x in places_data.linked(self._bundle(), place.name, not is_country)]
-        self.view_open = True
+        for c in (c for g in self.groups for c in g.countries):
+            if item and c.id == item:
+                self.v, self.v_is_country, self.v_country, self.v_notes = c, True, "", ""
+                break
+            x = next((x for x in c.cities if x.id == item), None)
+            if x is not None:
+                self.v = Country(id=x.id, name=x.name, url=x.url, flag=x.flag, been=x.been, liked=x.liked,
+                                 live=x.live, trips=x.trips)
+                self.v_is_country, self.v_country, self.v_notes = False, x.country, x.notes
+                break
+        else:
+            self.view_open = False
+            return False
+        bundle = self._bundle()
+        self.v_trips = [PlaceTrip(**t) for t in places_data.trips(bundle, self.v.name, self.v_is_country)]
+        self.orgs, self.opps = places_data.work(bundle, self.v.name) if self.v_is_country else ([], [])
+        return True
 
     @rx.event
-    def open_city(self, item: str):
-        found = next((x for g in self.groups for c in g.countries for x in c.cities if x.id == item), None)
-        if found is not None:
-            self._show(found, False)
+    def open_place(self, item: str):
+        self.work_open = self.renaming = False
+        self.new_city = ""
+        if self._show(item):
+            self.view_open = True
 
     @rx.event
-    def open_country(self, item: str):
-        found = next((c for g in self.groups for c in g.countries if c.id == item and item), None)
-        if found is not None:
-            self._show(City(id=found.id, name=found.name, url=found.url, flag=found.flag, been=found.been,
-                            liked=found.liked, liked_raw=found.liked_raw, scheme=found.scheme), True)
+    def open_country_of_city(self):
+        found = next((c.id for g in self.groups for c in g.countries if c.name == self.v_country), "")
+        if found:
+            self.open_place(found)
 
     @rx.event
     def set_view_open(self, value: bool):
         self.view_open = value
 
-    def _fill(self, place: City, is_country: bool):
-        self.editing, self.f_is_country = place.id, is_country
-        self.f_name, self.f_country, self.f_notes = place.name, place.country, place.notes
-        self.f_been, self.f_liked = place.been, place.liked_raw
-        self.view_open, self.form_open = False, True
+    @rx.event
+    def toggle_work(self):
+        self.work_open = not self.work_open
 
     @rx.event
-    def add(self):
-        self._fill(City(been="VISITED"), False)
+    def start_rename(self):
+        self.renaming, self.r_name, self.r_country = True, self.v.name, self.v_country
 
     @rx.event
-    def edit(self):
-        self._fill(self.v, self.v_is_country)
+    def stop_rename(self):
+        self.renaming = False
+
+    @rx.event
+    def set_remove_open(self, value: bool):
+        self.remove_open = value
+
+    @rx.event
+    def set_text(self, name: str, value: str):
+        if name in ("r_name", "r_country", "new_city", "f_name", "f_country", "f_notes"):
+            setattr(self, name, value)
+
+    def _can_save(self) -> bool:
+        return live.configured() and not self.sample
+
+    # one tap (or leaving the notes) saves that one thing: shown at once, put back if it fails
+    @rx.event(background=True)
+    async def rate(self, name: str, value: str):
+        from . import places_data
+        if name not in ("been", "liked", "live", "notes"):
+            return
+        async with self:
+            item, is_country, title = self.v.id, self.v_is_country, self.v.name
+            if name == "notes":
+                old = next((x.notes for g in self.groups for c in g.countries for x in c.cities if x.id == item), "")
+                value = value.strip()
+                if value == old.strip():
+                    return
+            elif value == getattr(self.v, name):
+                value = ""                                  # tapped again: cleared
+            if not self._can_save():
+                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            if name == "notes":
+                self.v_notes = value
+            else:
+                self.v = dataclasses.replace(self.v, **{name: value})
+        database, prop = "Countries" if is_country else "Cities", places_data.field(name, is_country)
+        try:
+            await live.save_changes([{"operation": "UPDATE", "database": database, "item": item,
+                                      "properties": {prop: value or None}}], f"Changed in the app: {title}")
+            live.patch_row(database, item, {prop: value or None})
+        except live.ServerError as err:
+            yield rx.toast.error(str(err)[:400], title="Couldn't save it", duration=12000)
+        yield PlacesState.load
+
+    async def _apply(self, changes: list[dict], reason: str) -> str:
+        """Save, then fetch the places again. Returns what went wrong, or ""."""
+        try:
+            await live.save_changes(changes, reason)
+        except live.ServerError as err:
+            return str(err)[:400]
+        try:
+            await live.refresh_places()
+        except live.ServerError:
+            pass
+        return ""
+
+    def _have(self, name: str, is_country: bool, but: str = "") -> bool:
+        name = name.strip().lower()
+        return any(name == p.name.lower() and p.id != but for g in self.groups for c in g.countries
+                   for p in ([c] if is_country else c.cities))
+
+    @rx.event(background=True)
+    async def save_name(self):
+        from . import places_data
+        async with self:
+            if self.busy:
+                return
+            name = self.r_name.strip()
+            if not name or self._have(name, self.v_is_country, self.v.id):
+                yield rx.toast.warning(f"You already have {name}" if name else "Give it a name")
+                return
+            if not self._can_save():
+                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            self.busy = True
+            changes = places_data.rename(self.v.id, name, self.r_country, self.v_is_country, self.countries, self.v.been)
+        problem = await self._apply(changes, f"Renamed in the app: {name}")
+        async with self:
+            self.busy = False
+            self.renaming = bool(problem)
+        if problem:
+            yield rx.toast.error(problem, title="Couldn't save it", duration=12000)
+        yield PlacesState.load
+        yield ExperiencesState.load
+
+    @rx.event(background=True)
+    async def add_here(self):
+        """A city typed in its country's window."""
+        from . import places_data
+        async with self:
+            name = self.new_city.strip()
+            if self.busy or not name:
+                return
+            if self._have(name, False):
+                yield rx.toast.warning(f"You already have {name}")
+                return
+            if not self._can_save():
+                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            self.busy = True
+            changes = places_data.add({"name": name, "country": self.v.name, "been": "VISITED"}, False, self.countries)
+        problem = await self._apply(changes, f"Added in the app: {name}")
+        async with self:
+            self.busy = False
+            if not problem:
+                self.new_city = ""
+        if problem:
+            yield rx.toast.error(problem, title="Couldn't add it", duration=12000)
+        yield PlacesState.load
+        yield ExperiencesState.load
+
+    @rx.event(background=True)
+    async def remove(self):
+        async with self:
+            if self.busy:
+                return
+            if not self._can_save():
+                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            self.busy = True
+            item, is_country, name = self.v.id, self.v_is_country, self.v.name
+        try:
+            await live.remove_place(item, is_country)
+        except live.ServerError as err:
+            async with self:
+                self.busy = False
+            yield rx.toast.error(str(err)[:400], title="Couldn't remove it", duration=12000)
+            return
+        try:
+            await live.refresh_places()
+        except live.ServerError:
+            pass
+        async with self:
+            self.busy = self.view_open = False
+        yield rx.toast.success("Restore it from Notion's trash within 30 days", title=f"{name} removed")
+        yield PlacesState.load
+        yield ExperiencesState.load
+
+    # the form
+    @rx.event
+    def open_form(self):
+        self.f_is_country, self.form_open = False, True
+        self._clear()
+
+    def _clear(self):
+        self.f_name = self.f_country = self.f_notes = self.f_liked = self.f_live = ""
+        self.f_been = "VISITED"
 
     @rx.event
     def set_form_open(self, value: bool):
         self.form_open = value
 
     @rx.event
-    def set_field(self, name: str, value: str | list[str]):
-        if name in ("name", "country", "been", "liked", "notes"):
-            setattr(self, "f_" + name, value if isinstance(value, str) else (value or [""])[0])
+    def set_kind(self, value: str | list[str]):
+        self.f_is_country = value == "country"
+
+    @rx.event
+    def pick(self, name: str, value: str):
+        if name in ("been", "liked", "live"):
+            setattr(self, "f_" + name, "" if getattr(self, "f_" + name) == value else value)
 
     @rx.event(background=True)
-    async def save(self):
-        """The place, saved at once (you pressed Save on what the form shows)."""
+    async def save_new(self, another: bool = False):
         from . import places_data
         async with self:
-            if self.saving:
+            if self.busy:
                 return
             name = self.f_name.strip()
-            if not name:
-                yield rx.toast.warning("Give it a name")
+            if not name or self._have(name, self.f_is_country):
+                yield rx.toast.warning(f"You already have {name}" if name else "Give it a name")
                 return
-            if not self.editing and any(name.lower() == x.name.lower() for g in self.groups for c in g.countries
-                                        for x in c.cities):
-                yield rx.toast.warning(f"{name} is already in your cities")
-                return
-            if not live.configured() or self.sample:
+            if not self._can_save():
                 yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
-            self.saving = True
-            form = {k: getattr(self, "f_" + k) for k in ("name", "country", "been", "liked", "notes")}
-            changes = places_data.changes(form, self.editing, self.f_is_country, self.countries)
-        try:
-            await live.save_changes(changes, f"Saved in the app: {name}")
-        except live.ServerError as err:
-            async with self:
-                self.saving = False
-            yield rx.toast.error(str(err)[:400], title="Couldn't save it", duration=12000)
-            return
-        try:
-            live.save_cache("hobbies", (await live.fetch_all(["hobbies"]))["hobbies"])
-        except live.ServerError:
-            pass
+            self.busy = True
+            form = {k: getattr(self, "f_" + k) for k in ("name", "country", "been", "liked", "live", "notes")}
+            changes = places_data.add(form, self.f_is_country, self.countries)
+        problem = await self._apply(changes, f"Added in the app: {name}")
         async with self:
-            self.saving = self.form_open = False
-        yield rx.toast.success("Saved", title=name)
+            self.busy = False
+            if not problem:
+                country = self.f_country
+                self._clear()
+                self.f_country = country if another else ""
+                self.form_open = another
+        yield (rx.toast.error(problem, title="Couldn't save it", duration=12000) if problem
+               else rx.toast.success("Added to your places", title=name))
         yield PlacesState.load
         yield ExperiencesState.load

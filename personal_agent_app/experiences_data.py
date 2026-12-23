@@ -1,5 +1,5 @@
 """Experiences: trips, concerts, dinners worth remembering, and what else happened on those days
-(journal, people met, habits, films), found by date. Pure functions, tested in tests/."""
+(journal, people met, films), found by date. Pure functions, tested in tests/."""
 from __future__ import annotations
 
 import datetime as dt
@@ -8,7 +8,8 @@ from . import habits_data
 from .hobbies_data import _date, _names, _props, _url
 
 VERDICTS = {"ESSENTIAL": ("Essential", "grass"), "GOOD": ("Good", "blue"), "MEDIUM": ("Medium", "gray")}
-TYPES = {"Travel": "plane", "Event": "ticket", "Concert": "music", "Food": "utensils", "Outdoors": "mountain"}
+LIVING = "Living"         # a longer stay: an Erasmus, an internship
+TYPES = {"Travel": "plane", LIVING: "house", "Event": "ticket", "Concert": "music", "Food": "utensils", "Outdoors": "mountain"}
 MOST_DAYS = 60
 
 
@@ -22,6 +23,25 @@ def when(start: dt.date | None, end: dt.date | None, today: dt.date) -> str:
     if (start.month, start.year) == (end.month, end.year):
         return f"{start.day}–{end.day} {start:%b}{year}"
     return f"{start.day} {start:%b} – {end.day} {end:%b}{year}"
+
+
+def months(start: dt.date | None, end: dt.date | None) -> str:
+    """For a longer stay: 'Feb – Jul 2026', 'Oct 2026 – Mar 2027', 'since Oct 2026'."""
+    if not start:
+        return ""
+    if not end:
+        return f"since {start:%b %Y}"
+    if (start.year, start.month) == (end.year, end.month):
+        return f"{start:%b %Y}"
+    return f"{start:%b} – {end:%b %Y}" if start.year == end.year else f"{start:%b %Y} – {end:%b %Y}"
+
+
+def meanwhile(bundle: dict | None, stay: dict, today: dt.date | None = None) -> list[dict]:
+    """What you did during a longer stay: the experiences that started in it, the first one first."""
+    last = stay["end"] or (today or dt.date.today()).isoformat()
+    return [{"kind": "trip", "title": e["name"], "meta": " · ".join(x for x in (e["when"], e["place"]) if x), "url": e["url"]}
+            for e in reversed(experiences(bundle, today))
+            if e["type"] != LIVING and stay["start"] and stay["start"] <= e["start"] <= last]
 
 
 def experiences(bundle: dict | None, today: dt.date | None = None) -> list[dict]:
@@ -39,7 +59,7 @@ def experiences(bundle: dict | None, today: dt.date | None = None) -> list[dict]
         out.append({
             "id": r.get("page_id") or r.get("id") or "", "name": r.get("title") or "Untitled", "url": _url(r),
             "start": start.isoformat() if start else "", "end": end.isoformat() if end else "",
-            "when": when(start, end, today), "type": kind, "icon": kind if kind in TYPES else "",
+            "when": months(start, end) if kind == LIVING else when(start, end, today), "type": kind, "icon": kind if kind in TYPES else "",
             "city": city, "country": country, "place": ", ".join(x for x in (city, country) if x),
             "people": ", ".join([*_names(p.get("People")), *([str(p["With"])] if p.get("With") else [])]),
             "verdict": label, "verdict_raw": raw, "scheme": scheme, "highlight": str(p.get("Highlight") or "")})
@@ -53,26 +73,19 @@ def names(bundle: dict | None, database: str) -> list[str]:
 
 
 def during(habits_bundle: dict | None, start: str, end: str, today: dt.date | None = None) -> list[dict]:
-    """What else those days hold: [{kind, title, meta, url}]: journal, people, films, then habits
-    (each once, with how many days). Habits to avoid are left out."""
+    """What else those days hold: [{kind, title, meta, url}]: journal, people, films."""
     try:
         first = dt.date.fromisoformat(start)
         last = max(first, dt.date.fromisoformat(end)) if end else first
     except ValueError:
         return []
     found: dict[str, list[dict]] = {"journal": [], "people": [], "movies": []}
-    habits: dict[str, int] = {}
     for i in range(min((last - first).days + 1, MOST_DAYS)):
         day = first + dt.timedelta(days=i)
         view = habits_data.day_view(habits_bundle, day.isoformat(), today)
         for kind in found:
             found[kind] += [{"kind": kind, "title": x["title"], "meta": x["meta"], "url": x["url"]} for x in view[kind]]
-        for h in view["items"]:
-            if h["done"] and not h["limit"]:
-                habits[h["name"]] = habits.get(h["name"], 0) + 1
-    return found["journal"] + found["people"] + found["movies"] + [
-        {"kind": "habit", "title": name, "meta": f"{n} days" if n > 1 else "", "url": ""}
-        for name, n in sorted(habits.items(), key=lambda kv: (-kv[1], kv[0].lower()))]
+    return found["journal"] + found["people"] + found["movies"]
 
 
 def changes(form: dict, item: str, countries: list[str], cities: dict[str, str], people: list[str]) -> list[dict]:
@@ -88,7 +101,8 @@ def changes(form: dict, item: str, countries: list[str], cities: dict[str, str],
              "With": ", ".join(others), "People": linked,
              "Date": {"start": start, "end": end if end > start else None} if start else ""}
     from .places_data import add_places
-    out, props["City"], props["Country"] = add_places(form.get("city", ""), form.get("country", ""), cities, countries)
+    out, props["City"], props["Country"] = add_places(form.get("city", ""), form.get("country", ""), cities, countries,
+                                                      "LIVED" if form.get("type") == LIVING else "VISITED")
     if not item:
         props = {k: v for k, v in props.items() if v not in ("", [], None)}
         return [*out, {"operation": "CREATE", "database": "Experiences", "properties": props}]

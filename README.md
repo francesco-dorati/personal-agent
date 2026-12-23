@@ -51,13 +51,18 @@ terminal version is on `tui`.
   Then "Want to try" and "Paused", as short lists.
   "Experiences" (the Experiences database): trips, concerts, dinners. "Log one" (and Edit) saves
   at once; a country or city you don't have yet is added, and names found in People are linked. Open one
-  to see what else you have from those days: journal, people met, films and habits.
+  to see what else you have from those days: journal, people met and films. The type
+  "Living" is for longer stays (an Erasmus, an internship): it shows what you did in that time,
+  and marks the place as lived in.
   Covers and posters load from the app's own copies (`pics.py`, in
   `~/.cache/personal-agent-app/pics/`), fetched once from Open Library and TMDB.
-- **Places** (Hobbies → Experiences → Places): the Countries and Cities databases in one view, by
-  Lived, Visited, Want to go and Not been. A country has its cities under it with how much you
-  liked each; open one for your trips there, and a country's organizations and opportunities.
-  "Add a city" and Edit save at once. A trip marks its new places as visited.
+- **Places** (the card with flags on Hobbies): the Countries and Cities databases in one view, by
+  Lived, Visited, Would live there and the rest. The heart is whether you liked it, the house
+  whether you'd live there. Open a place to change it: one tap saves (tap again to clear), notes
+  save when you leave them, cities are added right there, and the icons at the top rename it or
+  remove it (to Notion's trash, 30 days). "Would live there" is Would Live on a city and Appeal on
+  a country. A country's organizations and opportunities are under "Work". New countries get
+  their region and flag by themselves (`countries.py`).
 - **Books** (Hobbies → Books): what you're reading now with how far you are (page, percent,
   which day), your shelves as covers (Want to read, Finished, Abandoned), numbers (finished this
   year, pages read, pages on average, days to finish a book) and charts by year, verdict,

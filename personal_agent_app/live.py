@@ -119,9 +119,9 @@ class ServerError(Exception):
     """The server answered with an error, or could not be reached."""
 
 
-async def fetch_all(names: list[str] | None = None) -> dict[str, dict]:
-    """Every bundle (or the ones named), in one connection: {bundle: {fetched_at, rows, pages,
-    missing}}. Raises ServerError."""
+async def fetch_all(names: list[str] | None = None, specs: dict[str, dict] | None = None) -> dict[str, dict]:
+    """Every bundle (or the ones named, or other `specs`), in one connection: {bundle: {fetched_at,
+    rows, pages, missing}}. Raises ServerError."""
     from mcp.client.client import Client
     from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
@@ -132,7 +132,7 @@ async def fetch_all(names: list[str] | None = None) -> dict[str, dict]:
     try:
         async with create_mcp_http_client(headers={"Authorization": f"Bearer {token}"}) as http:
             async with Client(streamable_http_client(url, http_client=http)) as client:
-                for bundle, spec in BUNDLES.items():
+                for bundle, spec in (specs or BUNDLES).items():
                     if names and bundle not in names:
                         continue
                     result: dict = {"fetched_at": time.time(), "rows": {}, "pages": {}, "missing": [],
@@ -312,6 +312,30 @@ async def save_changes(changes: list[dict], reason: str) -> str:
     if failed:
         raise ServerError(failed.group(1)[:300])
     return done
+
+
+async def remove_place(item: str, is_country: bool) -> str:
+    """Your own removal: the server moves the place to Notion's trash (restorable for 30 days)."""
+    return await _write("remove_place", {"place": item, "database": "Countries" if is_country else "Cities",
+                                         "source": "me"}, "The server refused to remove it")
+
+
+async def refresh_places() -> None:
+    """Only what a change to a place touches, into the saved hobbies data (quicker than all of it)."""
+    got = (await fetch_all(specs={"places": {"rows": ["Countries", "Cities", "Experiences"]}}))["places"]
+    saved = load_cache("hobbies")
+    if saved:
+        saved.setdefault("rows", {}).update(got["rows"])
+        save_cache("hobbies", saved)
+
+
+def patch_row(database: str, item: str, values: dict) -> None:
+    """A change that was just saved in Notion, into the saved hobbies data."""
+    saved = load_cache("hobbies") or {}
+    for row in (saved.get("rows") or {}).get(database, []):
+        if item in (row.get("page_id"), row.get("id")):
+            row.setdefault("properties", {}).update(values)
+            save_cache("hobbies", saved)
 
 
 async def fill_books() -> str:

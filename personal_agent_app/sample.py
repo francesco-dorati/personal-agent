@@ -234,12 +234,12 @@ def hobbies_bundle(today: dt.date | None = None) -> dict:
     return {"fetched_at": 0, "sample": True, "missing": [], "problems": [],
             "rows": {"Hobbies": hobbies, "Books": books, "Movies": movies, "Experiences": experiences,
                      "Countries": [
-                         row(60, "Portugal", Appeal="STRONG", **{"Been There": "VISITED"}),
+                         row(60, "Portugal", Appeal="STRONG", Liked="STRONG", **{"Been There": "VISITED"}),
                          row(61, "Italy", Appeal="MODERATE", Organizations=["Example Lab"], **{"Been There": "LIVED"}),
                          row(63, "Norway", Appeal="STRONG"), row(64, "Canada")],
                      "Cities": [
                          row(65, "Lisbon", Country=["Portugal"], Liked="STRONG", Notes="Light, hills and grilled fish",
-                             **{"Been There": "VISITED"}),
+                             **{"Been There": "VISITED", "Would Live": "MODERATE"}),
                          row(66, "Porto", Country=["Portugal"], Liked="NEUTRAL", **{"Been There": "VISITED"}),
                          row(67, "Milan", Country=["Italy"], **{"Been There": "LIVED"})],
                      "People": [row(62, "Sam Lee")]}}
