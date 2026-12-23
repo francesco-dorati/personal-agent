@@ -106,9 +106,9 @@ def form_window() -> rx.Component:
                 rx.icon(icon, size=13), t, type="button", size="1", color_scheme="gray",
                 variant=rx.cond(s.f_type == t, "solid", "soft"), on_click=s.set_field("type", t))
                 for t, icon in TYPES.items()], spacing="1", wrap="wrap")),
-            row("City", field("city", s.f_city, list="pa-cities", placeholder="More than one: separate with commas")),
+            row("City", field("city", s.f_city, list="pa-cities", placeholder="One or more, with commas")),
             rx.el.datalist(rx.foreach(s.cities, lambda p: rx.el.option(value=p)), id="pa-cities"),
-            row("Country", field("country", s.f_country, list="pa-places")),
+            row("Country", field("country", s.f_country, list="pa-places", placeholder="One or more, with commas")),
             rx.el.datalist(rx.foreach(PlacesState.all_countries, lambda p: rx.el.option(value=p)), id="pa-places"),
             row("With", field("people", s.f_people, placeholder="Names, separated by commas")),
             row("Verdict", rx.segmented_control.root(*[rx.segmented_control.item(label, value=v)

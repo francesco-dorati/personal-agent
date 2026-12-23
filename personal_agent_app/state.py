@@ -2603,11 +2603,10 @@ class ExperiencesState(AppState):
         if found is None:
             return
         self.one, self.view_open = found, True
-        if found.type == ex.LIVING:
-            bundle = (live.load_cache("hobbies") if live.configured() else None) or sample.hobbies_bundle()
-            self.moments = [Moment(**m) for m in ex.meanwhile(bundle, dataclasses.asdict(found))]
-        else:
-            self.moments = [Moment(**m) for m in ex.during(_habits_bundle(), found.start, found.end)]
+        bundle = (live.load_cache("hobbies") if live.configured() else None) or sample.hobbies_bundle()
+        inside = ex.meanwhile(bundle, dataclasses.asdict(found))
+        self.moments = [Moment(**m) for m in inside + (
+            [] if found.type == ex.LIVING else ex.during(_habits_bundle(), found.start, found.end))]
 
     @rx.event
     def set_view_open(self, value: bool):

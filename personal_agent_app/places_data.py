@@ -104,30 +104,37 @@ def _new_country(name: str, been: str) -> dict:
     return {"operation": "CREATE", "database": "Countries", "properties": {k: v for k, v in props.items() if v}}
 
 
-def add_places(cities: str, country: str, known_cities: dict[str, str], known_countries: list[str],
+def add_places(cities: str, countries: str, known_cities: dict[str, str], known_countries: list[str],
                been: str = "VISITED") -> tuple[list[dict], list[str], list[str]]:
-    """What a trip needs before it can link to its places: (new places to create, the cities to
-    link, the country to link). New ones are marked `been`: visited, or lived for a longer stay."""
+    """What an experience needs before it can link to its places: (new places to create, the
+    cities to link, the countries to link); several of each are separated by commas. New ones are
+    marked `been`: visited, or lived for a longer stay. A new city gets the country when there is
+    one; among several it's left without (unless it has the country's name, like Singapore)."""
     out: list[dict] = []
     lookup = {c.lower(): c for c in known_cities}
-    typed = _split(cities)
-    if not country.strip():         # a city you already have knows its country
-        country = next((known_cities[lookup[c.lower()]] for c in typed
-                        if c.lower() in lookup and known_cities[lookup[c.lower()]]), "")
-    country = country.strip()
-    link = next((k for k in known_countries if k.lower() == country.lower()), "") if country else ""
-    if country and not link:
-        out.append(_new_country(country, been))
-        link = "$1"
+    mine = {k.lower(): k for k in known_countries}
+    typed = list(dict.fromkeys(_split(cities)))
+    # a city you already have knows its country
+    wanted = _split(countries) + [known_cities[lookup[c.lower()]] for c in typed if known_cities.get(lookup.get(c.lower(), ""))]
+    links: dict[str, str] = {}
+    for c in wanted:
+        if c.lower() in links:
+            continue
+        if c.lower() in mine:
+            links[c.lower()] = mine[c.lower()]
+        else:
+            out.append(_new_country(c, been))
+            links[c.lower()] = f"${len(out)}"
     cities_out = []
-    for c in dict.fromkeys(typed):
+    for c in typed:
         if c.lower() in lookup:
             cities_out.append(lookup[c.lower()])
             continue
-        props = {"Name": c, "Been There": been} | ({"Country": [link]} if link else {})
-        out.append({"operation": "CREATE", "database": "Cities", "properties": props})
+        link = links.get(c.lower()) or (next(iter(links.values())) if len(links) == 1 else "")
+        out.append({"operation": "CREATE", "database": "Cities",
+                    "properties": {"Name": c, "Been There": been} | ({"Country": [link]} if link else {})})
         cities_out.append(f"${len(out)}")
-    return out, cities_out, [link] if link else []
+    return out, cities_out, list(links.values())
 
 
 def add(form: dict, is_country: bool, known_countries: list[str]) -> list[dict]:

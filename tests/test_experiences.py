@@ -38,6 +38,24 @@ class Experiences(unittest.TestCase):
         city, _ = ex.changes({"name": "Erasmus", "start": "2026-02-01", "type": "Living", "city": "Barcelona"}, "", [], {}, [])
         self.assertEqual(city["properties"]["Been There"], "LIVED")
 
+    def test_one_trip_many_places(self):
+        form = {"name": "Summer school", "start": "2026-07-04", "end": "2026-08-03", "type": "Travel",
+                "city": "Shanghai, Beijing, Hong Kong", "country": "China, Hong Kong, Macao"}
+        *new, trip = ex.changes(form, "abc", ["China", "Hong Kong"], {"Shanghai": "China"}, [])
+        self.assertEqual([(c["database"], c["properties"]["Name"], c["properties"].get("Country")) for c in new],
+                         [("Countries", "Macao", None), ("Cities", "Beijing", None), ("Cities", "Hong Kong", ["Hong Kong"])])
+        self.assertEqual((trip["properties"]["City"], trip["properties"]["Country"]),
+                         (["Shanghai", "$2", "$3"], ["China", "Hong Kong", "$1"]))
+
+    def test_a_part_of_a_longer_trip(self):
+        def row(title, start, end):
+            return {"page_id": title, "title": title, "properties": {"Date": {"start": start, "end": end}, "Type": "Travel"}}
+        bundle = {"rows": {"Experiences": [row("Summer school", "2026-07-04", "2026-08-03"),
+                                           row("Great Wall", "2026-07-20", None), row("Later", "2026-08-02", "2026-08-09")]}}
+        by_name = {e["name"]: e for e in ex.experiences(bundle, TODAY)}
+        inside = lambda n: [m["title"] for m in ex.meanwhile(bundle, by_name[n], TODAY)]        # noqa: E731
+        self.assertEqual((inside("Summer school"), inside("Great Wall")), (["Great Wall"], []))
+
     def test_those_days(self):
         def row(title, **p):
             return {"page_id": "x", "title": title, "properties": p}

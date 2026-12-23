@@ -51,7 +51,9 @@ terminal version is on `tui`.
   Then "Want to try" and "Paused", as short lists.
   "Experiences" (the Experiences database): trips, concerts, dinners. "Log one" (and Edit) saves
   at once; a country or city you don't have yet is added, and names found in People are linked. Open one
-  to see what else you have from those days: journal, people met and films. The type
+  to see what else you have from those days: journal, people met and films. A trip can have
+  several cities and countries (with commas); a part you want to remember on its own is another
+  experience with its own dates, and shows inside the longer one. The type
   "Living" is for longer stays (an Erasmus, an internship): it shows what you did in that time,
   and marks the place as lived in.
   Covers and posters load from the app's own copies (`pics.py`, in

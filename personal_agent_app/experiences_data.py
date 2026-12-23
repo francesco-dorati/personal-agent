@@ -37,11 +37,14 @@ def months(start: dt.date | None, end: dt.date | None) -> str:
 
 
 def meanwhile(bundle: dict | None, stay: dict, today: dt.date | None = None) -> list[dict]:
-    """What you did during a longer stay: the experiences that started in it, the first one first."""
+    """What you logged inside a longer stay or trip: the experiences that started in it, the first
+    one first. (Nothing for an evening out, or for what a longer one is itself inside of.)"""
     last = stay["end"] or (today or dt.date.today()).isoformat()
     return [{"kind": "trip", "title": e["name"], "meta": " · ".join(x for x in (e["when"], e["place"]) if x), "url": e["url"]}
             for e in reversed(experiences(bundle, today))
-            if e["type"] != LIVING and stay["start"] and stay["start"] <= e["start"] <= last]
+            if e["type"] != LIVING and e["id"] != stay["id"] and stay["start"] and stay["start"] <= e["start"] <= last
+            and (e["end"] or e["start"]) <= last and (stay["type"] == LIVING or stay["end"])
+            and (e["start"], e["end"]) != (stay["start"], stay["end"])]
 
 
 def experiences(bundle: dict | None, today: dt.date | None = None) -> list[dict]:
