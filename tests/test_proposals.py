@@ -15,6 +15,7 @@ from personal_agent import proposals
 from personal_agent.names import Names
 from personal_agent.notion_api import NotionError
 from personal_agent.query import QueryError
+from personal_agent.rows import Rows
 from personal_agent.registry import Database, Option, Property, Registry
 
 QUEUE, HABITS, LOGS, CHECKIN, GOALS, PREFS, PEOPLE, ORGS, INTS, COMS = (c * 32 for c in "123456789a")
@@ -87,12 +88,22 @@ def to_read(kind, value):
 
 
 class FakeAPI:
+    lag = False
+
+    def _tell(self, page):
+        for watch in self.watchers:
+            watch(page)
+        return page
+
     def __init__(self):
         self.pages: dict[str, dict] = {}
         self.blocks: dict[str, list[dict]] = {}      # parent id → child blocks, as Notion returns them
         self.counters: dict[str, int] = {}
         self.clock = 0
         self.request_count = 0
+        self.watchers = []
+        self.hidden = set()              # pages Notion's search does not find yet (it lags behind its writes)
+        self.queries = 0
 
     def _stamp(self):
         self.clock += 1
@@ -134,7 +145,9 @@ class FakeAPI:
         self.update_page(pid, properties)
         if children:
             self.blocks[pid] = self._store(children)
-        return self.pages[pid]
+        if self.lag:
+            self.hidden.add(pid)
+        return self._tell(self.pages[pid])
 
     def update_page(self, pid, properties):
         page = self.pages[pid]
@@ -146,7 +159,7 @@ class FakeAPI:
             else:
                 page["properties"][name] = {"type": kind, kind: value[kind]}
         page["last_edited_time"] = self._stamp()
-        return page
+        return self._tell(page)
 
     def page(self, pid):
         if pid not in self.pages:
@@ -161,6 +174,8 @@ class FakeAPI:
             return all(FakeAPI._match(page, f) for f in flt["and"])
         if "or" in flt:
             return any(FakeAPI._match(page, f) for f in flt["or"])
+        if "timestamp" in flt:
+            return True
         value = page["properties"].get(flt["property"])
         if "status" in flt:
             return (value["status"] or {}).get("name") == flt["status"]["equals"]
@@ -178,10 +193,12 @@ class FakeAPI:
 
     def trash_page(self, pid):
         self.pages[pid]["in_trash"] = True
-        return self.pages[pid]
+        return self._tell(self.pages[pid])
 
     def query(self, ds, *, filter=None, sorts=None, limit=None):
+        self.queries += 1
         rows = [p for p in self.pages.values() if p["parent"]["data_source_id"] == ds and not p.get("in_trash")
+                and p["id"] not in self.hidden
                 and self._match(p, filter)]
         rows.sort(key=lambda p: p["created_time"])
         return rows[:limit] if limit else rows
@@ -191,7 +208,8 @@ class FakeWS:
     def __init__(self):
         self.settings = types.SimpleNamespace(timezone="Europe/Berlin")
         self.api = FakeAPI()
-        self.names = Names(self.api)
+        self.rows = Rows(self.api)
+        self.names = Names(self.api, rows=self.rows)
 
     def registry(self, refresh=False):
         return REGISTRY

@@ -47,7 +47,8 @@ from typing import Any
 from . import proposals
 from .query import QueryError, resolve_database
 from .registry import Database
-from .values import decode
+from .values import decode, norm_id
+from .rows import rows_of
 from .workspace import Workspace
 
 FEED = "https://letterboxd.com/{user}/rss/"
@@ -248,7 +249,7 @@ def _film_habit(ws: Workspace, reg) -> tuple[str, str, Database, set[str]] | Non
     wanted = _env("LETTERBOXD_HABIT").strip().lower()
     title_p = next((p.name for p in habits_db.properties if p.type == "title"), "Name")
     found = None
-    for page in ws.api.query(habits_db.data_source_id, limit=200):
+    for page in rows_of(ws, habits_db):
         name = decode(page["properties"].get(title_p, {"type": "title", "title": []})) or ""
         if (wanted and name.lower() == wanted) or (not wanted and HABIT_WORDS.search(name)):
             found = (page["id"], name)
@@ -258,8 +259,9 @@ def _film_habit(ws: Workspace, reg) -> tuple[str, str, Database, set[str]] | Non
     rel = _prop(logs_db, "Habit")
     date_p = _prop(logs_db, "Date")
     logged = set()
-    for row in ws.api.query(logs_db.data_source_id, filter={"property": rel, "relation": {"contains": found[0]}},
-                            limit=1000):
+    for row in rows_of(ws, logs_db):
+        if norm_id(found[0]) not in (decode(row["properties"][rel]) or []):
+            continue
         when = decode(row["properties"].get(date_p, {"type": "date", "date": None})) or {}
         if when.get("start"):
             logged.add(when["start"][:10])
@@ -319,14 +321,15 @@ def sync(ws: Workspace, user: str | None = None, dry_run: bool = False,
     # entries (and fills) already proposed in an earlier Letterboxd batch, whatever was decided
     qdb = proposals._queue_db(ws)
     seen: set[str] = set()
-    for row in ws.api.query(qdb.data_source_id,
-                            filter={"property": "Proposed By", "rich_text": {"equals": PROPOSED_BY}}, limit=500):
+    for row in rows_of(ws, qdb):
+        if decode(row["properties"]["Proposed By"]) != PROPOSED_BY:
+            continue
         reason = decode(row["properties"].get("Reason / Evidence", {"type": "rich_text", "rich_text": []})) or ""
         for found in MARK.findall(reason):
             seen.update(k.strip() for k in found.split(",") if k.strip())
 
     rows = []
-    for page in ws.api.query(movies.data_source_id, limit=1000):
+    for page in rows_of(ws, movies):
         props = page["properties"]
         val = lambda name: decode(props[name]) if name and name in props else None   # noqa: E731
         when = val(date_p)

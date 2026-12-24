@@ -6,9 +6,11 @@ receives.
 """
 from __future__ import annotations
 
+import hashlib
 import json
-
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import difflib
 import re
@@ -22,6 +24,7 @@ from .notion_api import NotionError
 from .query import QueryError, build_filter, build_sort, parse_date, resolve_database
 from .registry import Database, Registry
 from .values import decode, format_value, norm_id
+from .rows import rows_of
 from .workspace import Workspace
 
 def _count(db: Database) -> str:
@@ -371,10 +374,56 @@ def data(ws: Workspace, database: str | None = None, item: str | None = None,
                   "last_edited": page.get("last_edited_time", ""), "properties": {}}
     else:
         result = {**_row_json(db, page, _resolve_relations(ws, reg, db, values)), "database": db.name}
-    text = render_text(ws.api, page_id)
+    text = _content(ws, page_id, page.get("last_edited_time", ""))
     result["content"] = text[:DATA_MAX_CHARS]
     result["truncated"] = len(text) > DATA_MAX_CHARS
     return json.dumps(result, ensure_ascii=False)
+
+
+_texts: dict[str, tuple[str, str]] = {}          # page → (when it was last edited, its text)
+
+
+def _content(ws: Workspace, page_id: str, edited: str) -> str:
+    """A page's text, read again only when the page was edited."""
+    kept = _texts.get(page_id)
+    if kept and edited and kept[0] == edited:
+        return kept[1]
+    text = render_text(ws.api, page_id)
+    # Notion's times are whole minutes: a page edited just now may be edited again within the same one
+    if edited and edited < time.strftime("%Y-%m-%dT%H:%M", time.gmtime(time.time() - 180)):
+        _texts[page_id] = (edited, text)
+    return text
+
+
+def snapshot(ws: Workspace, databases: list[str], known: dict[str, str] | None = None, max_age: float = 60) -> str:
+    """Every row of the databases named, as JSON, from the live copy (rows.py): {name: {hash, rows}},
+    {name: {hash, same: true}} when the app already has exactly that (`known`: name → hash),
+    {name: {missing: true}} or {name: {problem}}. Of the Assistant Queue: what's PENDING and the 60
+    changes applied last."""
+    reg = ws.registry()
+
+    def one(name: str) -> dict:
+        try:
+            db = resolve_database(reg, name)
+        except QueryError:
+            return {"missing": True}
+        try:
+            found = rows_of(ws, db, max_age)
+            if db.name.lower() == "assistant queue":
+                status = lambda p: decode(p["properties"]["Status"])                      # noqa: E731
+                when = lambda p: (decode(p["properties"].get("Applied At", {"type": "date", "date": None})) or {}).get("start") or ""  # noqa: E731,E501
+                found = [p for p in found if status(p) == "PENDING"] + sorted(
+                    (p for p in found if status(p) == "APPLIED"), key=when, reverse=True)[:60]
+            else:
+                found = sorted(found, key=lambda p: p.get("last_edited_time") or "", reverse=True)
+            rows = [_row_json(db, p, _resolve_relations(ws, reg, db, {n: decode(v) for n, v in p["properties"].items()}))
+                    for p in found]
+        except NotionError as err:
+            return {"problem": str(err)[:200]}
+        mark = hashlib.md5(json.dumps(rows, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        return {"hash": mark, "same": True} if (known or {}).get(name) == mark else {"hash": mark, "rows": rows}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return json.dumps(dict(zip(databases, pool.map(one, databases))), ensure_ascii=False)
 
 
 MAX_SEARCH = 50

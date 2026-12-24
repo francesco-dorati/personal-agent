@@ -20,6 +20,7 @@ from . import proposals
 from .query import QueryError, parse_date, resolve_database
 from .registry import Database
 from .values import decode, norm_id
+from .rows import row_of, rows_of
 from .workspace import Workspace
 
 HISTORY_DAYS = 180                                  # how far back logs are read (streaks, gaps, adherence)
@@ -71,7 +72,7 @@ def log_habit(ws: Workspace, habit: str | list[str], date: str = "now", value: f
     changes, titles, warnings = [], [], []
     for name in names:
         pid, title = proposals._resolve_item(ws, habits_db, str(name))
-        page = ws.api.page(pid)
+        page = row_of(ws, habits_db, pid)
         status = decode(page["properties"][status_prop]) if status_prop in page["properties"] else None
         if status and status.lower() in INACTIVE:
             warnings.append(f"{title} is {status}: logged anyway; set it ACTIVE again if it is back.")
@@ -101,11 +102,10 @@ def unlog_habit(ws: Workspace, habit: str, date: str = "today", reason: str = ""
     habit_rel, date_prop = _need(logs_db, "Habit"), _need(logs_db, "Date")
     day = _day(ws, date)
     pid, title = proposals._resolve_item(ws, habits_db, str(habit))
-    window = [{"property": habit_rel, "relation": {"contains": pid}},     # a day either side: times in UTC
-              {"property": date_prop, "date": {"on_or_after": (day - dt.timedelta(days=1)).isoformat()}},
-              {"property": date_prop, "date": {"on_or_before": (day + dt.timedelta(days=1)).isoformat()}}]
     found = []
-    for row in ws.api.query(logs_db.data_source_id, filter={"and": window}):
+    for row in rows_of(ws, logs_db):
+        if pid not in (decode(row["properties"][habit_rel]) or []):
+            continue
         stamp = (decode(row["properties"][date_prop]) or {}).get("start")
         if stamp and _local_day(stamp, zone) == day:
             found.append((stamp, row.get("created_time", ""), row))
@@ -192,7 +192,7 @@ def log_checkin(ws: Workspace, date: str = "today", sleep_hours: float | str | N
         raise QueryError("Nothing to record: give at least one of sleep_hours, wakeup_time, morning_energy, "
                          "evening_energy, satisfaction, log_complete, note, city.")
 
-    existing = ws.api.query(db.data_source_id, filter={"and": proposals._day_window(date_prop, day)}, limit=1)
+    existing = proposals.rows_on_day(ws, db, date_prop, day)
     if existing:
         change = {"operation": "UPDATE", "database": db.name, "item": norm_id(existing[0]["id"]), "properties": values}
     else:
@@ -298,13 +298,12 @@ def habits_status(ws: Workspace, date: str = "today", include_inactive: bool = F
     floor = today - dt.timedelta(days=HISTORY_DAYS)
 
     by_habit: dict[str, list[tuple[dt.date, float]]] = {}
-    for row in ws.api.query(logs_db.data_source_id, limit=3000,
-                            filter={"property": l_date, "date": {"on_or_after": floor.isoformat()}}):
+    for row in rows_of(ws, logs_db):
         stamp = (decode(row["properties"][l_date]) or {}).get("start")
         if not stamp:
             continue
         day = _local_day(stamp, zone)
-        if day > today:
+        if not floor <= day <= today:
             continue
         value = decode(row["properties"][l_value]) if l_value else None
         for pid in decode(row["properties"][l_habit]) or []:
@@ -313,7 +312,7 @@ def habits_status(ws: Workspace, date: str = "today", include_inactive: bool = F
     # Before a habit has a Started date, tracking is assumed to begin with the first log anywhere.
     first_log = min((d for entries in by_habit.values() for d, _ in entries), default=None)
     ranked, fine, limits, loose, skipped = [], [], [], [], 0
-    for row in ws.api.query(habits_db.data_source_id, limit=500):
+    for row in rows_of(ws, habits_db):
         props = row["properties"]
         title = next((decode(p) for p in props.values() if p["type"] == "title"), None) or "Untitled"
         label = next((decode(p) for p in props.values() if p["type"] == "unique_id"), "") or ""
@@ -375,8 +374,7 @@ def habits_status(ws: Workspace, date: str = "today", include_inactive: bool = F
     checkin_db = reg.find_database("Daily Check-In")
     if checkin_db:
         date_prop = _prop(checkin_db, "Date")
-        rows = ws.api.query(checkin_db.data_source_id, limit=1,
-                            filter={"and": proposals._day_window(date_prop, today.isoformat())}) if date_prop else []
+        rows = proposals.rows_on_day(ws, checkin_db, date_prop, today.isoformat()) if date_prop else []
         complete = _prop(checkin_db, "Log Complete")
         if rows:
             done = decode(rows[0]["properties"][complete]) if complete else None

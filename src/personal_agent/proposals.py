@@ -30,6 +30,7 @@ from .notion_api import NotionError
 from .query import QueryError, parse_date, resolve_database, resolve_property
 from .registry import Database, Property, Registry
 from .values import decode, format_value, norm_id
+from .rows import row_of, rows_of
 from .workspace import Workspace
 
 QUEUE_NAME = "Assistant Queue"
@@ -168,8 +169,14 @@ def _option(db: Database, prop: Property, value: Any, new_ok: bool = False) -> s
 def _resolve_item(ws: Workspace, target: Database, ref: str) -> tuple[str, str]:
     """(page id, title) of the item `ref` names: a page ID, a label like HAB-1, or a title."""
     ref = ref.strip()
-    items = ws.names.items(target, fresh=True)
     pid = norm_id(ref).lower()
+    known = ws.names.items(target)                      # an exact name or ID we already know needs no request
+    if pid in known:
+        return pid, known[pid].title
+    exact = [i for i in known.values() if ref.lower() in (i.title.lower(), i.label.lower())]
+    if len(exact) == 1:
+        return exact[0].page_id, exact[0].title
+    items = ws.names.items(target, fresh=True)
     if HEX_RE.fullmatch(pid):
         if pid in items:
             return pid, items[pid].title
@@ -469,8 +476,18 @@ def _page_values(page: dict, names: list[str]) -> dict:
     return {n: decode(page["properties"][n]) for n in names if n in page["properties"]}
 
 
-def _day_window(prop: str, day: str) -> list[dict]:
-    return [{"property": prop, "date": {"on_or_after": day}}, {"property": prop, "date": {"on_or_before": day}}]
+def rows_on_day(ws: Workspace, db: Database, date_prop: str, day: str) -> list[dict]:
+    """The rows of one day (YYYY-MM-DD, the user's time zone), from the live copy: a row written a
+    moment ago is there, which Notion's own search does not promise."""
+    zone = ZoneInfo(ws.settings.timezone)
+
+    def on(row: dict) -> str:
+        stamp = (decode(row["properties"][date_prop]) or {}).get("start") or ""
+        if len(stamp) <= 10:
+            return stamp
+        moment = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        return (moment.astimezone(zone) if moment.tzinfo else moment).date().isoformat()
+    return [r for r in rows_of(ws, db) if on(r) == day]
 
 
 def _conflicts(ws: Workspace, reg: Registry, db: Database, level: str, props: dict, title: str,
@@ -496,18 +513,16 @@ def _conflicts(ws: Workspace, reg: Registry, db: Database, level: str, props: di
         return hard, soft
     day = value["start"][:10]
     if db.name.lower() in UNIQUE_PER_DAY:
-        rows = ws.api.query(db.data_source_id, filter={"and": _day_window(date_prop, day)}, limit=1)
-        if rows:
+        if rows_on_day(ws, db, date_prop, day):
             hard.append(f"{db.name} already has a row for {day}: update it instead of creating another.")
     habit_prop = next((p for p in db.properties if p.type == "relation" and p.name.lower() == "habit"), None)
     habits = [h for h in props.get(habit_prop.name, []) if not str(h).startswith("$ref:")] if habit_prop else []
     if habits:
-        rows = ws.api.query(db.data_source_id, limit=1, filter={"and": [
-            *_day_window(date_prop, day), {"property": habit_prop.name, "relation": {"contains": habits[0]}}]})
+        rows = [r for r in rows_on_day(ws, db, date_prop, day) if habits[0] in (decode(r["properties"][habit_prop.name]) or [])]
         measure = next((p.name for p in reg.database_by_id(habit_prop.relation_to).properties if p.name.lower() == "measure"), None)
         counts = False                                          # COUNT habits legitimately repeat within a day
         if measure:
-            counts = str(decode(ws.api.page(habits[0])["properties"].get(measure, {"type": "select", "select": None})) or "").upper() == "COUNT"
+            counts = str(decode(row_of(ws, reg.database_by_id(habit_prop.relation_to), habits[0])["properties"].get(measure, {"type": "select", "select": None})) or "").upper() == "COUNT"
         if rows and not counts:
             soft.append(f"this habit is already logged on {day}")
     return hard, soft
@@ -555,6 +570,9 @@ def _prepare(ws: Workspace, reg: Registry, n: int, change: Any, source: str, tot
             if change.get("item"):
                 raise QueryError("CREATE takes no `item`; use UPDATE to change an existing one.")
             title = props.get(title_prop.name)
+            if not title and db.name.lower() in UNIQUE_PER_DAY:      # one row a day is named after its day
+                day = next((v["start"][:10] for v in props.values() if isinstance(v, dict) and v.get("start")), "")
+                title = props[title_prop.name] = day
             if not title and level == "record":     # a log row is named after what it logs (no typos, no drift)
                 linked = [p for p in db.properties if p.type == "relation" and props.get(p.name)
                           and not str(props[p.name][0]).startswith("$ref:")]
@@ -626,6 +644,31 @@ def _dry_run(prepared: list[dict], verb: str) -> str:
     return "\n".join(out)
 
 
+def _queue_row(p: dict, total: int, reason: str, source: str, actor: str, batch: str, status: str, direct: bool) -> dict:
+    """The properties of one queue row."""
+    name = f"{p['op'].title()} {p['db'].name}: {p['title']}"
+    payload: dict[str, Any] = {"n": p["n"], "props": p["props"], "guard": p["guard"], "total": total}
+    if direct:
+        payload["direct"] = True                        # written at once: no editing, no row content
+    else:
+        payload["shown"], payload["body"] = p["shown"], p["body"]
+    before = {"edited": p["edited"], "values": p["before"]} if p["before"] or p["edited"] else {}
+    preview = f"{p['op']} · {p['db'].name} · {p['title']}\n{p['preview']}"
+    return {
+        "Name": {"title": _rt(name[:200])},
+        "Status": {"status": {"name": status}},
+        "Operation": {"select": {"name": p["op"]}},
+        "Target Database ID": {"rich_text": _rt(p["db"].data_source_id)},
+        "Target Item ID": {"rich_text": _rt(p["item"])},
+        "Payload": {"rich_text": _rt(json.dumps(payload, ensure_ascii=False))},
+        "Before": {"rich_text": _rt(json.dumps(before, ensure_ascii=False) if before else "")},
+        "Preview": {"rich_text": _rt(preview)},
+        "Reason / Evidence": {"rich_text": _rt(f"{reason.strip()}\n[source: {source}]")},
+        "Proposed By": {"rich_text": _rt(actor)},
+        "Batch ID": {"rich_text": _rt(batch)},
+    }
+
+
 def _enqueue(ws: Workspace, prepared: list[dict], reason: str, source: str, proposed_by: str | None,
              status: str = "PENDING", direct: bool = False) -> tuple[str, list[tuple[int, dict]]]:
     """Write one queue row per prepared change, all in a new batch, with the given status."""
@@ -634,27 +677,7 @@ def _enqueue(ws: Workspace, prepared: list[dict], reason: str, source: str, prop
     actor = proposed_by or ("worker" if worker_mode() else "claude")
     created: list[tuple[int, dict]] = []
     for p in prepared:
-        name = f"{p['op'].title()} {p['db'].name}: {p['title']}"
-        payload: dict[str, Any] = {"n": p["n"], "props": p["props"], "guard": p["guard"], "total": len(prepared)}
-        if direct:
-            payload["direct"] = True                        # written at once: no editing, no row content
-        else:
-            payload["shown"], payload["body"] = p["shown"], p["body"]
-        before = {"edited": p["edited"], "values": p["before"]} if p["before"] or p["edited"] else {}
-        preview = f"{p['op']} · {p['db'].name} · {p['title']}\n{p['preview']}"
-        row = {
-            "Name": {"title": _rt(name[:200])},
-            "Status": {"status": {"name": status}},
-            "Operation": {"select": {"name": p["op"]}},
-            "Target Database ID": {"rich_text": _rt(p["db"].data_source_id)},
-            "Target Item ID": {"rich_text": _rt(p["item"])},
-            "Payload": {"rich_text": _rt(json.dumps(payload, ensure_ascii=False))},
-            "Before": {"rich_text": _rt(json.dumps(before, ensure_ascii=False) if before else "")},
-            "Preview": {"rich_text": _rt(preview)},
-            "Reason / Evidence": {"rich_text": _rt(f"{reason.strip()}\n[source: {source}]")},
-            "Proposed By": {"rich_text": _rt(actor)},
-            "Batch ID": {"rich_text": _rt(batch)},
-        }
+        row = _queue_row(p, len(prepared), reason, source, actor, batch, status, direct)
         try:
             page = _create_with_blocks(ws.api, qdb.data_source_id, row,
                                        None if direct else bodies.row_blocks(p["shown"], p["body_blocks"]))
@@ -689,6 +712,73 @@ def propose(ws: Workspace, changes: list[dict], reason: str, source: str = "assi
 
 
 
+# -- the user's own changes, written in one step ----------------------------------------
+def _write_now(ws: Workspace, prepared: list[dict], reason: str, source: str, actor: str) -> list[str]:
+    """Write validated changes to their databases, then their history: one queue row each, already
+    APPLIED, added after answering. Returns a line per change. If one fails, the earlier ones stay
+    (and say so); nothing after it is written."""
+    reg, qdb, batch = ws.registry(), _queue_db(ws), _batch_id(ws)
+    refmap: dict[tuple[str, int], str] = {}
+    done: list[tuple[dict, str, str]] = []
+    lines: list[str] = []
+    problem = ""
+    for p in prepared:
+        db = p["db"]
+        try:
+            props = {name: _to_notion(resolve_property(db, name), value, refmap, batch) for name, value in p["props"].items()}
+            if p["op"] == "CREATE":
+                page = _create_with_blocks(ws.api, db.data_source_id, props, p["body_blocks"])
+                pid = norm_id(page["id"])
+                label = next((str(decode(x)) for x in page["properties"].values() if x["type"] == "unique_id"), "")
+                refmap[(batch, p["n"])] = pid
+                ws.names.remember(db, Item(pid, p["title"], label, db.name))
+                item, what = f"{label} {pid}".strip(), f"created {label or pid}"
+                lines.append(f"applied · created {db.name}: {p['title']}" + (f" ({label})" if label else ""))
+            else:
+                pid = HEX_RE.search(p["item"]).group(0)
+                if props:
+                    ws.api.update_page(pid, props)
+                if p["body_blocks"]:
+                    ws.api.append_blocks(pid, p["body_blocks"])
+                item, what = p["item"], "updated " + (", ".join(p["props"]) or "the body")
+                lines.append(f"applied · {p['op'].lower()} {db.name}: {p['title']}")
+            done.append((p, item, what))
+        except (NotionError, QueryError) as err:
+            problem = str(err)
+            break
+
+    def history() -> None:
+        have = {x.name: x.type for x in qdb.properties}
+        for p, item, what in done:
+            row = _queue_row(p, len(prepared), reason, source, actor, batch, "APPLIED", True)
+            row["Target Item ID"] = {"rich_text": _rt(item)}
+            if have.get("Result") == "rich_text":
+                row["Result"] = {"rich_text": _rt(what)}
+            if have.get("Applied At") == "date":
+                row["Applied At"] = {"date": {"start": _now(ws)}}
+            _create_with_blocks(getattr(ws.api, "low", ws.api), qdb.data_source_id, row, None)
+    if done:
+        getattr(ws, "background", lambda work: work())(history)
+    if problem:
+        raise QueryError((f"Only part of it was saved ({'; '.join(lines)}). Then: " if lines else "") + problem)
+    return lines
+
+
+def save(ws: Workspace, changes: list[dict], reason: str, source: str = "me", proposed_by: str | None = None) -> str:
+    """The user's own change, made with their own hands in an app (they pressed Save on exactly
+    this): checked like a proposal, written at once, kept in the queue's history. Changes that need
+    an explicit yes, and anything under Context, still go through a proposal."""
+    _no_worker("save")
+    prepared = _validate(ws, changes, reason, source)
+    guard = [g for p in prepared for g in p["guard"]]
+    if guard:
+        raise QueryError("; ".join(guard) + ": propose it, so the user confirms it explicitly.")
+    if any(approval_level(p["db"]) == "context" for p in prepared):
+        raise QueryError("Context changes need a proposal.")
+    lines = _write_now(ws, prepared, reason + "\n[saved by the user in the app]", source, proposed_by or "app")
+    return "\n".join([f"Saved {len(lines)}.", "", *lines])
+
+
 # -- direct logs ------------------------------------------------------------------------
 def direct_logs_enabled() -> bool:
     """Habit logs and check-ins skip approval unless AGENT_DIRECT_LOGS=0."""
@@ -720,15 +810,13 @@ def record(ws: Workspace, changes: list[dict], reason: str, source: str = "me",
         return "\n".join([f"Proposed for approval ({why_not}). Nothing in your data has changed yet.", "", *lines, "",
                           f"Show this to the user; after their OK: approve(ids=[{ids}], approved_by=<their words>), "
                           f"then apply(ids=[{ids}])."])
-    batch, created = _enqueue(ws, prepared, reason + "\n[auto-approved: direct log reported by the user]",
-                              source, proposed_by, status="APPROVED", direct=True)
-    result = apply(ws, batch=batch)
-    updates = [str(num) for num, p in created if p["op"] == "UPDATE"]
+    lines = _write_now(ws, prepared, reason + "\n[auto-approved: direct log reported by the user]", source,
+                       proposed_by or "claude")
     undo = ["To undo: a new log row has no inactive state, so the user deletes it in Notion."]
-    if updates:
-        undo.append(f"An update is undone with revert(id) (#{', #'.join(updates)}).")
+    if any(p["op"] == "UPDATE" for p in prepared):
+        undo.append("An update is undone with revert(id): its row is in the queue, under APPLIED.")
     return "\n".join(["Written directly (habit logs and check-ins the user reported need no approval).",
-                      result, "", *undo])
+                      *lines, "", *undo])
 
 
 def write_synced(ws: Workspace, changes: list[dict], reason: str, proposed_by: str) -> tuple[int, str]:
@@ -740,11 +828,8 @@ def write_synced(ws: Workspace, changes: list[dict], reason: str, proposed_by: s
     prepared = _validate(ws, changes, reason, "import")
     if any(p["guard"] or p["body"] or approval_level(p["db"]) == "context" for p in prepared):
         raise QueryError("One of these changes needs the user's approval.")
-    batch, created = _enqueue(ws, prepared, reason + "\n[auto-approved: the user made this sync automatic]", "import",
-                              proposed_by, status="APPROVED", direct=True)
-    result = apply(ws, batch=batch)
-    failed = sum(1 for line in result.splitlines() if re.match(r"#\d+ FAILED", line))
-    return len(created) - failed, result
+    lines = _write_now(ws, prepared, reason + "\n[auto-approved: the user made this sync automatic]", "import", proposed_by)
+    return len(lines), "\n".join(lines)
 
 
 # -- reading queue rows -----------------------------------------------------------------
@@ -788,23 +873,33 @@ def _fetch_rows(ws: Workspace, qdb: Database, ids: list | None = None, batch: st
     numbers, pages, batches = _split_refs(ids, batch)
     id_prop = _id_property(qdb)
     found: dict[str, dict] = {}
+
+    def add(page: dict) -> None:
+        found[norm_id(page["id"])] = _read_row(page)
     for num in numbers:
-        rows = ws.api.query(qdb.data_source_id, filter={"property": id_prop, "unique_id": {"equals": num}}, limit=1)
-        if not rows:
+        for age in (600, 0):                                # what we wrote is in the copy; if not, look again
+            pid = next((p["id"] for p in rows_of(ws, qdb, age)
+                        if (p["properties"][id_prop].get("unique_id") or {}).get("number") == num), None)
+            if pid:
+                break
+        if not pid:
             raise QueryError(f"No queue item #{num}.")
-        found[norm_id(rows[0]["id"])] = _read_row(rows[0])
+        add(ws.api.page(norm_id(pid)))                      # its state now: the user may have just edited it
     for pid in pages:
-        found[pid] = _read_row(ws.api.page(pid))
+        add(ws.api.page(pid))
     for b in batches:
-        rows = ws.api.query(qdb.data_source_id, filter={"property": "Batch ID", "rich_text": {"equals": b}}, limit=limit)
+        for age in (600, 0):
+            rows = [p for p in rows_of(ws, qdb, age) if decode(p["properties"]["Batch ID"]) == b]
+            if rows:
+                break
         if not rows:
             raise QueryError(f"No queue items in batch {b}.")
-        for row in rows:
-            found[norm_id(row["id"])] = _read_row(row)
+        for row in rows[:limit]:
+            add(row)
     if not (numbers or pages or batches):
-        flt = {"property": "Status", "status": {"equals": status}} if status and status != "ALL" else None
-        for row in ws.api.query(qdb.data_source_id, filter=flt, limit=limit):
-            found[norm_id(row["id"])] = _read_row(row)
+        newest = sorted(rows_of(ws, qdb, 20), key=lambda p: p.get("last_edited_time") or "", reverse=True)
+        for row in [p for p in newest if not status or status == "ALL" or decode(p["properties"]["Status"]) == status][:limit]:
+            add(row)
     return sorted(found.values(), key=lambda r: (r["batch"], r["payload"].get("n", 0), r["num"]))
 
 

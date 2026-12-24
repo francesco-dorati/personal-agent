@@ -26,6 +26,7 @@ from pydantic import Field
 from . import books, calllog, domain, films, habits, letterboxd, places, proposals, review as review_mod, tools
 from .config import load_settings
 from .guide import guide_text
+from .once import once
 from .notion_api import NotionError
 from .query import QueryError
 from .workspace import Workspace
@@ -205,6 +206,19 @@ def data(
 @mcp.tool(annotations=READ_ONLY)
 @_safe
 @_logged
+def snapshot(
+    databases: Annotated[list[str], Field(description="Database names, e.g. [\"Books\", \"Movies\"].")],
+    known: Annotated[dict[str, str] | None, Field(description="{database: hash} the app has: unchanged ones come back without rows.")] = None,
+    max_age: Annotated[float, Field(description="How many seconds behind Notion the answer may be; 0 looks now.")] = 60,
+) -> str:
+    """For apps, not for conversation: all the rows of several databases in one answer (JSON),
+    only those that changed since the app's last copy. Prefer `find` when talking with the user."""
+    return tools.snapshot(_workspace(), databases, known, max_age)
+
+
+@mcp.tool(annotations=READ_ONLY)
+@_safe
+@_logged
 def person(
     name: Annotated[str, Field(description="Name as heard or written; misspellings are fine.")],
 ) -> str:
@@ -291,6 +305,7 @@ def approve(
     approved_by: Annotated[str, Field(description="The user's own words agreeing to these changes. Required; stored on the row.")] = "",
     confirmed: Annotated[bool, Field(description="Only after the user explicitly confirmed closing a goal or question, "
                                                  "or changing a target date.")] = False,
+    request_id: Annotated[str | None, Field(description="For apps: the same value on a retry, so it's done once.")] = None,
 ) -> str:
     """Mark PENDING rows APPROVED. Call this only after the user has said yes to
     exactly what the preview showed; never to move work along on your own. Context
@@ -298,7 +313,7 @@ def approve(
     shows the final values: tell them what will be written. An edit that cannot
     be applied (unknown option, bad date) blocks approval and says why.
     Disabled for background workers."""
-    return proposals.approve(_workspace(), ids, batch, approved_by, confirmed)
+    return once(request_id, lambda: proposals.approve(_workspace(), ids, batch, approved_by, confirmed))
 
 
 @mcp.tool(annotations=WRITES)
@@ -320,12 +335,13 @@ def apply(
     ids: Annotated[list[str | int] | None, Field(description="Queue numbers to apply. Omit to apply every APPROVED row.")] = None,
     batch: Annotated[str | None, Field(description="A whole batch (B-…).")] = None,
     dry_run: Annotated[bool, Field(description="Check what would happen without changing anything.")] = False,
+    request_id: Annotated[str | None, Field(description="For apps: the same value on a retry, so it's done once.")] = None,
 ) -> str:
     """Perform APPROVED queue rows: create or update the real items, link them,
     and record the outcome on each row. Rows that are not APPROVED are never
     touched. An update fails (and says so) if the value changed since it was
     proposed. Context changes are applied one at a time. Disabled for background workers."""
-    return proposals.apply(_workspace(), ids, batch, dry_run)
+    return once(request_id, lambda: proposals.apply(_workspace(), ids, batch, dry_run))
 
 
 @mcp.tool(annotations=WRITES)
@@ -361,6 +377,7 @@ def log_habit(
     reason: Annotated[str, Field(description="The user's words. Defaults to a generic line.")] = "",
     source: Annotated[str, Field(description='"me" if dictated, "assistant" if inferred, "import" if from a document.')] = "me",
     dry_run: Annotated[bool, Field(description="Show the preview without writing anything.")] = False,
+    request_id: Annotated[str | None, Field(description="For apps: the same value on a retry, so it's written once.")] = None,
 ) -> str:
     """Log that the user did a habit: one Habits Log row per habit. When the user
     said it (source "me") it is written at once, no approval needed; if you
@@ -368,7 +385,7 @@ def log_habit(
     habit is paused/archived or already logged that day.
 
     Example: log_habit("Learn Mandarin", notes="lesson 12")."""
-    return habits.log_habit(_workspace(), habit, date, value, notes, reason, source, dry_run)
+    return once(request_id, lambda: habits.log_habit(_workspace(), habit, date, value, notes, reason, source, dry_run))
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -388,6 +405,40 @@ def book_lookup(
     if title:
         return json.dumps(books.search(title, author or "", language or ""), ensure_ascii=False)
     raise QueryError("Give an `isbn` or a `title`.")
+
+
+@mcp.tool(annotations=WRITES)
+@_safe
+@_logged
+def save(
+    changes: Annotated[list[dict[str, Any]], Field(description="As in `propose`.")],
+    reason: Annotated[str, Field(description="What the user did in the app.")],
+    request_id: Annotated[str | None, Field(description="For apps: the same value on a retry, so it's written once.")] = None,
+) -> str:
+    """ONLY for an app's own Save button, never from a conversation: there, use `propose` and wait
+    for the user's OK. Writes at once a change the user made with their own hands in an app, with
+    the same checks as a proposal and its history in the queue. Refuses Context changes and those
+    that need an explicit confirmation."""
+    return once(request_id, lambda: proposals.save(_workspace(), changes, reason))
+
+
+@mcp.tool(annotations=WRITES)
+@_safe
+@_logged
+def save_book(
+    isbn: Annotated[str | None, Field(description="As in `propose_book`.")] = None,
+    book: Annotated[str | None, Field(description="As in `propose_book`.")] = None,
+    page: Annotated[int | None, Field(description="The page the user reached.")] = None,
+    status: Annotated[str | None, Field(description="Want to read, Reading, Finished or Abandoned.")] = None,
+    verdict: Annotated[str | None, Field(description="One of the Verdict options.")] = None,
+    date: Annotated[str | None, Field(description="YYYY-MM-DD for Started/Finished; default today.")] = None,
+    reason: Annotated[str | None, Field(description="What the user did in the app.")] = None,
+    request_id: Annotated[str | None, Field(description="For apps: the same value on a retry, so it's written once.")] = None,
+) -> str:
+    """ONLY for an app's own Save button, never from a conversation: there, use `propose_book`.
+    The same change, written at once."""
+    return once(request_id, lambda: books.propose_book(_workspace(), isbn or "", book or "", page, status or "",
+                                                       verdict or "", date or "", False, reason or "", save=True))
 
 
 @mcp.tool(annotations=WRITES)
@@ -512,11 +563,12 @@ def unlog_habit(
     date: Annotated[str, Field(description="The day of the log: YYYY-MM-DD, today or yesterday.")] = "today",
     reason: Annotated[str, Field(description="The user's words.")] = "",
     source: Annotated[str, Field(description='Must be "me": only the user removes logs.')] = "me",
+    request_id: Annotated[str | None, Field(description="For apps: the same value on a retry, so it's written once.")] = None,
 ) -> str:
     """For apps, when the user un-ticks a day: move that habit's log for the day to Notion's
     trash (restorable there for 30 days). Only on the user's own request (source "me"); never
     on your own initiative. If it was logged more than once that day, the latest log goes."""
-    return habits.unlog_habit(_workspace(), habit, date, reason, source)
+    return once(request_id, lambda: habits.unlog_habit(_workspace(), habit, date, reason, source))
 
 
 @mcp.tool(annotations=WRITES)
@@ -526,11 +578,12 @@ def remove_place(
     place: Annotated[str, Field(description="City or country: its name, ID like CITY-3, or page ID.")],
     database: Annotated[str, Field(description='"Cities" or "Countries".')] = "Cities",
     source: Annotated[str, Field(description='Must be "me": only the user removes places.')] = "me",
+    request_id: Annotated[str | None, Field(description="For apps: the same value on a retry, so it's written once.")] = None,
 ) -> str:
     """For apps, when the user removes a city or a country: move it to Notion's trash
     (restorable there for 30 days). Only on the user's own request (source "me"); never on
     your own initiative. Trips and other items linked to it stay."""
-    return places.remove_place(_workspace(), place, database, source)
+    return once(request_id, lambda: places.remove_place(_workspace(), place, database, source))
 
 
 @mcp.tool(annotations=WRITES)
@@ -551,14 +604,15 @@ def log_checkin(
     reason: Annotated[str, Field(description="The user's words.")] = "",
     source: Annotated[str, Field(description='"me", "assistant" or "import".')] = "me",
     dry_run: Annotated[bool, Field(description="Show the preview without writing anything.")] = False,
+    request_id: Annotated[str | None, Field(description="For apps: the same value on a retry, so it's written once.")] = None,
 ) -> str:
     """Record the day's Daily Check-In. Creates the day's row, or updates it if it
     exists (only the fields given). Written at once when the user said it
     (source "me"); proposed for approval otherwise.
 
     Example: log_checkin(sleep_hours=7.5, morning_energy=70, log_complete=True)."""
-    return habits.log_checkin(_workspace(), date, sleep_hours, wakeup_time, morning_energy, evening_energy,
-                              satisfaction, log_complete, note, reason, source, dry_run, city, city_until, still_there)
+    return once(request_id, lambda: habits.log_checkin(_workspace(), date, sleep_hours, wakeup_time, morning_energy, evening_energy,
+                              satisfaction, log_complete, note, reason, source, dry_run, city, city_until, still_there))
 
 
 @mcp.tool(annotations=READ_ONLY)

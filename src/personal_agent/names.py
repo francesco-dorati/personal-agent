@@ -8,6 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 from .notion_api import NotionAPI
 from .registry import Database
@@ -27,8 +28,12 @@ class Item:
 
 
 class Names:
-    def __init__(self, api: NotionAPI, cache_file: Path | None = None):
+    def __init__(self, api: NotionAPI, cache_file: Path | None = None, rows: Any = None):
         self.api = api
+        self.rows = rows                # the live copy (rows.py): names come from it, and follow our own writes
+        self._db_names: dict[str, str] = {}
+        if rows is not None:
+            rows.listeners.append(self._written)
         self.cache_file = cache_file
         self._by_source: dict[str, tuple[float, dict[str, Item]]] = {}
         self._lock = threading.Lock()
@@ -70,17 +75,30 @@ class Names:
         except (OSError, ValueError, TypeError, KeyError):
             pass
 
-    def _fetch(self, db: Database) -> dict[str, Item]:
-        items: dict[str, Item] = {}
-        for row in self.api.query(db.data_source_id, limit=2000):
-            title, label = "", ""
-            for prop in row["properties"].values():
-                if prop["type"] == "title":
-                    title = decode(prop) or "Untitled"
-                elif prop["type"] == "unique_id":
-                    label = decode(prop) or ""
-            pid = norm_id(row["id"])
-            items[pid] = Item(pid, title or "Untitled", label, db.name)
+    @staticmethod
+    def _item(row: dict, database: str) -> Item:
+        title, label = "", ""
+        for prop in row["properties"].values():
+            if prop["type"] == "title":
+                title = decode(prop) or "Untitled"
+            elif prop["type"] == "unique_id":
+                label = decode(prop) or ""
+        return Item(norm_id(row["id"]), title or "Untitled", label, database)
+
+    def _written(self, ds: str, pid: str, page: dict | None) -> None:
+        """A page this server just wrote: its name is known at once."""
+        cached = self._by_source.get(ds)
+        if cached:
+            if page is None:
+                cached[1].pop(pid, None)
+            else:
+                cached[1][pid] = self._item(page, self._db_names.get(ds, ""))
+
+    def _fetch(self, db: Database, low: bool = False) -> dict[str, Item]:
+        self._db_names[db.data_source_id] = db.name
+        rows = (self.rows.all(db.data_source_id, FRESH_SECONDS, low) if self.rows is not None
+                else self.api.query(db.data_source_id, limit=2000))
+        items = {item.page_id: item for item in (self._item(row, db.name) for row in rows)}
         with self._lock:
             self._by_source[db.data_source_id] = (time.time(), items)
             self._save_disk()
@@ -94,7 +112,7 @@ class Names:
 
         def run():
             try:
-                self._fetch(db)
+                self._fetch(db, low=True)
             except Exception:                            # noqa: BLE001  (keep serving the old list)
                 pass
             finally:
@@ -123,7 +141,7 @@ class Names:
     def warm(self, dbs: list[Database], workers: int = 3) -> None:
         """Load every database's names ahead of time (a few requests each, a few at a time)."""
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            list(pool.map(lambda d: self.items(d), dbs))
+            list(pool.map(lambda d: self._fetch(d, low=True), dbs))
 
     def remember(self, db: Database, item: Item) -> None:
         cached = self._by_source.get(db.data_source_id)

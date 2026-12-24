@@ -66,6 +66,7 @@ Tests: `uv run python -m unittest discover -s tests -v` (offline, fake Notion).
 | `search` | Items by title or ID across all databases, best match first | `search("Rossi")` |
 | `get` | One item with all properties, links (with IDs) and page content | `get("INT-14")`, `get("Profile")` |
 | `data` | For apps (the terminal app): the same reads as `find` / `get`, as JSON | `data(database="Priorities")`, `data(item="Profile")` |
+| `snapshot` | For apps: every row of several databases in one answer, from the server's live copy. `known` (name → hash from the last time) leaves out what didn't change; `max_age` is how old, in seconds, the copy may be | `snapshot(databases=["Habits", "Habits Log"], max_age=5)` |
 | `person` | A person by name, tolerating typos; asks when ambiguous | `person("Alesandro")` → Alessandro |
 | `agenda` | Everything dated in a period, by day, plus overdue items | `agenda("today", "+7d")` |
 | `guide` | The agent guide (`AGENT.md`) with this installation's settings | `guide()` |
@@ -76,6 +77,8 @@ Tests: `uv run python -m unittest discover -s tests -v` (offline, fake Notion).
 | `revert` | Proposes the inverse of an applied change | `revert(12)` |
 | `log_habit` | Writes a Habits Log row per habit at once (direct log; warns if paused or already logged) | `log_habit("Learn Mandarin")` |
 | `unlog_habit` | For apps: the user un-ticks a day, and that habit's log for the day (the latest, if several) moves to Notion's trash, restorable for 30 days. Only with source "me" | `unlog_habit("Learn Mandarin", date="2026-12-18")` |
+| `save` | For apps: a change the user just made and saved in a form, written at once, with its history in the Assistant Queue. Refuses Context changes and those that need explicit confirmation | `save([{"operation": "UPDATE", ...}], reason="Edited in the app")` |
+| `save_book` | For apps: the same as `propose_book`, saved at once | `save_book(book="Siddhartha", page=95)` |
 | `remove_place` | For apps: the user removes a city or a country. It moves to Notion's trash, restorable for 30 days; linked trips stay. Only with source "me" | `remove_place("Oslo")` |
 | `log_checkin` | Writes the day's Daily Check-In at once (creates, or updates that day's row). `city` only when it changes: today's goes on until the next change, a past day's is that day only (or up to `city_until`, or `still_there=true`) | `log_checkin(sleep_hours=7.5, morning_energy=70)` |
 | `sync_letterboxd` | Brings your public Letterboxd diary into Movies, with a habit log for each first watch. Your own diary is written at once (with history, undone with `revert`); uncertain matches are proposed. `LETTERBOXD_AUTO=0`: propose everything | `sync_letterboxd()` |

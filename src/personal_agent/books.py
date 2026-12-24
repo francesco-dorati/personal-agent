@@ -36,6 +36,7 @@ from . import proposals
 from .query import QueryError, resolve_database
 from .registry import Database
 from .values import decode
+from .rows import rows_of
 from .workspace import Workspace
 
 OPENLIBRARY = "https://openlibrary.org"
@@ -393,7 +394,7 @@ def _books(ws: Workspace) -> tuple[Database, dict[str, str], list[dict]]:
     names = {role: n for role, n in names.items() if n}
     names["title"] = next((p.name for p in db.properties if p.type == "title"), "Name")
     rows = []
-    for page in ws.api.query(db.data_source_id, limit=1000):
+    for page in rows_of(ws, db):
         props = page["properties"]
         row: dict[str, Any] = {"id": page["id"]}
         for role, name in names.items():
@@ -433,9 +434,11 @@ def _detail_props(names: dict[str, str], row: dict | None, d: dict) -> dict:
 
 def propose_book(ws: Workspace, isbn: str = "", book: str = "", page: int | None = None, status: str = "",
                  verdict: str = "", date: str = "", dry_run: bool = False, reason: str = "",
-                 get: Callable[..., dict] = ol_get, google: Callable[[dict], dict] | None = google_get) -> str:
+                 get: Callable[..., dict] = ol_get, google: Callable[[dict], dict] | None = google_get,
+                 save: bool = False) -> str:
     """Propose a book (by ISBN) or changes to one: the catalogue's details where it has none, an
-    ISBN, a page reached, a status or a verdict. Nothing is written until approved."""
+    ISBN, a page reached, a status or a verdict. Nothing is written until approved, or at
+    once with `save` (the user pressed Save in an app)."""
     if not isbn and not book:
         raise QueryError("Give an `isbn` (to add a book or fill its details) or a `book` to update.")
     db, names, rows = _books(ws)
@@ -497,6 +500,8 @@ def propose_book(ws: Workspace, isbn: str = "", book: str = "", page: int | None
         {"operation": "UPDATE", "database": db.name, "item": row["id"], "properties": props}
     if details:                                    # catalogue values may need new options (Subjects, Language)
         change["new_options"] = True
+    if save:
+        return proposals.save(ws, [change], why, source="import" if details else "me", proposed_by=PROPOSED_BY)
     return proposals.propose(ws, [change], why, source="import" if details else "me",
                              proposed_by=PROPOSED_BY, dry_run=dry_run)
 

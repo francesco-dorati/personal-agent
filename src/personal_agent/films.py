@@ -18,6 +18,7 @@ from typing import Any
 from . import letterboxd
 from .query import QueryError, resolve_database
 from .values import decode
+from .rows import rows_of
 from .workspace import Workspace
 
 CACHE_DAYS = 7
@@ -123,7 +124,7 @@ def _seen(ws: Workspace) -> list[dict]:
     reg = ws.registry()
     movies = resolve_database(reg, "Movies")
     out = []
-    for page in ws.api.query(movies.data_source_id, limit=2000):
+    for page in rows_of(ws, movies):
         v = {name: decode(prop) for name, prop in page["properties"].items()}
         title = next((decode(p) for p in page["properties"].values() if p["type"] == "title"), "") or ""
         when = v.get("Last Watched") or {}

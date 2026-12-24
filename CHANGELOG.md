@@ -4,6 +4,14 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- Faster, and changes no longer fail right after they were made. Notion's search finds a new row
+  only some seconds after it was written, and the server searched for the rows it had just
+  created ("No queue items in batch…"). It now keeps a live copy of each database, updated by its
+  own writes, and fetches only what changed. What the user logs is written first and its history
+  row afterwards, in the background. Requests are paced to Notion's limit, and background work
+  gives way to the user's. New tools for apps: `snapshot`, `save`, `save_book`. The writing tools
+  apps use take a `request_id`, so a click sent twice is written once. Nothing to change in Notion.
+
 - Books are looked up in SBN too, the catalogue of the Italian libraries, for the many Italian
   editions Open Library lacks; covers it doesn't have come from Google Books, without a key. When
   a book isn't found, the message says which catalogues answered. Nothing to change.

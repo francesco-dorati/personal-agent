@@ -25,7 +25,7 @@ class CacheTests(unittest.TestCase):
 
     def test_stale_map_is_served_at_once_and_refreshed_behind(self):
         ws = self.make()
-        ws._registry = registry(3600)                         # an hour old: past the 15 minute TTL
+        ws._registry = registry(2 * 3600)                     # two hours old: past the one hour TTL
         done = threading.Event()
 
         def slow_build(api, root):

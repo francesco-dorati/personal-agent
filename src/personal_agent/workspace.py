@@ -1,6 +1,7 @@
 """Shared state for tools: settings, the API client and the cached registry."""
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -9,9 +10,12 @@ from functools import cached_property
 from .config import CACHE_DIR, Settings, load_settings
 from .names import Names
 from .notion_api import NotionAPI
+from .rows import Rows
 from .registry import REGISTRY_VERSION, Registry, build_registry
 
-REGISTRY_TTL_SECONDS = 15 * 60                # older than this: serve it, refresh in the background
+log = logging.getLogger("personal_agent")
+
+REGISTRY_TTL_SECONDS = 60 * 60                # older than this: serve it, refresh in the background
 REGISTRY_MAX_STALE_SECONDS = 7 * 24 * 3600    # older than this: rebuild before answering
 
 
@@ -28,7 +32,24 @@ class Workspace:
 
     @cached_property
     def names(self) -> Names:
-        return Names(self.api, CACHE_DIR / f"names-{self.settings.root_page_id}.json")
+        return Names(self.api, CACHE_DIR / f"names-{self.settings.root_page_id}.json", self.rows)
+
+    @cached_property
+    def rows(self) -> Rows:
+        return Rows(self.api)
+
+    @cached_property
+    def _later(self) -> ThreadPoolExecutor:
+        return ThreadPoolExecutor(max_workers=1, thread_name_prefix="history")
+
+    def background(self, work) -> None:
+        """Run `work` after answering, in order (the history of what was just written)."""
+        def run():
+            try:
+                work()
+            except Exception:                            # noqa: BLE001
+                log.exception("background work failed")
+        self._later.submit(run)
 
     @property
     def cache_file(self):
@@ -43,12 +64,12 @@ class Workspace:
             return None
         return cached if cached.version == REGISTRY_VERSION else None
 
-    def _rebuild(self) -> Registry:
+    def _rebuild(self, low: bool = False) -> Registry:
         with self._build_lock:                           # one rebuild at a time; later callers reuse its result
             fresh = self._registry
             if fresh and time.time() - fresh.built_at < REGISTRY_TTL_SECONDS:
                 return fresh
-            self._registry = build_registry(self.api, self.settings.root_page_id)
+            self._registry = build_registry(getattr(self.api, "low", self.api) if low else self.api, self.settings.root_page_id)
             self._registry.save(self.cache_file)
             return self._registry
 
@@ -56,7 +77,7 @@ class Workspace:
         if self._refreshing.acquire(blocking=False):
             def run():
                 try:
-                    self._rebuild()
+                    self._rebuild(low=True)
                 except Exception:                        # noqa: BLE001  (a failed refresh keeps the old map)
                     pass
                 finally:

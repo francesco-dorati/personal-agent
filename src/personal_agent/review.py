@@ -19,6 +19,7 @@ from .habits import _day, _local_day, _norm, _prop
 from .registry import Database
 from .tools import _resolve_relations
 from .values import decode, format_value
+from .rows import rows_of
 from .workspace import Workspace
 
 CLOSED = {"done", "dropped", "closed", "cancelled", "canceled", "declined", "rejected", "accepted", "achieved",
@@ -30,7 +31,7 @@ MAX_LINES = 8                 # per section; the rest is counted
 
 # -- small helpers ------------------------------------------------------------------------
 def _rows(ws: Workspace, db: Database, limit: int = 500) -> list[dict]:
-    return ws.api.query(db.data_source_id, limit=limit)
+    return rows_of(ws, db)[:limit]
 
 
 def _values(ws: Workspace, reg, db: Database, row: dict) -> dict:
@@ -237,8 +238,7 @@ def _checkins(ws, reg, today, tz) -> list[str]:
     fields = [(label, p) for label, p in fields if p]
     start = today - dt.timedelta(days=13)
     weeks: list[list[dict]] = [[], []]                  # [previous 7 days, last 7 days]
-    for row in ws.api.query(db.data_source_id, limit=60,
-                            filter={"property": date_p, "date": {"on_or_after": start.isoformat()}}):
+    for row in rows_of(ws, db):
         v = {n: decode(p) for n, p in row["properties"].items()}
         day = _date(v, date_p, tz)
         if day and start <= day <= today:
