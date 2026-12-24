@@ -57,7 +57,7 @@ terminal version is on `tui`.
   "Living" is for longer stays (an Erasmus, an internship): it shows what you did in that time,
   and marks the place as lived in.
   Covers and posters load from the app's own copies (`pics.py`, in
-  `~/.cache/personal-agent-app/pics/`), fetched once from Open Library and TMDB.
+  `~/.cache/personal-agent-app/pics/`), fetched once from Open Library, Google Books and TMDB.
 - **Where you were**: the pill next to the day on Tracking. You only say it when it changes, and it's
   saved in that day's check-in (City). Said for today, the days after keep it until the next
   change (Still There); said for a past day, it's that day only, unless you pick a last day (City
@@ -76,7 +76,8 @@ terminal version is on `tui`.
   category, language and subject. A book's window takes the page you reached, its status and
   verdict, and, for a book without one, its ISBN: typed, scanned from the barcode with the
   camera ("Scan barcode", or "From a photo"), or picked from its editions ("Find editions").
-  The ISBN brings the cover, year, pages, subjects and language from Open Library. "Add a book"
+  The ISBN brings the cover, year, pages, subjects and language from Open Library, SBN (the Italian
+  libraries) or Google Books. "Add a book"
   looks an ISBN up and shows the book before adding it. These are your own changes: Save writes
   them at once (through the Assistant Queue, approved by your click). "Fill details" sends the
   details that books with an ISBN lack to To review instead. Ticking your reading habit (Read

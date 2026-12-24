@@ -53,7 +53,7 @@ def header() -> rx.Component:
             rx.button(rx.icon("plus", size=14), "Add a book", size="2", variant="soft", color_scheme="gray",
                       on_click=s.set_add_open(True)),
             align="center", spacing="3", width="100%", class_name="pa-head"),
-        rx.hstack(rx.text("Book details and covers from Open Library", size="1", color="var(--gray-8)"),
+        rx.hstack(rx.text("Book details and covers from Open Library, SBN and Google Books", size="1", color="var(--gray-8)"),
                   rx.spacer(),
                   rx.cond(s.missing_isbn > 0, rx.text(s.missing_isbn.to_string()
                                                       + " without an ISBN: open one to add it (or scan its barcode)",
