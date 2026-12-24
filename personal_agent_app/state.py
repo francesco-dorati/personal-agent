@@ -15,7 +15,7 @@ from typing import Any
 
 import reflex as rx
 
-from . import about_data, habits_data, icons, live, pics, sample
+from . import about_data, habits_data, icons, live, pics, sample, toast
 
 
 def _clock(ts: float) -> str:
@@ -97,10 +97,10 @@ def _copy(text: str):
         try:
             subprocess.run(["pbcopy"], input=text.encode("utf-8"), check=True, timeout=5,
                            env={**os.environ, "LANG": "en_US.UTF-8"})
-            return rx.toast.success("Paste it into the chat", title="Copied")
+            return toast.success("Paste it into the chat", title="Copied")
         except Exception:
             pass
-    return [rx.set_clipboard(text), rx.toast.success("Paste it into the chat", title="Copied")]
+    return [rx.set_clipboard(text), toast.success("Paste it into the chat", title="Copied")]
 
 
 class AppState(rx.State):
@@ -189,7 +189,7 @@ class AppState(rx.State):
                 return
             if not live.configured():
                 self._read_saved()
-                yield rx.toast.warning("Add the server address and token to .env first",
+                yield toast.warning("Add the server address and token to .env first",
                                        title="Not set up")
                 return
             self.status = "updating"
@@ -199,7 +199,7 @@ class AppState(rx.State):
             async with self:
                 self.last_error = str(err)
                 self.status = "offline"
-            yield rx.toast.error(str(err), title="Couldn't update")
+            yield toast.error(str(err), title="Couldn't update")
             return
         for name, payload in bundles.items():
             live.save_cache(name, payload)
@@ -220,7 +220,7 @@ class AppState(rx.State):
         yield HobbiesState.sync_letterboxd(False)
         yield HobbiesState.warm_pictures
         if missing:
-            yield rx.toast.info(", ".join(missing), title="Not found in your workspace")
+            yield toast.info(", ".join(missing), title="Not found in your workspace")
 
     @rx.event(background=True)
     async def check_connection(self):
@@ -245,8 +245,8 @@ class AppState(rx.State):
         path = live.settings_file()
         if sys.platform == "darwin":
             subprocess.Popen(["open", "-e", str(path)])
-            return rx.toast.info("Save it, then press Refresh", title="Opened .env in TextEdit")
-        return rx.toast.info(str(path), title="Settings file")
+            return toast.info("Save it, then press Refresh", title="Opened .env in TextEdit")
+        return toast.info(str(path), title="Settings file")
 
     # ── copy details (to send when something's wrong) ──────────────────────
 
@@ -377,6 +377,7 @@ def _remember_log(name: str, day: str, note: str) -> None:
     saved.setdefault("rows", {}).setdefault("Habits Log", []).append(
         {"id": "", "page_id": f"local-{time.time()}", "title": name, "last_edited": "",
          "properties": {"Date": {"start": start, "end": None}, "Habit": [name], "Notes": note or None}})
+    live.changed_here(saved, "Habits Log")
     live.save_cache("habits", saved)
 
 
@@ -407,6 +408,7 @@ def _remember_checkin(day: str, fields: dict) -> None:
         elif key == "city_until":
             value = {"start": value, "end": None} if value else None
         row["properties"][names[key]] = value
+    live.changed_here(saved, "Daily Check-In")
     live.save_cache("habits", saved)
 
 
@@ -452,6 +454,7 @@ def _forget_log(name: str, day: str) -> None:
     if mine:
         latest = max(mine, key=lambda i: (logs[i]["properties"]["Date"].get("start") or ""))
         del logs[latest]
+        live.changed_here(saved, "Habits Log")
         live.save_cache("habits", saved)
 
 
@@ -615,7 +618,8 @@ class HabitsState(AppState):
     compare_empty: str = ""
     compare_with: str = ""
     compare_data: list[dict[str, Any]] = []
-    ticking: str = ""          # the habit being logged right now (its ID)
+    ticking: str = ""          # kept for the page; ticks show at once now
+    _saving: list[str] = []    # habits being written right now: other ticks go ahead meanwhile
     fortnight_heads: list[str] = []
     groups: list[HabitGroup] = []
     today_done: int = 0
@@ -838,37 +842,53 @@ class HabitsState(AppState):
     async def unlog(self, habit_id: str, name: str, day: str):
         """Remove a day's log: the server moves it to Notion's trash (restorable for 30 days)."""
         async with self:
-            if self.ticking:
+            if f"{habit_id}-{day}" in self._saving:
                 return
             if not live.configured():
-                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
-            self.ticking = habit_id
+            self._saving = [*self._saving, f"{habit_id}-{day}"]
+            before = live.load_cache("habits")
+            _forget_log(name, day)                  # shows at once; put back if the server refuses
+        yield HabitsState.load
+        problem = ""
         try:
             await live.unlog_habit(habit_id or name, day)
         except live.ServerError as err:
-            async with self:
-                self.ticking = ""
-            yield rx.toast.error(str(err), title=f"Couldn't remove {name}")
-            return
-        _forget_log(name, day)
+            problem = str(err)
         async with self:
-            self.ticking = ""
-        when = "today" if day == _today_iso() else _day_label(day)
-        yield rx.toast.success("In Notion's trash: restore it there within 30 days if needed",
-                               title=f"Removed {name}, {when}")
-        yield HabitsState.load
+            self._saving = [x for x in self._saving if x != f"{habit_id}-{day}"]
+            if problem and before:
+                live.save_cache("habits", before)
+        if problem:
+            yield toast.error(problem, title=f"Couldn't remove {name}")
+        else:
+            when = "today" if day == _today_iso() else _day_label(day)
+            yield toast.success("In Notion's trash: restore it there within 30 days if needed",
+                                   title=f"Removed {name}, {when}")
+        async for out in self._look_again():
+            yield out
+
+    async def _look_again(self):
+        """The habits as the server has them, once nothing is being written (a tick still on its way
+        would disappear for a moment)."""
+        async with self:
+            if self._saving:
+                return
         try:
-            bundles = await live.fetch_all(["habits"])
-            live.save_cache("habits", bundles["habits"])
+            bundle = (await live.fetch_all(["habits"]))["habits"]
         except live.ServerError:
+            yield HabitsState.load
             return
+        async with self:
+            if not self._saving:
+                live.save_cache("habits", bundle)
         yield HabitsState.load
 
     async def _log(self, habit_id: str, name: str, day: str, note: str):
         """Log a habit (today, or a past day you forgot): written at once by the server."""
         async with self:
-            if self.ticking:
+            if habit_id in self._saving:
                 return
             row = next((r for r in self.rows if r.id == habit_id), None)
             if row is not None and not row.limit:
@@ -880,32 +900,33 @@ class HabitsState(AppState):
             if day != "now" and day > _today_iso():
                 return
             if not live.configured():
-                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
-            self.ticking = habit_id
+            self._saving = [*self._saving, habit_id]
+            shown = _today_iso() if day == "now" else day
+            _remember_log(name, day, note)          # shows at once; taken back if the server refuses
+        yield HabitsState.load
+        message = problem = ""
         try:
             message = await live.log_habit(habit_id or name, day, note)
         except live.ServerError as err:
-            async with self:
-                self.ticking = ""
-            yield rx.toast.error(str(err), title=f"Couldn't log {name}")
-            return
-        _remember_log(name, day, note)              # shows at once; the refetch below confirms it
+            problem = str(err)
         async with self:
-            self.ticking = ""
+            self._saving = [x for x in self._saving if x != habit_id]
+        if problem:
+            _forget_log(name, shown)
+            yield toast.error(problem, title=f"Couldn't log {name}")
+            yield HabitsState.load
+            return
         when = "today" if day == "now" else _day_label(day)
         notes = [line[6:] for line in message.splitlines() if line.startswith("Note: ")]
-        yield rx.toast.success(" ".join(notes) or "Saved to your Habits Log", title=f"{name}: {when}")
+        yield toast.success(" ".join(notes) or "Saved to your Habits Log", title=f"{name}: {when}")
         yield HabitsState.load
         from . import books_data
         if books_data.is_reading_habit(name):
             yield BooksState.ask_page("" if day == "now" else day)        # which book, which page?
-        try:
-            bundles = await live.fetch_all(["habits"])
-            live.save_cache("habits", bundles["habits"])
-        except live.ServerError:
-            return
-        yield HabitsState.load
+        async for out in self._look_again():
+            yield out
 
     @rx.event(background=True)
     async def warm_pictures(self):
@@ -1009,10 +1030,10 @@ class HabitsState(AppState):
             if self.where_saving or (not city and not self.where_own):
                 return
             if not live.configured():
-                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             if city and self.w_span == "until" and self.w_until <= self.day_iso:
-                yield rx.toast.warning("Pick the last day you were there")
+                yield toast.warning("Pick the last day you were there")
                 return
             self.where_saving = True
             span = {"city_until": self.w_until if city and self.w_span == "until" else "",
@@ -1028,7 +1049,7 @@ class HabitsState(AppState):
         except live.ServerError as err:
             async with self:
                 self.where_saving = False
-            yield rx.toast.error(str(err)[:400], title="Couldn't save where you were", duration=12000)
+            yield toast.error(str(err)[:400], title="Couldn't save where you were", duration=12000)
             return
         _remember_checkin(day, {"city": known or city, **span})
         if city and not known:
@@ -1133,7 +1154,7 @@ class HabitsState(AppState):
             if self.ci_saving:
                 return
             if not live.configured():
-                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             form, start, day = self._form(), dict(self._f_start), self.day_iso
             changed = {k: v for k, v in form.items() if v != start.get(k)}
@@ -1162,12 +1183,12 @@ class HabitsState(AppState):
         except live.ServerError as err:
             async with self:
                 self.ci_saving = False
-            yield rx.toast.error(str(err), title="Couldn't save the check-in")
+            yield toast.error(str(err), title="Couldn't save the check-in")
             return
         _remember_checkin(day, fields)
         async with self:
             self.ci_saving, self.ci_open = False, False
-        yield rx.toast.success("Saved to your Daily Check-In", title=f"Check-in: {_day_label(day)}")
+        yield toast.success("Saved to your Daily Check-In", title=f"Check-in: {_day_label(day)}")
         yield HabitsState.load
         try:
             bundles = await live.fetch_all(["habits"])
@@ -1603,7 +1624,7 @@ class HobbiesState(AppState):
         async with self:
             if self.syncing or not live.configured():
                 if asked and not live.configured():
-                    yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                    yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             last = (live.load_cache("letterboxd") or {}).get("at", 0)
             if not asked and time.time() - last < 3600:
@@ -1623,12 +1644,12 @@ class HobbiesState(AppState):
                 f" · {waiting} to review" if waiting else "") + (f" · {failed} failed" if failed else "")
         if not ok:
             if asked:
-                yield rx.toast.error(message[:300], title="Couldn't sync Letterboxd")
+                yield toast.error(message[:300], title="Couldn't sync Letterboxd")
             return
         if written or waiting:
             parts = ([f"{written} change{'s' if written != 1 else ''} saved to Notion"] if written else []) + (
                 [f"{waiting} to check in To review"] if waiting else [])
-            yield rx.toast.success(" · ".join(parts), title="Letterboxd")
+            yield toast.success(" · ".join(parts), title="Letterboxd")
             try:
                 for name, bundle in (await live.fetch_all(["hobbies", "habits", "review"])).items():
                     live.save_cache(name, bundle)
@@ -1639,7 +1660,7 @@ class HobbiesState(AppState):
             yield HabitsState.load
             yield ReviewState.load
         elif asked:
-            yield rx.toast.info("Nothing new in your diary", title="Letterboxd")
+            yield toast.info("Nothing new in your diary", title="Letterboxd")
 
 
 # ── To review ──────────────────────────────────────────────────────────────
@@ -1770,7 +1791,7 @@ class ReviewState(AppState):
             if set(ids) & set(self.busy):
                 return
             if not live.configured():
-                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             self.busy = self.busy + list(ids)
         label = f"#{ids[0]}" if len(ids) == 1 else f"{len(ids)} changes"
@@ -1786,10 +1807,10 @@ class ReviewState(AppState):
         except live.ServerError as err:
             async with self:
                 self.busy = [n for n in self.busy if n not in ids]
-            yield rx.toast.error(str(err)[:400], title=f"Couldn't finish {label}", duration=12000)
+            yield toast.error(str(err)[:400], title=f"Couldn't finish {label}", duration=12000)
             yield ReviewState.reload
             return
-        yield rx.toast.success(message, title=title)
+        yield toast.success(message, title=title)
         # what was just written shows at once: films, books, habits and their numbers too
         names = ["review"] if action == "reject" else ["review", "hobbies", "habits"]
         try:
@@ -1972,7 +1993,7 @@ class MoviesState(AppState):
                         diary, reviews = _export_file(z, "diary.csv"), _export_file(z, "reviews.csv")
                         watchlist = _export_file(z, "watchlist.csv")
                 except zipfile.BadZipFile:
-                    return rx.toast.error("That .zip couldn't be opened", title="Letterboxd export")
+                    return toast.error("That .zip couldn't be opened", title="Letterboxd export")
             elif name.endswith("reviews.csv"):
                 reviews = data.decode("utf-8", "replace")
             elif name.endswith("watchlist.csv"):
@@ -1980,7 +2001,7 @@ class MoviesState(AppState):
             elif name.endswith(".csv"):
                 diary = data.decode("utf-8", "replace")
         if not diary:
-            return rx.toast.warning("No diary.csv in what you dropped: drop the .zip from Letterboxd",
+            return toast.warning("No diary.csv in what you dropped: drop the .zip from Letterboxd",
                                     title="Letterboxd export")
         self._diary, self._reviews, self._watchlist = diary, reviews, watchlist
         return MoviesState.send_export
@@ -1991,7 +2012,7 @@ class MoviesState(AppState):
             if self.importing:
                 return
             if not live.configured():
-                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             self.importing = True
             diary, reviews, watchlist = self._diary, self._reviews, self._watchlist
@@ -2007,11 +2028,11 @@ class MoviesState(AppState):
         if not ok:
             async with self:
                 self.import_note, self.import_failed = message[:300], True
-            yield rx.toast.error(message[:300], title="Couldn't import the export")
+            yield toast.error(message[:300], title="Couldn't import the export")
             return
         async with self:
             self.import_note, self.import_failed = message.split(":")[0][:200], False
-        yield rx.toast.success(message[:300], title="Letterboxd export", duration=10000)
+        yield toast.success(message[:300], title="Letterboxd export", duration=10000)
         # follow the server's background job until it's done
         import asyncio
         for _ in range(240):                                  # up to 20 minutes
@@ -2039,9 +2060,9 @@ class MoviesState(AppState):
                     except live.ServerError:
                         pass
                     yield ReviewState.load
-                    yield rx.toast.success(f"{st.get('proposed')} changes in To review", title="Letterboxd import")
+                    yield toast.success(f"{st.get('proposed')} changes in To review", title="Letterboxd import")
                 elif state == "failed":
-                    yield rx.toast.error(st.get("message", "")[:300], title="The Letterboxd import stopped",
+                    yield toast.error(st.get("message", "")[:300], title="The Letterboxd import stopped",
                                          duration=15000)
                 return
 
@@ -2253,7 +2274,7 @@ class BooksState(AppState):
             if self.saving:
                 return
             if not live.configured() or self.sample:
-                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             self.saving = True
         try:
@@ -2261,7 +2282,7 @@ class BooksState(AppState):
         except live.ServerError as err:
             async with self:
                 self.saving = False
-            yield rx.toast.error(str(err)[:400], title=f"Couldn't save {title}", duration=12000)
+            yield toast.error(str(err)[:400], title=f"Couldn't save {title}", duration=12000)
             return
         nothing = message.startswith("Nothing to change")
         await self._after_save()
@@ -2271,9 +2292,9 @@ class BooksState(AppState):
             self.found = Edition()
             self.add_isbn = ""
         if nothing:
-            yield rx.toast.info(message[:200], title=title)
+            yield toast.info(message[:200], title=title)
         else:
-            yield rx.toast.success("Saved to Books", title=title)
+            yield toast.success("Saved to Books", title=title)
         yield BooksState.load
         yield HobbiesState.load
 
@@ -2289,17 +2310,17 @@ class BooksState(AppState):
         except live.ServerError as err:
             async with self:
                 self.filling = False
-            yield rx.toast.error(str(err)[:300], title="Couldn't fill the details")
+            yield toast.error(str(err)[:300], title="Couldn't fill the details")
             return
         ids = live.queue_ids(message)
         async with self:
             self.filling = False
         if ids:
-            yield rx.toast.success(f"{len(ids)} book{'s' if len(ids) != 1 else ''} to check in To review",
+            yield toast.success(f"{len(ids)} book{'s' if len(ids) != 1 else ''} to check in To review",
                                    title="Details found")
             yield ReviewState.reload
         else:
-            yield rx.toast.info(message.splitlines()[0][:200], title="Nothing to fill")
+            yield toast.info(message.splitlines()[0][:200], title="Nothing to fill")
 
     # ── one book's window ─────────────────────────────────────────────────
 
@@ -2358,7 +2379,7 @@ class BooksState(AppState):
         try:
             page = int(self.page_input.strip())
         except ValueError:
-            return rx.toast.warning("Type the page you reached, e.g. 120", title="Page")
+            return toast.warning("Type the page you reached, e.g. 120", title="Page")
         return BooksState.save({"book": self.book.id, "page": page}, self.book.title)
 
     @rx.event
@@ -2498,7 +2519,7 @@ class BooksState(AppState):
         try:
             page = int(self.page_input.strip())
         except ValueError:
-            return rx.toast.warning("Type the page you reached, e.g. 120", title="Page")
+            return toast.warning("Type the page you reached, e.g. 120", title="Page")
         book = next((b for b in self._all if b["id"] == self.page_book), None)
         if book is None:
             return
@@ -2679,10 +2700,10 @@ class ExperiencesState(AppState):
             if self.saving:
                 return
             if not self.f_name.strip() or not self.f_start:
-                yield rx.toast.warning("Give it a name and a date")
+                yield toast.warning("Give it a name and a date")
                 return
             if not live.configured() or self.sample:
-                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             self.saving = True
             form = {k: getattr(self, "f_" + k) for k in ("name", "start", "end", "type", "city", "country", "people",
@@ -2693,7 +2714,7 @@ class ExperiencesState(AppState):
         except live.ServerError as err:
             async with self:
                 self.saving = False
-            yield rx.toast.error(str(err)[:400], title="Couldn't save it", duration=12000)
+            yield toast.error(str(err)[:400], title="Couldn't save it", duration=12000)
             return
         try:
             live.save_cache("hobbies", (await live.fetch_all(["hobbies"]))["hobbies"])
@@ -2701,7 +2722,7 @@ class ExperiencesState(AppState):
             pass
         async with self:
             self.saving = self.form_open = False
-        yield rx.toast.success("Saved to Experiences", title=form["name"].strip())
+        yield toast.success("Saved to Experiences", title=form["name"].strip())
         yield ExperiencesState.load
         yield PlacesState.load
 
@@ -2892,7 +2913,7 @@ class PlacesState(AppState):
             elif value == getattr(self.v, name):
                 value = ""                                  # tapped again: cleared
             if not self._can_save():
-                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             if name == "notes":
                 self.v_notes = value
@@ -2904,7 +2925,7 @@ class PlacesState(AppState):
                                       "properties": {prop: value or None}}], f"Changed in the app: {title}")
             live.patch_row(database, item, {prop: value or None})
         except live.ServerError as err:
-            yield rx.toast.error(str(err)[:400], title="Couldn't save it", duration=12000)
+            yield toast.error(str(err)[:400], title="Couldn't save it", duration=12000)
         yield PlacesState.load
 
     async def _apply(self, changes: list[dict], reason: str) -> str:
@@ -2932,10 +2953,10 @@ class PlacesState(AppState):
                 return
             name = self.r_name.strip()
             if not name or self._have(name, self.v_is_country, self.v.id):
-                yield rx.toast.warning(f"You already have {name}" if name else "Give it a name")
+                yield toast.warning(f"You already have {name}" if name else "Give it a name")
                 return
             if not self._can_save():
-                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             self.busy = True
             changes = places_data.rename(self.v.id, name, self.r_country, self.v_is_country, self.countries, self.v.been)
@@ -2944,7 +2965,7 @@ class PlacesState(AppState):
             self.busy = False
             self.renaming = bool(problem)
         if problem:
-            yield rx.toast.error(problem, title="Couldn't save it", duration=12000)
+            yield toast.error(problem, title="Couldn't save it", duration=12000)
         yield PlacesState.load
         yield ExperiencesState.load
 
@@ -2957,10 +2978,10 @@ class PlacesState(AppState):
             if self.busy or not name:
                 return
             if self._have(name, False):
-                yield rx.toast.warning(f"You already have {name}")
+                yield toast.warning(f"You already have {name}")
                 return
             if not self._can_save():
-                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             self.busy = True
             changes = places_data.add({"name": name, "country": self.v.name, "been": "VISITED"}, False, self.countries)
@@ -2970,7 +2991,7 @@ class PlacesState(AppState):
             if not problem:
                 self.new_city = ""
         if problem:
-            yield rx.toast.error(problem, title="Couldn't add it", duration=12000)
+            yield toast.error(problem, title="Couldn't add it", duration=12000)
         yield PlacesState.load
         yield ExperiencesState.load
 
@@ -2980,7 +3001,7 @@ class PlacesState(AppState):
             if self.busy:
                 return
             if not self._can_save():
-                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             self.busy = True
             item, is_country, name = self.v.id, self.v_is_country, self.v.name
@@ -2989,7 +3010,7 @@ class PlacesState(AppState):
         except live.ServerError as err:
             async with self:
                 self.busy = False
-            yield rx.toast.error(str(err)[:400], title="Couldn't remove it", duration=12000)
+            yield toast.error(str(err)[:400], title="Couldn't remove it", duration=12000)
             return
         try:
             await live.refresh_places()
@@ -2997,7 +3018,7 @@ class PlacesState(AppState):
             pass
         async with self:
             self.busy = self.view_open = False
-        yield rx.toast.success("Restore it from Notion's trash within 30 days", title=f"{name} removed")
+        yield toast.success("Restore it from Notion's trash within 30 days", title=f"{name} removed")
         yield PlacesState.load
         yield ExperiencesState.load
 
@@ -3032,10 +3053,10 @@ class PlacesState(AppState):
                 return
             name = self.f_name.strip()
             if not name or self._have(name, self.f_is_country):
-                yield rx.toast.warning(f"You already have {name}" if name else "Give it a name")
+                yield toast.warning(f"You already have {name}" if name else "Give it a name")
                 return
             if not self._can_save():
-                yield rx.toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             self.busy = True
             form = {k: getattr(self, "f_" + k) for k in ("name", "country", "been", "liked", "live", "notes")}
@@ -3048,7 +3069,7 @@ class PlacesState(AppState):
                 self._clear()
                 self.f_country = country if another else ""
                 self.form_open = another
-        yield (rx.toast.error(problem, title="Couldn't save it", duration=12000) if problem
-               else rx.toast.success("Added to your places", title=name))
+        yield (toast.error(problem, title="Couldn't save it", duration=12000) if problem
+               else toast.success("Added to your places", title=name))
         yield PlacesState.load
         yield ExperiencesState.load

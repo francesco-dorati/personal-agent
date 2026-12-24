@@ -15,10 +15,13 @@ instantly and still shows your data when the server can't be reached.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import os
 import time
+import uuid
+from weakref import WeakKeyDictionary
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -119,74 +122,226 @@ class ServerError(Exception):
     """The server answered with an error, or could not be reached."""
 
 
-async def fetch_all(names: list[str] | None = None, specs: dict[str, dict] | None = None) -> dict[str, dict]:
-    """Every bundle (or the ones named, or other `specs`), in one connection: {bundle: {fetched_at,
-    rows, pages, missing}}. Raises ServerError."""
-    from mcp.client.client import Client
-    from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+class _Link:
+    """One connection to the server, kept open between calls: opening one takes several trips over
+    the internet, more than most calls. It reopens by itself after a pause or a dropped network, and
+    then sends the call again if that is safe: a read, or a change with a `request_id` (the server
+    writes that once, however often it arrives)."""
+    IDLE = 75           # seconds: an older connection is probably gone (the computer slept, the network changed)
+    TRIES = 3
 
-    url, token = settings()
-    if not url or not token:
-        raise ServerError("Not set up: add the server address and token to .env")
-    out: dict[str, dict] = {}
+    def __init__(self) -> None:
+        self.lock = asyncio.Lock()
+        self.client = None
+        self.owner: asyncio.Task | None = None
+        self.stop: asyncio.Event | None = None
+        self.used = 0.0
+        self.running = 0
+        self.address: tuple[str, str] = ("", "")
+
+    async def _hold(self, url: str, token: str, ready: asyncio.Future, stop: asyncio.Event) -> None:
+        """Owns the connection: the library wants it opened and closed by the same task."""
+        import httpx2
+        from mcp.client.client import Client
+        from mcp.client.streamable_http import streamable_http_client
+        try:
+            async with httpx2.AsyncClient(
+                    headers={"Authorization": f"Bearer {token}"}, follow_redirects=True,
+                    timeout=httpx2.Timeout(300, connect=8), limits=httpx2.Limits(keepalive_expiry=self.IDLE)) as http:
+                async with Client(streamable_http_client(url, http_client=http)) as client:
+                    ready.set_result(client)
+                    await stop.wait()
+        except BaseException as err:
+            if not ready.done():
+                ready.set_exception(_leaf(err) if isinstance(_leaf(err), Exception) else ConnectionError(str(err)))
+            elif isinstance(err, asyncio.CancelledError):
+                raise
+            # after that, the calls that were waiting get the error themselves
+
+    async def _open(self):
+        address = settings()
+        if not all(address):
+            raise ServerError("Not set up: add the server address and token to .env")
+        async with self.lock:
+            stale = time.monotonic() - self.used > self.IDLE and not self.running
+            if self.client is None or self.owner is None or self.owner.done() or stale or address != self.address:
+                self.close()
+                ready: asyncio.Future = asyncio.get_running_loop().create_future()
+                self.stop, self.address = asyncio.Event(), address
+                self.owner = asyncio.create_task(self._hold(*address, ready, self.stop))
+                self.client = await asyncio.wait_for(ready, 25)
+            self.used = time.monotonic()
+            return self.client, self.owner
+
+    def close(self) -> None:
+        if self.stop is not None:
+            self.stop.set()
+        self.client = self.owner = self.stop = None
+
+    async def call_tool(self, tool: str, args: dict):
+        again = tool in READS or bool(args.get("request_id"))
+        patience = 45 if args.get("request_id") else 100 if again else 300      # (an import takes minutes)
+        for attempt in range(1, self.TRIES + 1):
+            owner = None
+            try:
+                client, owner = await self._open()
+                self.running += 1
+                call = asyncio.create_task(client.call_tool(tool, args))
+                try:
+                    done, _ = await asyncio.wait({call, owner}, timeout=patience, return_when=asyncio.FIRST_COMPLETED)
+                    if call not in done:
+                        raise ConnectionError("The connection was lost" if done else "timed out")
+                    return call.result()
+                finally:
+                    self.running -= 1
+                    self.used = time.monotonic()
+                    if not call.done():
+                        call.cancel()
+            except ServerError:
+                raise
+            except Exception as err:
+                if owner is self.owner:                 # (another call may have reopened it already)
+                    self.close()
+                refused = "401" in str(_leaf(err)) or "403" in str(_leaf(err))
+                if attempt == self.TRIES or refused or (owner is not None and not again):
+                    raise
+                await asyncio.sleep(0.4 * attempt)
+
+
+READS = {"data", "snapshot", "queue", "find", "get", "overview", "book_lookup", "book_suggestions", "movie_watchlist",
+         "letterboxd_status", "habits_status"}
+_links: WeakKeyDictionary = WeakKeyDictionary()
+
+
+def _link() -> _Link:
+    return _links.setdefault(asyncio.get_running_loop(), _Link())
+
+
+async def _failed(err: BaseException) -> ServerError:
+    """What to tell the user about a call that didn't get through."""
+    leaf = _leaf(err)
+    if isinstance(leaf, ServerError):
+        return leaf
+    hint = await _probe(*settings()) if getattr(leaf, "code", None) in (-32603, -32601) else ""
+    return ServerError(hint or _short(leaf))
+
+
+def _databases(spec: dict) -> list[str]:
+    return [*spec.get("rows", []), *spec.get("dated", {}), *({q["database"] for q in spec.get("queries", {}).values()})]
+
+
+async def fetch_all(names: list[str] | None = None, specs: dict[str, dict] | None = None) -> dict[str, dict]:
+    """Every bundle (or the ones named, or other `specs`): {bundle: {fetched_at, rows, pages, missing}}.
+    All the databases come in one answer, without the ones that didn't change since the last time.
+    Fetching everything looks at Notion now; a few bundles (after a change made here) take the
+    server's copy, which already has the change. Raises ServerError."""
+    wanted = {b: s for b, s in (specs or BUNDLES).items() if not names or b in names}
+    saved = {b: load_cache(b) or {} for b in BUNDLES}
+    have: dict[str, tuple[str, list]] = {}
+    for bundle in saved.values():
+        for name, mark in (bundle.get("hashes") or {}).items():
+            if name in (bundle.get("rows") or {}):
+                have[name] = (mark, bundle["rows"][name])
+    databases = list(dict.fromkeys(n for s in wanted.values() for n in _databases(s)))
+    link = _link()
     try:
-        async with create_mcp_http_client(headers={"Authorization": f"Bearer {token}"}) as http:
-            async with Client(streamable_http_client(url, http_client=http)) as client:
-                for bundle, spec in (specs or BUNDLES).items():
-                    if names and bundle not in names:
-                        continue
-                    result: dict = {"fetched_at": time.time(), "rows": {}, "pages": {}, "missing": [],
-                                    "problems": []}
-                    for name in spec.get("rows", []):
-                        data = await _guarded(result, name, _call(client, {"database": name, "limit": PAGE_ROWS}))
-                        if data is not None:
-                            result["rows"][name] = data.get("rows", [])
-                    for name, date_prop in spec.get("dated", {}).items():
-                        rows = await _guarded(result, name, _all_by_date(client, name, date_prop))
-                        if rows is not None:
-                            result["rows"][name] = rows
-                    for key, query in spec.get("queries", {}).items():
-                        data = await _guarded(result, key, _call(client, {"limit": PAGE_ROWS, **query}))
-                        if data is not None:
-                            result["rows"][key] = data.get("rows", [])
-                    for key, (tool, args) in spec.get("texts", {}).items():
-                        res = await client.call_tool(tool, args)
-                        if not res.is_error:
-                            result.setdefault("texts", {})[key] = "".join(getattr(c, "text", "") for c in res.content)
-                    for title in spec.get("pages", []):
-                        data = await _call(client, {"item": title})
-                        if data is None:
-                            result["missing"].append(title)
-                        else:
-                            result["pages"][title] = data
-                    out[bundle] = result
-    except BaseException as err:        # network, auth, protocol: say what happened, briefly
-        if isinstance(err, (KeyboardInterrupt, SystemExit)):
-            raise
-        leaf = _leaf(err)
-        if isinstance(leaf, ServerError):
-            raise ServerError(str(leaf)) from None
-        hint = await _probe(url, token) if getattr(leaf, "code", None) in (-32603, -32601) else ""
-        raise ServerError(hint or _short(leaf)) from None
+        res = await link.call_tool("snapshot", {"databases": databases, "known": {n: have[n][0] for n in databases if n in have},
+                                                "max_age": 600 if names or specs else 5})
+        text = "".join(getattr(c, "text", "") for c in res.content)
+        if res.is_error:
+            if "Unknown tool" in text:
+                return await _fetch_one_by_one(link, wanted)            # a server from before snapshot
+            raise ServerError(text.strip().splitlines()[0][:160] if text.strip() else "Server error")
+        found = json.loads(text)
+        out = {b: {"fetched_at": time.time(), "rows": {}, "hashes": {}, "pages": {}, "missing": [], "problems": []}
+               for b in wanted}
+
+        async def page(bundle: str, title: str) -> None:
+            data = await _call(link, {"item": title})
+            if data is None:
+                out[bundle]["missing"].append(title)
+            else:
+                out[bundle]["pages"][title] = data
+
+        async def words(bundle: str, key: str, tool: str, args: dict) -> None:
+            res = await link.call_tool(tool, args)
+            if not res.is_error:
+                out[bundle].setdefault("texts", {})[key] = "".join(getattr(c, "text", "") for c in res.content)
+        await asyncio.gather(*[page(b, t) for b, s in wanted.items() for t in s.get("pages", [])],
+                             *[words(b, k, *v) for b, s in wanted.items() for k, v in s.get("texts", {}).items()])
+    except ValueError:
+        raise ServerError("The server's answer was not JSON") from None
+    except Exception as err:            # network, auth, protocol: say what happened, briefly
+        raise await _failed(err) from None
+    for bundle, spec in wanted.items():
+        result = out[bundle]
+        for name in _databases(spec):
+            got = found.get(name) or {"missing": True}
+            if got.get("missing"):
+                result["missing"].append(name)
+                continue
+            if got.get("problem"):
+                result["problems"].append(f"{name}: {got['problem']}")
+                old = (saved.get(bundle) or {}).get("rows", {})
+                if name in old:
+                    result["rows"][name] = old[name]        # better yesterday's than none
+                continue
+            rows = have[name][1] if got.get("same") else got["rows"]
+            if name in spec.get("dated", {}):
+                prop = spec["dated"][name]
+                rows = sorted(rows, key=lambda r: ((r.get("properties", {}).get(prop) or {}).get("start") or ""))
+            for key, query in spec.get("queries", {}).items():
+                if query["database"] == name:
+                    status = query["where"]["Status"]
+                    result["rows"][key] = [r for r in rows if r["properties"].get("Status") == status]
+            if not spec.get("queries"):
+                result["rows"][name], result["hashes"][name] = rows, got["hash"]
+    return out
+
+
+def changed_here(saved: dict, database: str) -> None:
+    """The app wrote into its own copy of a database: ask for it whole next time."""
+    (saved.get("hashes") or {}).pop(database, None)
+
+
+async def _fetch_one_by_one(client, wanted: dict[str, dict]) -> dict[str, dict]:
+    """The same bundles from a server without `snapshot`: one request per database."""
+    out: dict[str, dict] = {}
+    for bundle, spec in wanted.items():
+        result: dict = {"fetched_at": time.time(), "rows": {}, "pages": {}, "missing": [],
+                        "problems": []}
+        for name in spec.get("rows", []):
+            data = await _guarded(result, name, _call(client, {"database": name, "limit": PAGE_ROWS}))
+            if data is not None:
+                result["rows"][name] = data.get("rows", [])
+        for name, date_prop in spec.get("dated", {}).items():
+            rows = await _guarded(result, name, _all_by_date(client, name, date_prop))
+            if rows is not None:
+                result["rows"][name] = rows
+        for key, query in spec.get("queries", {}).items():
+            data = await _guarded(result, key, _call(client, {"limit": PAGE_ROWS, **query}))
+            if data is not None:
+                result["rows"][key] = data.get("rows", [])
+        for key, (tool, args) in spec.get("texts", {}).items():
+            res = await client.call_tool(tool, args)
+            if not res.is_error:
+                result.setdefault("texts", {})[key] = "".join(getattr(c, "text", "") for c in res.content)
+        for title in spec.get("pages", []):
+            data = await _call(client, {"item": title})
+            if data is None:
+                result["missing"].append(title)
+            else:
+                result["pages"][title] = data
+        out[bundle] = result
     return out
 
 
 async def _write(tool: str, args: dict, refused: str) -> str:
     """One call to a writing tool. Returns the server's message; raises ServerError."""
-    from mcp.client.client import Client
-    from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
-
-    url, token = settings()
-    if not url or not token:
-        raise ServerError("Not set up: add the server address and token to .env")
     try:
-        async with create_mcp_http_client(headers={"Authorization": f"Bearer {token}"}) as http:
-            async with Client(streamable_http_client(url, http_client=http)) as client:
-                res = await client.call_tool(tool, args)
-    except BaseException as err:
-        if isinstance(err, (KeyboardInterrupt, SystemExit)):
-            raise
-        raise ServerError(_short(_leaf(err))) from None
+        res = await _link().call_tool(tool, args)
+    except Exception as err:
+        raise await _failed(err) from None
     text = "".join(getattr(c, "text", "") for c in res.content).strip()
     if res.is_error:
         if "Unknown tool" in text:
@@ -196,11 +351,16 @@ async def _write(tool: str, args: dict, refused: str) -> str:
     return text
 
 
+def _id() -> dict:
+    """Names one click: if the connection drops and it's sent again, the server writes it once."""
+    return {"request_id": uuid.uuid4().hex}
+
+
 async def log_habit(habit: str, day: str = "now", notes: str = "") -> str:
     """Log a habit through the server's log_habit. It's the user's own tick, so the server
     writes it at once (source "me"), not as a proposal. day: "now" or YYYY-MM-DD."""
     args = {"habit": habit, "date": day, "source": "me",
-            "reason": "Ticked in the app" if day == "now" else f"Added in the app for {day}"}
+            "reason": "Ticked in the app" if day == "now" else f"Added in the app for {day}", **_id()}
     if notes.strip():
         args["notes"] = notes.strip()
     return await _write("log_habit", args, "The server refused the log")
@@ -210,20 +370,20 @@ async def unlog_habit(habit: str, day: str) -> str:
     """Un-tick a day: the server moves that habit's log for the day to Notion's trash
     (restorable there for 30 days). day: YYYY-MM-DD."""
     return await _write("unlog_habit", {"habit": habit, "date": day, "source": "me",
-                                        "reason": "Un-ticked in the app"}, "The server refused to remove the log")
+                                        "reason": "Un-ticked in the app", **_id()}, "The server refused to remove the log")
 
 
 async def log_checkin(day: str, fields: dict) -> str:
     """Write a day's Daily Check-In through the server's log_checkin (only the fields given).
     It's the user's own entry, so the server writes it at once (source "me"). day: YYYY-MM-DD."""
-    args = {"date": day, "source": "me", "reason": f"Check-in entered in the app for {day}",
+    args = {"date": day, "source": "me", "reason": f"Check-in entered in the app for {day}", **_id(),
             **{k: v for k, v in fields.items() if v is not None}}
     return await _write("log_checkin", args, "The server refused the check-in")
 
 
 async def approve(ids: list[int], confirmed: bool = False) -> str:
     """Approve Assistant Queue rows. The user clicked Approve on exactly what the preview showed."""
-    args = {"ids": ids, "approved_by": "Approved in the Personal Agent app, after reading the preview"}
+    args = {"ids": ids, "approved_by": "Approved in the Personal Agent app, after reading the preview", **_id()}
     if confirmed:
         args["confirmed"] = True
     return await _write("approve", args, "The server refused to approve")
@@ -231,7 +391,7 @@ async def approve(ids: list[int], confirmed: bool = False) -> str:
 
 async def apply(ids: list[int]) -> str:
     """Carry out approved Assistant Queue rows."""
-    return await _write("apply", {"ids": ids}, "The server couldn't apply it")
+    return await _write("apply", {"ids": ids, **_id()}, "The server couldn't apply it")
 
 
 async def reject(ids: list[int], reason: str = "") -> str:
@@ -242,22 +402,10 @@ async def reject(ids: list[int], reason: str = "") -> str:
 
 async def fetch_item(item: str) -> dict | None:
     """One page with its content (the `data` tool's item=...). Raises ServerError."""
-    from mcp.client.client import Client
-    from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
-
-    url, token = settings()
-    if not url or not token:
-        raise ServerError("Not set up: add the server address and token to .env")
     try:
-        async with create_mcp_http_client(headers={"Authorization": f"Bearer {token}"}) as http:
-            async with Client(streamable_http_client(url, http_client=http)) as client:
-                return await _call(client, {"item": item})
-    except ServerError:
-        raise
-    except BaseException as err:
-        if isinstance(err, (KeyboardInterrupt, SystemExit)):
-            raise
-        raise ServerError(_short(_leaf(err))) from None
+        return await _call(_link(), {"item": item})
+    except Exception as err:
+        raise await _failed(err) from None
 
 
 async def movie_watchlist() -> dict:
@@ -287,10 +435,20 @@ def queue_ids(text: str) -> list[int]:
     return [int(n) for n in re.findall(r"^#(\d+) ·", text or "", re.M)]
 
 
+def _the_long_way(err: ServerError) -> bool:
+    """A server without the one-step save, or a change it only takes as an approved proposal."""
+    return "has no `save" in str(err) or "propose it" in str(err)
+
+
 async def save_book(**fields) -> str:
     """Your own change to Books, from this app: proposed, then approved and applied at once,
     because you pressed Save on exactly what the window showed. Returns the server's words."""
     args = {k: v for k, v in fields.items() if v not in (None, "")}
+    try:
+        return await _write("save_book", {**args, **_id()}, "The server refused the book")
+    except ServerError as err:
+        if not _the_long_way(err):
+            raise
     text = await _write("propose_book", args, "The server refused the book")
     ids = queue_ids(text)
     if not ids:
@@ -302,6 +460,11 @@ async def save_book(**fields) -> str:
 async def save_changes(changes: list[dict], reason: str) -> str:
     """Your own change from a form of this app: proposed, approved and applied at once, because
     you pressed Save on exactly what the form showed."""
+    try:
+        return await _write("save", {"changes": changes, "reason": reason, **_id()}, "The server refused it")
+    except ServerError as err:
+        if not _the_long_way(err):
+            raise
     text = await _write("propose", {"changes": changes, "reason": reason, "source": "me"}, "The server refused it")
     ids = queue_ids(text)
     if not ids:
@@ -317,7 +480,7 @@ async def save_changes(changes: list[dict], reason: str) -> str:
 async def remove_place(item: str, is_country: bool) -> str:
     """Your own removal: the server moves the place to Notion's trash (restorable for 30 days)."""
     return await _write("remove_place", {"place": item, "database": "Countries" if is_country else "Cities",
-                                         "source": "me"}, "The server refused to remove it")
+                                         "source": "me", **_id()}, "The server refused to remove it")
 
 
 async def refresh_places() -> None:
@@ -326,6 +489,7 @@ async def refresh_places() -> None:
     saved = load_cache("hobbies")
     if saved:
         saved.setdefault("rows", {}).update(got["rows"])
+        saved.setdefault("hashes", {}).update(got.get("hashes") or {})
         save_cache("hobbies", saved)
 
 
@@ -335,6 +499,7 @@ def patch_row(database: str, item: str, values: dict) -> None:
     for row in (saved.get("rows") or {}).get(database, []):
         if item in (row.get("page_id"), row.get("id")):
             row.setdefault("properties", {}).update(values)
+            changed_here(saved, database)
             save_cache("hobbies", saved)
 
 
@@ -461,7 +626,8 @@ def _short(err: BaseException) -> str:
         return "The server refused the token (401): check the token in .env"
     if "404" in text:
         return "Nothing at that address (404): the address in .env should end in /mcp"
-    for hint in ("ConnectError", "Name or service", "nodename", "timed out", "Timeout"):
+    for hint in ("ConnectError", "ReadError", "WriteError", "RemoteProtocol", "Name or service", "nodename", "timed out", "Timeout",
+                 "connection was lost", "Connection closed"):
         if hint in text or hint in type(err).__name__:
             return "Can't reach the server: is it running, and is the address right?"
     return text.splitlines()[0][:160]
