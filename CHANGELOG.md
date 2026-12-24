@@ -4,6 +4,10 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- Books are looked up in SBN too, the catalogue of the Italian libraries, for the many Italian
+  editions Open Library lacks; covers it doesn't have come from Google Books, without a key. When
+  a book isn't found, the message says which catalogues answered. Nothing to change.
+
 - Setup: `uv run setup.py` now also checks the Notion connection, sets the short-ID prefixes
   and prints the Claude Desktop configuration. `--server` creates the token and login
   password; `--person NAME` prepares a server for someone you host (`people/NAME/`). Fixed:

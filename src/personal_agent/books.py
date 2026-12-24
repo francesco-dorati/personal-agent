@@ -8,9 +8,10 @@
     suggestions(ws)                          → {"rows": [...]}: what to read next
 
 The ISBN is the reliable key: the one printed on the back (the barcode is the ISBN-13) names
-your edition, with its cover, page count and language. Details come from Open Library (free, no
-key); Google Books fills what Open Library lacks when it answers (GOOGLE_BOOKS_API_KEY in .env is
-optional and only raises its limits). Everything written to Notion goes through the Assistant
+your edition, with its cover, page count and language. Details come from Open Library, then from
+SBN, the catalogue of the Italian libraries (both free, no key), and covers from Google Books.
+Google's own details need a free key (GOOGLE_BOOKS_API_KEY in .env): without one it mostly refuses,
+because everyone without a key shares one daily quota. Everything written to Notion goes through the Assistant
 Queue: details fill only empty fields, except an ISBN the user gives, which is theirs.
 
 Progress: a page number sets Current Page; the first one also sets Started (and Status Reading);
@@ -39,16 +40,22 @@ from .workspace import Workspace
 
 OPENLIBRARY = "https://openlibrary.org"
 GOOGLE = "https://www.googleapis.com/books/v1/volumes"
+GOOGLE_COVER = "https://books.google.com/books/content"
+SBN = "https://opac.sbn.it/opacmobilegw"        # what ICCU's own app uses; not documented
 PROPOSED_BY = "books"
 LANGUAGES = {"ita": "ITALIAN", "it": "ITALIAN", "eng": "ENGLISH", "en": "ENGLISH", "fre": "FRENCH", "fr": "FRENCH",
              "ger": "GERMAN", "de": "GERMAN", "spa": "SPANISH", "es": "SPANISH", "por": "PORTUGUESE",
              "pt": "PORTUGUESE", "chi": "CHINESE", "zh": "CHINESE", "jpn": "JAPANESE", "ja": "JAPANESE",
              "rus": "RUSSIAN", "ru": "RUSSIAN", "lat": "LATIN", "la": "LATIN"}
+SBN_LANGUAGES = {"ITALIANO": "ITALIAN", "INGLESE": "ENGLISH", "FRANCESE": "FRENCH", "TEDESCO": "GERMAN",
+                 "SPAGNOLO": "SPANISH", "PORTOGHESE": "PORTUGUESE", "CINESE": "CHINESE", "GIAPPONESE": "JAPANESE",
+                 "RUSSO": "RUSSIAN", "LATINO": "LATIN"}
 CODES = {"ITALIAN": "ita", "ENGLISH": "eng", "FRENCH": "fre", "GERMAN": "ger", "SPANISH": "spa"}
 VERDICTS = {"essential": 3, "good": 2, "medium": 1}
 # Open Library's subjects mix in library housekeeping and other languages; these never help
 NOISE = re.compile(r"open library|staff pick|accessible book|protected daisy|lending library|in library|"
                    r"large type|nyt:|long now|reading level|award|translations? into|juvenile|"
+                   r"^(autographs|bibliography|books and reading|concordances|criticism and interpretation)$|"
                    r"^fiction, general$|open_syllabus|^general$|^literature$|internet archive", re.I)
 FIELDS = {"isbn": ("ISBN",), "cover": ("Cover",), "year": ("Year",), "pages": ("Pages",),
           "subjects": ("Subjects", "Topics"), "author": ("Author", "Authors"), "language": ("Language",),
@@ -78,9 +85,11 @@ def isbn13(text: str) -> str:
 def _isbn_language(isbn: str) -> str:
     """The language an ISBN's registration group mostly means: 978-88 Italian, 978-0/1 English…"""
     body = isbn[3:]
+    if isbn.startswith("979"):
+        return {"10": "FRENCH", "12": "ITALIAN"}.get(body[:2], "")
     for prefix, language in (("88", "ITALIAN"), ("84", "SPANISH"), ("0", "ENGLISH"), ("1", "ENGLISH"),
                              ("2", "FRENCH"), ("3", "GERMAN")):
-        if isbn.startswith("978") and body.startswith(prefix):
+        if body.startswith(prefix):
             return language
     return ""
 
@@ -123,6 +132,58 @@ def google_get(params: dict) -> dict:
     return _http_json(f"{GOOGLE}?{urllib.parse.urlencode(params)}", "Google Books")
 
 
+def sbn_get(path: str, params: dict) -> dict:
+    """One request to SBN, the Italian libraries' catalogue (path /search.json or /full.json)."""
+    return _http_json(f"{SBN}{path}?{urllib.parse.urlencode(params)}", "SBN")
+
+
+def google_cover(isbn: str) -> str:
+    """The cover Google Books has for an ISBN, or "": it answers with a small "image not
+    available" PNG when it has none. (For a number nobody uses it may show another book, so ask
+    only for a book a catalogue knows.)"""
+    url = f"{GOOGLE_COVER}?{urllib.parse.urlencode({'vid': f'ISBN{isbn}', 'printsec': 'frontcover', 'img': 1, 'zoom': 1})}"
+    request = urllib.request.Request(url, headers={"User-Agent": "personal-agent (books; personal use)"})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            kind, size = response.headers.get("Content-Type", ""), len(response.read(500_000))
+    except OSError:
+        return ""
+    return url if kind == "image/jpeg" and size > 2000 else ""
+
+
+def _sbn_title(text: str) -> str:
+    """'Così parlò Zarathustra : un libro per tutti / F. Nietzsche ; a cura di …' → the title."""
+    title = re.sub(r"[<>*]", "", str(text or "")).split(" / ")[0]
+    return re.sub(r"\s+", " ", re.sub(r"\s+:\s+", ": ", title)).strip()
+
+
+def _sbn_author(text: str) -> str:
+    """'Petrarca, Francesco <1304-1374>' → 'Francesco Petrarca'."""
+    last, _, first = re.sub(r"<.*?>", "", str(text or "")).partition(",")
+    return re.sub(r"\s+", " ", f"{first.strip()} {last.strip()}").strip()
+
+
+def _sbn_book(isbn: str) -> dict:
+    """What SBN knows of an ISBN, in lookup's fields ({} if nothing). A reprint has a record of its
+    own: the year is the first one's, and the title the one written with its accents."""
+    records = [r for r in sbn_get("/search.json", {"isbn": isbn}).get("briefRecords") or [] if r.get("titolo")]
+    if not records:
+        return {}
+    exact = [r for r in records if re.sub(r"\D", "", r.get("isbn") or "") == isbn] or records
+    best = max(exact, key=lambda r: sum(ord(c) > 127 for c in _sbn_title(r["titolo"])))
+    years = [y for y in (_year(str(r.get("pubblicazione") or "").rsplit(",", 1)[-1].replace("c", " ")) for r in records) if y]
+    try:
+        full = sbn_get("/full.json", {"bid": best.get("codiceIdentificativo") or ""})
+    except QueryError:
+        full = {}
+    pages = [int(n) for n in re.findall(r"(\d+)\]?\s*p\b", str(full.get("descrizioneFisica") or ""))]
+    language = str(full.get("linguaPubblicazione") or "").strip().upper()
+    return {"title": _sbn_title(best["titolo"]), "authors": [a] if (a := _sbn_author(best.get("autorePrincipale"))) else [],
+            "year": min(years) if years else None, "pages": max(pages) if pages else None,
+            "publisher": str(best.get("pubblicazione") or "").rsplit(",", 1)[0].split(" : ")[-1].strip()[:80],
+            "language": SBN_LANGUAGES.get(language, "")}
+
+
 def _year(text: Any) -> int | None:
     found = re.search(r"\b(1[0-9]{3}|20[0-9]{2})\b", str(text or ""))
     return int(found.group(1)) if found else None
@@ -157,10 +218,11 @@ def lookup(isbn: str, get: Callable[..., dict] = ol_get, google: Callable[[dict]
     isbn = isbn13(isbn)
     found: dict[str, Any] = {"isbn": isbn, "title": "", "authors": [], "year": None, "pages": None, "publisher": "",
                              "subjects": [], "cover": "", "language": "", "link": "", "source": []}
+    silent: list[str] = []                         # catalogues that didn't answer
     try:
         data = get("/api/books", {"bibkeys": f"ISBN:{isbn}", "format": "json", "jscmd": "data"}).get(f"ISBN:{isbn}")
     except QueryError:
-        data = None
+        data, silent = None, ["Open Library"]
     if data:
         found.update(title=": ".join(x for x in (data.get("title"), data.get("subtitle")) if x),
                      authors=[a["name"] for a in data.get("authors") or [] if a.get("name")],
@@ -179,11 +241,23 @@ def lookup(isbn: str, get: Callable[..., dict] = ol_get, google: Callable[[dict]
                 found["pages"] = edition["number_of_pages"]
         except QueryError:
             pass
+    if not all(found[k] for k in ("title", "authors", "year", "pages", "language")):
+        try:
+            known = _sbn_book(isbn)
+        except QueryError:
+            known, silent = {}, [*silent, "SBN"]
+        for k, value in known.items():
+            if not found[k] and value:
+                found[k] = value
+        if known.get("title", "").isascii() is False and _key(known["title"].split(":")[0]) == _key(found["title"]):
+            found["title"] = known["title"]        # "Cosi parlo Zarathustra" with its accents
+        if known:
+            found["source"].append("SBN")
     if google is not None and not all(found[k] for k in ("title", "pages", "cover", "language", "subjects")):
         try:
             items = google({"q": f"isbn:{isbn}"}).get("items") or []
         except QueryError:
-            items = []
+            items, silent = [], [*silent, "Google Books"]
         if items:
             v = items[0].get("volumeInfo") or {}
             image = (v.get("imageLinks") or {})
@@ -202,10 +276,51 @@ def lookup(isbn: str, get: Callable[..., dict] = ol_get, google: Callable[[dict]
     if not found["language"]:                       # the ISBN's group says where it was published
         found["language"] = _isbn_language(isbn)
     if not found["title"]:
-        raise QueryError(f"Neither Open Library nor Google Books knows ISBN {isbn}. Check the number, "
-                         "or add the book by hand in Notion.")
+        asked = [c for c in ("Open Library", "SBN", "Google Books") if c not in silent and (c != "Google Books" or google)]
+        raise QueryError((f"Not found: ISBN {isbn} isn't in {' or '.join(asked)}. " if asked else f"ISBN {isbn}: ")
+                         + (f"{' and '.join(silent)} didn't answer. " if silent else "")
+                         + "Check the number, or add the book by hand in Notion."
+                         + (" A free key for Google Books (GOOGLE_BOOKS_API_KEY in the server's .env) adds one more place to look."
+                            if "Google Books" in silent and not _env("GOOGLE_BOOKS_API_KEY") else ""))
+    if not found["cover"]:
+        found["cover"] = google_cover(isbn)
+    if not found["subjects"]:                       # they belong to the work: another edition's will do
+        found["subjects"] = _work_subjects(found["title"], found["authors"], get)
     found["title"] = found["title"][:1].upper() + found["title"][1:]
     return found
+
+
+def _work_subjects(title: str, authors: list[str], get: Callable[..., dict]) -> list[str]:
+    surname = _surname(authors[0]) if authors else ""
+    if not surname:
+        return []
+    try:
+        docs = get("/search.json", {"q": f"{title.split(':')[0]} {surname}", "limit": 3, "fields": "author_name,subject"}).get("docs")
+    except QueryError:
+        return []
+    for doc in docs or []:
+        if any(_key(_surname(a)) == _key(surname) for a in doc.get("author_name") or []):
+            return clean_subjects(doc.get("subject") or [])
+    return []
+
+
+def _sbn_search(title: str, surname: str, limit: int) -> list[dict]:
+    """Italian editions of a title, one per ISBN."""
+    data = sbn_get("/search.json", {"any": f"{title} {surname}".strip(), "type": 0, "start": 0, "rows": 40})
+    out: dict[str, dict] = {}
+    for r in data.get("briefRecords") or []:
+        if r.get("tipo") != "Testo a stampa" or (surname and _key(surname) not in _key(r.get("autorePrincipale"))):
+            continue
+        try:
+            isbn = isbn13(r.get("isbn") or "")
+        except QueryError:
+            continue
+        place, _, year = str(r.get("pubblicazione") or "").rpartition(",")
+        out.setdefault(isbn, {"isbn": isbn, "title": _sbn_title(r.get("titolo")),
+                              "authors": [a] if (a := _sbn_author(r.get("autorePrincipale"))) else [],
+                              "year": _year(year.replace("c", " ")), "first_year": None,
+                              "publisher": place.split(" : ")[-1].strip()[:60], "language": _isbn_language(isbn), "cover": ""})
+    return list(out.values())[:limit]
 
 
 def search(title: str, author: str = "", language: str = "", get: Callable[..., dict] = ol_get,
@@ -219,7 +334,13 @@ def search(title: str, author: str = "", language: str = "", get: Callable[..., 
                         "editions.cover_i,editions.number_of_pages_median"}
     if language:
         params["lang"] = CODES.get(language.upper(), language.lower())[:3]
-    docs = get("/search.json", params).get("docs") or []
+    italian = language.upper() in ("ITALIAN", "ITA", "IT")
+    try:
+        docs = get("/search.json", params).get("docs") or []
+    except QueryError:
+        if not italian:
+            raise
+        docs = []
     out = []
     for doc in docs:
         for ed in (doc.get("editions") or {}).get("docs") or []:
@@ -237,7 +358,15 @@ def search(title: str, author: str = "", language: str = "", get: Callable[..., 
                         "publisher": ", ".join(ed.get("publisher") or [])[:60],
                         "language": LANGUAGES.get((ed.get("language") or [""])[0], ""),
                         "cover": f"https://covers.openlibrary.org/b/id/{cover}-M.jpg" if cover else ""})
-    return out
+    if italian or not out:                          # Open Library has few Italian editions
+        try:
+            covers = {e["isbn"]: e["cover"] for e in out}
+            # the title as given first; what Open Library has after
+            editions = sorted(_sbn_search(title, surname, 40), key=lambda e: not _key(e["title"]).startswith(_key(title)))
+            out = [e | {"cover": covers.get(e["isbn"], "")} for e in editions[:limit]] + out
+        except QueryError:
+            pass
+    return list({e["isbn"]: e for e in reversed(out)}.values())[::-1]
 
 
 # -- Books in Notion ----------------------------------------------------------------------------

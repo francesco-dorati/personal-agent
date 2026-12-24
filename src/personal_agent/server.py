@@ -380,7 +380,7 @@ def book_lookup(
     author: Annotated[str | None, Field(description="With `title`: the author (\"A. Camus\" is fine).")] = None,
     language: Annotated[str | None, Field(description="With `title`: the edition's language, e.g. ITALIAN.")] = None,
 ) -> str:
-    """Book details from Open Library (and Google Books): by `isbn`, one edition's title,
+    """Book details from Open Library, SBN (the Italian libraries) and Google Books: by `isbn`, one edition's title,
     authors, year, pages, subjects, cover and language; by `title`, the matching editions with
     their ISBNs, to pick the one the user owns. JSON. Read-only: to save, use propose_book."""
     if isbn:

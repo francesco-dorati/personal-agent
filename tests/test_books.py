@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from unittest import mock
 
 import test_proposals as tp
 from personal_agent import books
@@ -75,6 +76,55 @@ def work(key, title, author, rating, count, subjects, english=""):
 
 def queued(ws):
     return [tp.decode_props(r) for r in ws.pages_of(tp.QUEUE)] if hasattr(tp, "decode_props") else ws.pages_of(tp.QUEUE)
+
+
+ZARATHUSTRA = "Così parlò Zarathustra : un libro per tutti e per nessuno / Friedrich Nietzsche ; a cura di Susanna Mati"
+
+
+def sbn(path, params):
+    """Two printings of one ISBN (one without accents), as SBN answers."""
+    if path == "/full.json":
+        return {"descrizioneFisica": "XXIV, 386 p. ; 20 cm", "linguaPubblicazione": "ITALIANO"}
+    base = {"codiceIdentificativo": "X", "autorePrincipale": "Nietzsche, Friedrich <1844-1900>", "tipo": "Testo a stampa"}
+    if params.get("isbn") == "9788807902574" or "Zarathustra" in params.get("any", ""):
+        return {"briefRecords": [
+            {**base, "isbn": "978-88-07-90257-4", "titolo": "Cosi parlo Zarathustra / F. Nietzsche", "pubblicazione": "Milano : Feltrinelli, 2025"},
+            {**base, "isbn": "978-88-07-90257-4", "titolo": ZARATHUSTRA, "pubblicazione": "Milano : Feltrinelli, c2017"},
+            *([{**base, "titolo": "Without an ISBN", "pubblicazione": "Milano, 1950"}] if "any" in params else [])]}
+    return {"briefRecords": []}
+
+
+def setUpModule():
+    """No test asks a real catalogue."""
+    def silent(*_):
+        raise QueryError("offline")
+    for name, fake in (("sbn_get", silent), ("google_cover", lambda isbn: "")):
+        patch = mock.patch.object(books, name, fake)
+        patch.start()
+        unittest.addModuleCleanup(patch.stop)
+
+
+class SbnTests(unittest.TestCase):
+    def test_an_italian_edition_open_library_lacks(self):
+        with mock.patch.object(books, "sbn_get", sbn), mock.patch.object(books, "google_cover", lambda i: f"https://g/{i}"):
+            d = books.lookup("9788807902574", ol, google=None)
+        self.assertEqual((d["title"], d["authors"], d["year"], d["pages"], d["publisher"], d["language"], d["cover"], d["source"]),
+                         ("Così parlò Zarathustra: un libro per tutti e per nessuno", ["Friedrich Nietzsche"], 2017, 386,
+                          "Feltrinelli", "ITALIAN", "https://g/9788807902574", ["SBN"]))
+
+    def test_editions_by_title(self):
+        with mock.patch.object(books, "sbn_get", sbn):
+            found = books.search("Così parlò Zarathustra", "F. Nietzsche", "ITALIAN", get=lambda *a: {})
+        self.assertEqual([(e["isbn"], e["publisher"], e["year"]) for e in found], [("9788807902574", "Feltrinelli", 2025)])
+
+    def test_not_found_says_who_answered(self):
+        with mock.patch.object(books, "sbn_get", sbn), self.assertRaises(QueryError) as err:
+            books.lookup("9780306406157", ol, google=lambda p: (_ for _ in ()).throw(QueryError("429")))
+        self.assertIn("isn't in Open Library or SBN. Google Books didn't answer.", str(err.exception))
+
+    def test_language_of_979(self):
+        self.assertEqual([books._isbn_language(i) for i in ("9791259854902", "9791032305690", "9788807902574")],
+                         ["ITALIAN", "FRENCH", "ITALIAN"])
 
 
 class IsbnTests(unittest.TestCase):
