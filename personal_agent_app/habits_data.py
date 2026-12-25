@@ -265,6 +265,7 @@ def _parse(bundle: dict, today: dt.date):
         if day is None or only_city(p):
             continue
         checkins[day] = {label: _number(_get(p, *names)) for label, names in METRICS}
+        checkins[day]["_mine"] = by_hand(p)
     return habits, logs, checkins
 
 
@@ -338,7 +339,8 @@ def analyze(bundle: dict | None, today: dt.date | None = None, category: str | N
         "category": category or "",
         "categories": cats,
         "habits": _rows(chosen, today),
-        "calendar": _calendar(count_on, logged_on, shown, first, today, limits_only, set(checkins)),
+        "calendar": _calendar(count_on, logged_on, shown, first, today, limits_only,
+                              {d for d, c in checkins.items() if c["_mine"]}),
         "calendar_limits": limits_only,
         "fortnight_heads": [(today - dt.timedelta(days=13 - i)).strftime("%a")[:2] for i in range(7)],
         "weekdays": _weekdays(count_on, first, today),
@@ -855,6 +857,31 @@ def only_city(p: dict) -> bool:
         ("Satisfaction",), ("Note",), ("Log Complete",)))
 
 
+def by_hand(p: dict) -> bool:
+    """Whether you checked in that day. Sleep alone can come from the watch, so it doesn't count."""
+    return any(_get(p, name) not in (None, "", False) for name in (
+        "Log Complete", "Morning Energy", "Evening Energy", "Satisfaction", "Note"))
+
+
+def _night(p: dict) -> str:
+    """The rest of what the watch says about the night, in one line."""
+    def minutes(value) -> str:
+        n = round(value)
+        return f"{n // 60}h{n % 60:02d}" if n >= 60 else f"{n} min"
+    fell, vitals = _number(_get(p, "Fell asleep")), []
+    if fell is not None:
+        vitals.append(f"asleep at {_hours_text(fell)}")
+    for name, label in (("Deep sleep", "deep"), ("REM sleep", "REM"), ("Time awake", "awake")):
+        value = _number(_get(p, name))
+        if value is not None:
+            vitals.append(f"{label} {minutes(value)}")
+    for name, label in (("HRV", "HRV"), ("Resting heart rate", "resting heart")):
+        value = _number(_get(p, name))
+        if value is not None:
+            vitals.append(f"{label} {value:.0f}")
+    return " · ".join(vitals)
+
+
 def day_view(bundle: dict | None, iso: str, today: dt.date | None = None) -> dict:
     """Everything known about one day, for the day panel: the habits logged, the check-in,
     and what Notion holds for that date (journal entries, interactions, films watched)."""
@@ -876,7 +903,7 @@ def day_view(bundle: dict | None, iso: str, today: dt.date | None = None) -> dic
         checkin = {"sleep": _number(_get(p, "Sleep hours")), "wake": _hours_text(wake),
                    "morning": _number(_get(p, "Morning Energy")), "evening": _number(_get(p, "Evening Energy")),
                    "satisfaction": _number(_get(p, "Satisfaction")), "note": str(_get(p, "Note") or ""),
-                   "complete": bool(_get(p, "Log Complete")), "url": _url(r)}
+                   "quality": _number(_get(p, "Sleep quality")), "night": _night(p), "mine": by_hand(p), "url": _url(r)}
         break
 
     def dated(name: str, prop: str):

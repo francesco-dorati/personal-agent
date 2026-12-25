@@ -260,3 +260,18 @@ class DayView(unittest.TestCase):
         self.assertEqual([(m["title"], m["meta"]) for m in v["movies"]], [("Yi Yi", "★★★★★")])
         self.assertTrue(v["movies"][0]["url"].startswith("https://www.notion.so/"))
         self.assertIsNone(habits_data.day_view({"rows": rows}, TODAY.isoformat(), TODAY)["checkin"])
+
+    def test_sleep_from_the_watch_is_not_your_check_in(self):
+        day, mine = days_back(3)[0], days_back(5)[0]
+        watch = {"Sleep hours": 7.33, "Wake-up time": 7.0, "Fell asleep": 23.5, "Sleep quality": 82, "Deep sleep": 65,
+                 "REM sleep": 100, "Time awake": 12, "HRV": 55.5, "Resting heart rate": 54}
+        rows = {"Habits": [habit("Run", per="DAY")], "Habits Log": [log("Run", mine)], "Daily Check-In": [
+            {"title": "a", "properties": {"Date": {"start": day.isoformat()}, "Log Complete": False, **watch}},
+            {"title": "b", "properties": {"Date": {"start": mine.isoformat()}, "Morning Energy": 60, **watch}}]}
+        c = habits_data.day_view({"rows": rows}, day.isoformat(), TODAY)["checkin"]
+        self.assertEqual((c["mine"], c["sleep"], c["quality"]), (False, 7.33, 82))
+        self.assertEqual(c["night"], "asleep at 23:30 · deep 1h05 · REM 1h40 · awake 12 min · HRV 56 · resting heart 54")
+        self.assertTrue(habits_data.day_view({"rows": rows}, mine.isoformat(), TODAY)["checkin"]["mine"])
+        _, _, checkins = habits_data._parse({"rows": rows}, TODAY)
+        self.assertEqual([d for d, c in checkins.items() if c["_mine"]], [mine])
+        habits_data.analyze({"rows": rows}, TODAY)

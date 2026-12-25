@@ -15,10 +15,11 @@ terminal version is on `tui`.
   clicked in the calendar or reached with ← →. It shows the habits logged that day (click
   one to remove it; "Log habit" adds one for that day), its check-in (sleep, wake-up,
   energy, satisfaction, a note; "Check in" fills or edits it for that day, written at
-  once through the server's `log_checkin`), and what Notion holds for that date: journal
+  once through the server's `log_checkin`; checking in also says the day's habits are all logged; sleep can come
+  by itself from an Apple Watch, see the server's docs/apple-watch.md), and what Notion holds for that date: journal
   entries, interactions and who was there, films watched. Under it, one line lists the
   habits behind (slipping or gone quiet) with how long since each. Calendar days with a
-  check-in carry a small dot. The calendar's squares keep
+  check-in of yours carry a small dot. The calendar's squares keep
   one size: a long history scrolls sideways and opens on the newest weeks. Each
   habit shows its Notion page icon in its colour (its category's icon, from Habit Categories, when it
   has none; the category filters show those icons too); the cards are ordered by category. Each habit is a

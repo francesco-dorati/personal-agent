@@ -647,7 +647,9 @@ class HabitsState(AppState):
     ci_evening: str = ""
     ci_satisfaction: str = ""
     ci_note: str = ""
-    ci_complete: bool = False
+    ci_quality: str = ""
+    ci_night: str = ""                    # the watch's other numbers, one line
+    ci_mine: bool = False                 # you checked in (not just sleep from the watch)
     ci_url: str = ""
     # where you were that day (where_data.py), and the window that changes it
     where: str = ""
@@ -674,7 +676,6 @@ class HabitsState(AppState):
     f_evening: int = 0
     f_satisfaction: int = 0
     f_note: str = ""
-    f_complete: bool = False
     _f_start: dict[str, Any] = {}
     # where each habit stands (the slim line under the day)
     behind: list[Mini] = []
@@ -968,7 +969,8 @@ class HabitsState(AppState):
         self.ci_sleep, self.ci_wake = num(c.get("sleep")), c.get("wake", "")
         self.ci_morning, self.ci_evening = num(c.get("morning")), num(c.get("evening"))
         self.ci_satisfaction, self.ci_note = num(c.get("satisfaction")), c.get("note", "")
-        self.ci_complete, self.ci_url = bool(c.get("complete")), c.get("url", "")
+        self.ci_quality, self.ci_night = num(c.get("quality")), c.get("night", "")
+        self.ci_mine, self.ci_url = bool(c.get("mine")), c.get("url", "")
         self._fill_where()
 
     # ── where you were ─────────────────────────────────────────────────────
@@ -1112,14 +1114,13 @@ class HabitsState(AppState):
         if self.f_wake and len(self.f_wake.split(":")[0]) == 1:
             self.f_wake = "0" + self.f_wake               # the time field wants 08:00
         self.f_morning, self.f_evening = self._level(self.ci_morning), self._level(self.ci_evening)
-        self.f_satisfaction, self.f_complete = self._level(self.ci_satisfaction), self.ci_complete
+        self.f_satisfaction = self._level(self.ci_satisfaction)
         self._f_start = self._form()
         self.ci_open = True
 
     def _form(self) -> dict:
         return {"sleep_hours": self.f_sleep, "wakeup_time": self.f_wake, "morning_energy": self.f_morning,
-                "evening_energy": self.f_evening, "satisfaction": self.f_satisfaction, "note": self.f_note,
-                "log_complete": self.f_complete}
+                "evening_energy": self.f_evening, "satisfaction": self.f_satisfaction, "note": self.f_note}
 
     @rx.event
     def set_ci_open(self, value: bool):
@@ -1138,10 +1139,6 @@ class HabitsState(AppState):
         self.f_note = value
 
     @rx.event
-    def set_f_complete(self, value: bool):
-        self.f_complete = value
-
-    @rx.event
     def set_f_level(self, field: str, level: int):
         """The 1–5 taps (energy, satisfaction); tapping the chosen one again clears it."""
         current = getattr(self, f"f_{field}")
@@ -1158,9 +1155,6 @@ class HabitsState(AppState):
                 return
             form, start, day = self._form(), dict(self._f_start), self.day_iso
             changed = {k: v for k, v in form.items() if v != start.get(k)}
-            if not changed:
-                self.ci_open = False
-                return
             fields: dict[str, Any] = {}
             for key, value in changed.items():
                 if key in ("morning_energy", "evening_energy", "satisfaction"):
@@ -1174,6 +1168,8 @@ class HabitsState(AppState):
                         fields[key] = value
                 else:
                     fields[key] = value
+            if not fields and not self.ci_mine:
+                fields["log_complete"] = True              # nothing to add to the watch's night: still a check-in
             if not fields:
                 self.ci_open = False
                 return
@@ -1185,7 +1181,7 @@ class HabitsState(AppState):
                 self.ci_saving = False
             yield toast.error(str(err), title="Couldn't save the check-in")
             return
-        _remember_checkin(day, fields)
+        _remember_checkin(day, {**fields, "log_complete": True})        # the server ticks it: checking in says so
         async with self:
             self.ci_saving, self.ci_open = False, False
         yield toast.success("Saved to your Daily Check-In", title=f"Check-in: {_day_label(day)}")

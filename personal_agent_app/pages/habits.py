@@ -282,12 +282,11 @@ def checkin_summary() -> rx.Component:
         s.ci_has,
         rx.vstack(
             rx.hstack(ci_value("sleep", s.ci_sleep, "h"), ci_value("woke up", s.ci_wake),
+                      ci_value("sleep quality", s.ci_quality),
                       ci_value("energy, morning", s.ci_morning), ci_value("energy, evening", s.ci_evening),
                       ci_value("satisfaction", s.ci_satisfaction), spacing="6", wrap="wrap", align="end"),
+            rx.cond(s.ci_night != "", rx.text(s.ci_night, size="1", color="var(--gray-10)")),
             rx.cond(s.ci_note != "", rx.text(s.ci_note, size="2", color="var(--gray-11)")),
-            rx.cond(s.ci_complete, rx.hstack(rx.icon("circle-check", size=13, color=C["green"]),
-                                             rx.text("All habits logged", size="1", color="var(--gray-10)"),
-                                             spacing="1", align="center")),
             spacing="3", width="100%"),
         rx.text("No check-in", size="2", color="var(--gray-9)"))
 
@@ -376,8 +375,8 @@ def day_panel() -> rx.Component:
         rx.cond(~s.day_future, where_pill()),
         rx.spacer(class_name="pa-break"),
         log_menu(),
-        rx.button(rx.cond(s.ci_has, rx.icon("pencil", size=14), rx.icon("plus", size=14)),
-                  rx.cond(s.ci_has, "Edit check-in", "Check in"), size="1", variant="soft", color_scheme="gray",
+        rx.button(rx.cond(s.ci_mine, rx.icon("pencil", size=14), rx.icon("plus", size=14)),
+                  rx.cond(s.ci_mine, "Edit check-in", "Check in"), size="1", variant="soft", color_scheme="gray",
                   on_click=s.open_checkin, disabled=s.day_future),
         align="center", spacing="3", width="100%", class_name="pa-head")
     left = rx.vstack(
@@ -433,7 +432,7 @@ def checkin_dialog() -> rx.Component:
     return rx.dialog.root(rx.dialog.content(
         rx.dialog.title("Check-in · " + s.day_title + ", " + s.day_date, size="4"),
         rx.vstack(
-            row("Sleep", rx.hstack(rx.input(type="number", step="0.5", min="0", max="24", value=s.f_sleep,
+            row("Sleep", rx.hstack(rx.input(type="number", step="any", min="0", max="24", value=s.f_sleep,
                                             on_change=s.set_f_sleep, size="2", width="80px"),
                                    rx.text("hours", size="2", color="var(--gray-10)"), align="center")),
             row("Woke up", rx.input(type="time", value=s.f_wake, on_change=s.set_f_wake, size="2", width="120px")),
@@ -442,9 +441,6 @@ def checkin_dialog() -> rx.Component:
             row("Satisfaction", level_taps("satisfaction", s.f_satisfaction)),
             rx.text_area(placeholder="Note (optional)", value=s.f_note, on_change=s.set_f_note, size="2",
                          width="100%", rows="2"),
-            rx.hstack(rx.switch(checked=s.f_complete, on_change=s.set_f_complete, size="1"),
-                      rx.text("All habits logged for this day", size="2", color="var(--gray-11)"),
-                      align="center", spacing="2"),
             spacing="4", width="100%", padding_top="8px"),
         rx.hstack(rx.dialog.close(rx.button("Cancel", variant="soft", color_scheme="gray")),
                   rx.button("Save", on_click=s.save_checkin, loading=s.ci_saving),
