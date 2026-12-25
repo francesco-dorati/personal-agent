@@ -14,6 +14,7 @@ machine for yourself and a few people you trust.
 | Use it, on your computer or hosted by someone you know | **[QUICKSTART.md](QUICKSTART.md)** |
 | Keep it always on, or host it for others | [HOSTING.md](HOSTING.md) |
 | See every tool, command and setting | [docs/reference.md](docs/reference.md) |
+| Bring in sleep from an Apple Watch | [docs/apple-watch.md](docs/apple-watch.md) |
 | Know what is in the Notion template | [notion/README.md](notion/README.md) |
 | Change how it works | [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) |
 

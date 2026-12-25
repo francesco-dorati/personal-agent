@@ -260,5 +260,5 @@ When the user wants to track a new kind of thing:
 
 1. "I did X" → `log_habit("X")` (a list for several). It is written at once; tell the user what was logged. If you only infer it, pass `source="assistant"`: it is then proposed for approval.
 2. "Slept 7h, energy 70" → `log_checkin(...)`. Only pass what the user said; an existing day is updated, not duplicated. Written at once, like habit logs. "I'm in Milan now" → `log_checkin(city="Milan")`, only when the place changes. Said for today, the days after keep it; for a past day it is that day only (`city_until` for several days, `still_there=true` if they never left). Trips and longer stays in Experiences count by themselves.
-3. Set `log_complete=True` only when the user says everything for that day is logged; otherwise unlogged means unknown.
+3. A check-in from the user means the day's habits are all logged: don't ask, and leave `log_complete` out (False only if they say some are missing). Sleep that came from their watch is not a check-in: on those days, unlogged means unknown.
 4. "How am I doing?" → `habits_status()`. Report what needs attention first.

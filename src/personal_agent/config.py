@@ -30,6 +30,7 @@ class Settings:
     allowed_hosts: tuple[str, ...] = ()   # extra Host names the HTTP transport accepts (PERSONAL_AGENT_ALLOWED_HOSTS)
     public_url: str = ""            # public HTTPS address assistants use; turns OAuth on (PERSONAL_AGENT_PUBLIC_URL)
     owner_password: str = ""        # the password typed on the OAuth login page (PERSONAL_AGENT_OWNER_PASSWORD)
+    health_token: str = ""          # lets the iPhone Shortcut send sleep, and nothing else (PERSONAL_AGENT_HEALTH_TOKEN)
     state_dir: Path = REPO_ROOT / ".state"   # where OAuth clients and token hashes persist (PERSONAL_AGENT_STATE_DIR)
 
 
@@ -53,5 +54,6 @@ def load_settings(env_file: Path | None = None) -> Settings:
         allowed_hosts=tuple(h.strip() for h in get("PERSONAL_AGENT_ALLOWED_HOSTS").split(",") if h.strip()),
         public_url=get("PERSONAL_AGENT_PUBLIC_URL").rstrip("/"),
         owner_password=get("PERSONAL_AGENT_OWNER_PASSWORD"),
+        health_token=get("PERSONAL_AGENT_HEALTH_TOKEN"),
         state_dir=Path(get("PERSONAL_AGENT_STATE_DIR") or REPO_ROOT / ".state"),
     )

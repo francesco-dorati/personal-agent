@@ -23,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import books, calllog, domain, films, habits, letterboxd, places, proposals, review as review_mod, tools
+from . import books, calllog, domain, films, habits, letterboxd, places, proposals, review as review_mod, sleep, tools
 from .config import load_settings
 from .guide import guide_text
 from .once import once
@@ -596,7 +596,7 @@ def log_checkin(
     morning_energy: Annotated[float | None, Field(description="0-100.")] = None,
     evening_energy: Annotated[float | None, Field(description="0-100.")] = None,
     satisfaction: Annotated[float | None, Field(description="0-100.")] = None,
-    log_complete: Annotated[bool | None, Field(description="True when the day's habit logs are all in (unlogged then means not done).")] = None,
+    log_complete: Annotated[bool | None, Field(description="Leave it out: a check-in from the user already means the day's habits are all logged. False to say they are not.")] = None,
     note: Annotated[str | None, Field(description="Free text for the day.")] = None,
     city: Annotated[str | None, Field(description="Where the user was: a city in Cities. Only when it changes; trips in Experiences count by themselves. Said for today, the days after keep it; for a past day it is that day only. \"\" removes it.")] = None,
     city_until: Annotated[str | None, Field(description="With city: the last day there (YYYY-MM-DD), for a stretch of past days.")] = None,
@@ -610,7 +610,7 @@ def log_checkin(
     exists (only the fields given). Written at once when the user said it
     (source "me"); proposed for approval otherwise.
 
-    Example: log_checkin(sleep_hours=7.5, morning_energy=70, log_complete=True)."""
+    Example: log_checkin(sleep_hours=7.5, morning_energy=70)."""
     return once(request_id, lambda: habits.log_checkin(_workspace(), date, sleep_hours, wakeup_time, morning_energy, evening_energy,
                               satisfaction, log_complete, note, reason, source, dry_run, city, city_until, still_there))
 
@@ -874,10 +874,13 @@ class BearerAuth:
     The token is either the static `PERSONAL_AGENT_TOKEN` (Claude Code, the Jetson worker) or, when
     OAuth is on, an access token issued by `OwnerOAuthProvider` (hosted assistants). The OAuth
     endpoints themselves stay reachable without a token; they refuse everyone but the owner.
+    The sleep address takes its own token only, and that token opens nothing else.
     """
 
-    def __init__(self, app, token: str, oauth=None, resource_metadata_url: str | None = None) -> None:
+    def __init__(self, app, token: str, oauth=None, resource_metadata_url: str | None = None,
+                 health_token: str = "") -> None:
         self.app = app
+        self._health = health_token.encode()
         self._token = token.encode()
         self._oauth = oauth
         self._metadata_url = resource_metadata_url
@@ -894,7 +897,11 @@ class BearerAuth:
         if scope["type"] == "http" and not self._is_public(scope["path"]):
             supplied = dict(scope["headers"]).get(b"authorization", b"")
             scheme, _, value = supplied.partition(b" ")
-            if scheme.lower() != b"bearer" or not await self._allowed(value.strip()):
+            if scope["path"] == sleep.PATH:
+                allowed = bool(self._health) and hmac.compare_digest(value.strip(), self._health)
+            else:
+                allowed = await self._allowed(value.strip())
+            if scheme.lower() != b"bearer" or not allowed:
                 body = b'{"error": "unauthorized"}'
                 challenge = b"Bearer"
                 if self._metadata_url:    # tells OAuth-capable clients where to log in
@@ -909,8 +916,29 @@ class BearerAuth:
         await self.app(scope, receive, send)
 
 
+async def _receive_sleep(request):
+    """POST /health/sleep: the iPhone Shortcut's samples (sleep.py). Answers with one line of text."""
+    from starlette.concurrency import run_in_threadpool
+    from starlette.responses import PlainTextResponse
+
+    raw = b""
+    async for part in request.stream():
+        raw += part
+        if len(raw) > sleep.MAX_BYTES:
+            return PlainTextResponse("Too much data: set the Shortcut to the last 3 days.", 413)
+    try:
+        answer = await run_in_threadpool(sleep.receive, _workspace(), raw.decode("utf-8", "replace"))
+    except QueryError as err:
+        log.warning("sleep refused: %s", err)
+        return PlainTextResponse(f"Sleep not saved. {err}", 422)
+    except Exception as err:   # noqa: BLE001 - say it on the phone, keep the details here
+        log.exception("sleep failed")
+        return PlainTextResponse(f"Sleep not saved: {type(err).__name__}. The server's log says why.", 502)
+    return PlainTextResponse(answer)
+
+
 def build_http_app(host: str, path: str, token: str, extra_hosts: tuple[str, ...] = (),
-                   oauth=None, public_url: str | None = None):
+                   oauth=None, public_url: str | None = None, health_token: str = ""):
     """The MCP endpoint at `path`, behind the bearer-token check.
 
     With `oauth` (an `OwnerOAuthProvider`) and `public_url` (the HTTPS address assistants use),
@@ -928,6 +956,9 @@ def build_http_app(host: str, path: str, token: str, extra_hosts: tuple[str, ...
     elif host not in ("127.0.0.1", "localhost", "::1"):
         security = TransportSecuritySettings(enable_dns_rebinding_protection=False)   # token is the guard
     app = mcp.streamable_http_app(streamable_http_path=path, host=host, transport_security=security)
+    if health_token:
+        from starlette.routing import Route
+        app.router.routes.insert(0, Route(sleep.PATH, endpoint=_receive_sleep, methods=["POST"]))
     metadata_url = None
     if oauth is not None:
         from mcp.server.auth.routes import build_resource_metadata_url, create_auth_routes, create_protected_resource_routes
@@ -951,7 +982,7 @@ def build_http_app(host: str, path: str, token: str, extra_hosts: tuple[str, ...
         ]
         app.router.routes[:0] = routes
         metadata_url = str(build_resource_metadata_url(resource))
-    return BearerAuth(app, token, oauth, metadata_url)
+    return BearerAuth(app, token, oauth, metadata_url, health_token)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -975,6 +1006,8 @@ def main(argv: list[str] | None = None) -> None:
             "PERSONAL_AGENT_TOKEN is missing or too short (min. 24 characters). Set it in .env. Generate one with:\n"
             "  python3 -c \"import secrets; print(secrets.token_urlsafe(32))\""
         )
+    if settings.health_token and (len(settings.health_token) < 24 or settings.health_token == settings.http_token):
+        raise SystemExit("PERSONAL_AGENT_HEALTH_TOKEN needs at least 24 characters, and must differ from PERSONAL_AGENT_TOKEN.")
     import uvicorn
     from urllib.parse import urlparse
 
@@ -995,7 +1028,8 @@ def main(argv: list[str] | None = None) -> None:
     threading.Thread(target=_workspace().warm, daemon=True).start()
     log.info("Serving on http://%s:%s%s (%s)", args.host, args.port, args.path,
              f"bearer token or OAuth via {settings.public_url}" if oauth else "bearer token required")
-    uvicorn.run(build_http_app(args.host, args.path, settings.http_token, hosts, oauth, settings.public_url),
+    uvicorn.run(build_http_app(args.host, args.path, settings.http_token, hosts, oauth, settings.public_url,
+                               settings.health_token),
                 host=args.host, port=args.port, log_level="info")
 
 

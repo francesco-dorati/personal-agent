@@ -126,7 +126,7 @@ class HabitTests(unittest.TestCase):
     def test_status_checkin_present(self):
         self.ws.seed(CHECKIN, Name=TODAY, Date={"start": TODAY}, **{"Log Complete": True})
         out = habits.habits_status(self.ws, TODAY)
-        self.assertIn("exists, Log Complete: yes", out)
+        self.assertIn(f"Check-in {TODAY}: done", out)
 
 
 if __name__ == "__main__":

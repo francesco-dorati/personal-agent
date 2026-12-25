@@ -61,6 +61,13 @@ class DirectLogTests(unittest.TestCase):
         self.assertIn("revert", out)
         self.assertEqual(statuses(self.ws), ["APPLIED", "APPLIED"])
 
+    def test_checking_in_means_the_habits_are_logged(self):
+        done = lambda: decode(self.ws.pages_of(CHECKIN)[0]["properties"]["Log Complete"])       # noqa: E731
+        habits.log_checkin(self.ws, date=TODAY, morning_energy=40)
+        self.assertTrue(done())
+        habits.log_checkin(self.ws, date=TODAY, log_complete=False)
+        self.assertFalse(done())
+
     def test_checkin_city_set_and_taken_off(self):
         cities = "c2" * 16
         db = next(d for d in self.ws.registry().databases if d.data_source_id == CHECKIN)
@@ -75,6 +82,7 @@ class DirectLogTests(unittest.TestCase):
             habits.log_checkin(self.ws, date=TODAY, city="milan")
             row = self.ws.pages_of(CHECKIN)[0]
             self.assertEqual([r["id"] for r in row["properties"]["City"]["relation"]], [milan])
+            self.assertFalse(decode(row["properties"]["Log Complete"]))     # a city alone is not a check-in
             still = lambda n=0: decode(self.ws.pages_of(CHECKIN)[n]["properties"]["Still There"])      # noqa: E731
             self.assertFalse(still())                                       # a past day: that day only
             habits.log_checkin(self.ws, date=TODAY, city="Milan", still_there=True)

@@ -183,6 +183,9 @@ def log_checkin(ws: Workspace, date: str = "today", sleep_hours: float | str | N
         if raw is None:
             continue
         values[_need(db, *candidates)] = check(raw)
+    complete = _prop(db, "Log Complete")
+    if values and log_complete is None and source == "me" and complete:
+        values[complete] = True                          # checking in says the day's habits are logged
     if city is not None:                                 # "" takes it off again
         values[_need(db, "City")] = [city.strip()] if city.strip() else None
         values.update(_city_span(ws, db, day, bool(city.strip()), city_until, still_there))
@@ -375,10 +378,11 @@ def habits_status(ws: Workspace, date: str = "today", include_inactive: bool = F
     if checkin_db:
         date_prop = _prop(checkin_db, "Date")
         rows = proposals.rows_on_day(ws, checkin_db, date_prop, today.isoformat()) if date_prop else []
-        complete = _prop(checkin_db, "Log Complete")
         if rows:
-            done = decode(rows[0]["properties"][complete]) if complete else None
-            out.append(f"\nCheck-in {today}: exists" + (f", Log Complete: {'yes' if done else 'no'}" if complete else ""))
+            theirs = [_prop(checkin_db, n) for n in ("Log Complete", "Morning Energy", "Evening Energy", "Satisfaction", "Note")]
+            done = any(decode(rows[0]["properties"][n]) not in (None, "", False) for n in theirs if n)
+            out.append(f"\nCheck-in {today}: " + ("done" if done else "not done yet (the day only has their city, "
+                                                                     "or sleep from the watch)"))
         else:
             out.append(f"\nCheck-in {today}: not logged yet")
     return "\n".join(out)

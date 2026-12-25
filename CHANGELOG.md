@@ -4,6 +4,15 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- Sleep from an Apple Watch: an iPhone Shortcut sends it each morning to `POST /health/sleep`
+  (docs/apple-watch.md; `PERSONAL_AGENT_HEALTH_TOKEN`, off without it). Sleep hours and Wake-up time
+  fill by themselves in Daily Check-In; what the user typed is never overwritten. Optional structure:
+  Daily Check-In gains Fell asleep, Sleep quality, Deep sleep, REM sleep, Time awake, HRV, Breathing
+  rate and Resting heart rate (numbers); run `overview(refresh=true)` after adding them.
+
+- A check-in from the user now sets Log Complete by itself: there is no separate question. A day with
+  only a city, or only sleep from the watch, is not a check-in. Nothing to change in Notion.
+
 - Faster, and changes no longer fail right after they were made. Notion's search finds a new row
   only some seconds after it was written, and the server searched for the rows it had just
   created ("No queue items in batch…"). It now keeps a live copy of each database, updated by its
