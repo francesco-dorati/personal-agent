@@ -13,10 +13,10 @@ terminal version is on `tui`.
 - **Tracking**: from your Habits, Habits Log and Daily Check-In (plus Journaling,
   Interactions and Movies for the day panel). At the top, one day: today, or any day
   clicked in the calendar or reached with ← →. It shows the habits logged that day (click
-  one to remove it; "Log habit" adds one for that day), its check-in (sleep, wake-up,
-  energy, satisfaction, a note; "Check in" fills or edits it for that day, written at
-  once through the server's `log_checkin`; checking in also says the day's habits are all logged; sleep can come
-  by itself from an Apple Watch, see the server's docs/apple-watch.md), and what Notion holds for that date: journal
+  one to remove it; "Log habit" adds one for that day), how the day was (one tap, Bad to
+  Great, saved at once as Satisfaction 20 to 100 through the server's `log_checkin`; it also says the day's
+  habits are all logged), a note if you want one, and the night's sleep (from an Apple Watch, see the server's
+  docs/apple-watch.md, or added by hand), and what Notion holds for that date: journal
   entries, interactions and who was there, films watched. Under it, one line lists the
   habits behind (slipping or gone quiet) with how long since each. Calendar days with a
   check-in of yours carry a small dot. The calendar's squares keep

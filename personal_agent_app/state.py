@@ -397,7 +397,7 @@ def _remember_checkin(day: str, fields: dict) -> None:
                "properties": {"Date": {"start": day, "end": None}}}
         rows.append(row)
     for key, value in fields.items():
-        if key == "sleep_hours":
+        if key in ("sleep_hours", "wakeup_time"):          # both kept as decimal hours, like in Notion
             try:
                 h, _, m = str(value).partition(":")
                 value = float(h) + (float(m) / 60 if m else 0)
@@ -697,6 +697,7 @@ class HabitsState(AppState):
     ci_morning: str = ""
     ci_evening: str = ""
     ci_satisfaction: str = ""
+    ci_level: int = 0                     # the same as a tap, 1 (bad) to 5 (great); 0 = not said
     ci_note: str = ""
     ci_mine: bool = False                 # you checked in (not just sleep from the watch)
     ci_url: str = ""
@@ -746,8 +747,7 @@ class HabitsState(AppState):
     ci_saving: bool = False
     f_sleep: str = ""
     f_wake: str = ""
-    f_morning: int = 0
-    f_evening: int = 0
+    f_by_hand: bool = False               # the sleep fields are open
     f_satisfaction: int = 0
     f_note: str = ""
     _f_start: dict[str, Any] = {}
@@ -1045,6 +1045,7 @@ class HabitsState(AppState):
         self.ci_sleep, self.ci_wake = num(c.get("sleep")), c.get("wake", "")
         self.ci_morning, self.ci_evening = num(c.get("morning")), num(c.get("evening"))
         self.ci_satisfaction, self.ci_note = num(c.get("satisfaction")), c.get("note", "")
+        self.ci_level = self._level(self.ci_satisfaction)
         self.ci_mine, self.ci_url = bool(c.get("mine")), c.get("url", "")
         self._fill_sleep()
         self._fill_where()
@@ -1211,18 +1212,36 @@ class HabitsState(AppState):
             return 0
 
     @rx.event
-    def open_checkin(self):
+    def open_checkin(self, by_hand: bool = False):
+        self._fill_form()
+        self.f_by_hand = by_hand
+        self.ci_open = True
+
+    @rx.event
+    def rate_day(self, level: int):
+        """How the day was, in one tap: saved at once, and it counts as your check-in."""
+        if not live.configured():
+            return toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+        if self.ci_saving or level == self.ci_level:
+            return None
+        self._fill_form()
+        self.f_satisfaction = self.ci_level = level
+        return HabitsState.save_checkin
+
+    @rx.event
+    def show_by_hand(self):
+        self.f_by_hand = True
+
+    def _fill_form(self):
         self.f_sleep, self.f_wake, self.f_note = self.ci_sleep, self.ci_wake, self.ci_note
         if self.f_wake and len(self.f_wake.split(":")[0]) == 1:
             self.f_wake = "0" + self.f_wake               # the time field wants 08:00
-        self.f_morning, self.f_evening = self._level(self.ci_morning), self._level(self.ci_evening)
-        self.f_satisfaction = self._level(self.ci_satisfaction)
+        self.f_satisfaction = self.ci_level
         self._f_start = self._form()
-        self.ci_open = True
 
     def _form(self) -> dict:
-        return {"sleep_hours": self.f_sleep, "wakeup_time": self.f_wake, "morning_energy": self.f_morning,
-                "evening_energy": self.f_evening, "satisfaction": self.f_satisfaction, "note": self.f_note}
+        return {"sleep_hours": self.f_sleep, "wakeup_time": self.f_wake, "satisfaction": self.f_satisfaction,
+                "note": self.f_note}
 
     @rx.event
     def set_ci_open(self, value: bool):
@@ -1241,10 +1260,8 @@ class HabitsState(AppState):
         self.f_note = value
 
     @rx.event
-    def set_f_level(self, field: str, level: int):
-        """The 1–5 taps (energy, satisfaction); tapping the chosen one again clears it."""
-        current = getattr(self, f"f_{field}")
-        setattr(self, f"f_{field}", 0 if current == level else level)
+    def set_f_satisfaction(self, level: int):
+        self.f_satisfaction = level
 
     @rx.event(background=True)
     async def save_checkin(self):
@@ -1259,7 +1276,7 @@ class HabitsState(AppState):
             changed = {k: v for k, v in form.items() if v != start.get(k)}
             fields: dict[str, Any] = {}
             for key, value in changed.items():
-                if key in ("morning_energy", "evening_energy", "satisfaction"):
+                if key == "satisfaction":
                     if value:
                         fields[key] = value * 20
                 elif key == "sleep_hours":
@@ -1280,7 +1297,7 @@ class HabitsState(AppState):
             await live.log_checkin(day, fields)
         except live.ServerError as err:
             async with self:
-                self.ci_saving = False
+                self.ci_saving, self.ci_level = False, self._level(self.ci_satisfaction)
             yield toast.error(str(err), title="Couldn't save the check-in")
             return
         _remember_checkin(day, {**fields, "log_complete": True})        # the server ticks it: checking in says so

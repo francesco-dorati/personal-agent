@@ -307,17 +307,28 @@ def sleep_preview() -> rx.Component:
         _hover={"border_color": SLEEP}, transition="border-color 120ms", title="Open Sleep"))
 
 
-def checkin_summary() -> rx.Component:
+def quiet_button(icon: str, text, on_click) -> rx.Component:
+    return rx.button(rx.icon(icon, size=13), text, size="1", variant="ghost", color_scheme="gray", on_click=on_click)
+
+
+def the_day() -> rx.Component:
+    """How it was: the taps, the note, and the energy of the days that have it."""
     s = HabitsState
     return rx.vstack(
-        sleep_preview(),
-        rx.cond(
-            s.ci_mine,
-            rx.hstack(ci_value("energy, morning", s.ci_morning), ci_value("energy, evening", s.ci_evening),
-                      ci_value("satisfaction", s.ci_satisfaction), spacing="6", wrap="wrap", align="end"),
-            rx.text("No check-in", size="2", color="var(--gray-9)")),
+        day_taps(s.ci_level, s.rate_day),
+        rx.cond((s.ci_morning != "") | (s.ci_evening != ""),
+                rx.hstack(ci_value("energy, morning", s.ci_morning), ci_value("energy, evening", s.ci_evening),
+                          spacing="6", wrap="wrap")),
         rx.cond(s.ci_note != "", rx.text(s.ci_note, size="2", color="var(--gray-11)")),
+        quiet_button("pencil", rx.cond(s.ci_note != "", "Edit note", "Add a note"), s.open_checkin(False)),
         spacing="3", width="100%")
+
+
+def the_sleep() -> rx.Component:
+    s = HabitsState
+    return rx.vstack(sleep_preview(),
+                     rx.cond(~s.sleep_has, quiet_button("plus", "Add sleep by hand", s.open_checkin(True))),
+                     spacing="3", width="100%")
 
 
 NOTE_ICONS = {"journal": "notebook-pen", "people": "users", "movie": "clapperboard"}
@@ -404,16 +415,14 @@ def day_panel() -> rx.Component:
         rx.cond(~s.day_future, where_pill()),
         rx.spacer(class_name="pa-break"),
         log_menu(),
-        rx.button(rx.cond(s.ci_mine, rx.icon("pencil", size=14), rx.icon("plus", size=14)),
-                  rx.cond(s.ci_mine, "Edit check-in", "Check in"), size="1", variant="soft", color_scheme="gray",
-                  on_click=s.open_checkin, disabled=s.day_future),
         align="center", spacing="3", width="100%", class_name="pa-head")
     left = rx.vstack(
         section("Habits",
                 rx.cond(s.day_done.length() > 0,
                         rx.hstack(rx.foreach(s.day_done, done_chip), spacing="2", wrap="wrap"),
                         rx.text("Nothing logged", size="2", color="var(--gray-9)"))),
-        section("Check-in", checkin_summary()),
+        rx.cond(~s.day_future, section("How was the day?", the_day())),
+        rx.cond(~s.day_future, section("Sleep", the_sleep())),
         spacing="5", width="100%")
     right = section("In Notion",
                     rx.cond(s.day_notes.length() > 0,
@@ -442,34 +451,49 @@ def behind_line() -> rx.Component:
         align="center", spacing="1", wrap="wrap", width="100%"))
 
 
-def level_taps(field: str, value) -> rx.Component:
-    """Five taps, 1 (low) to 5 (high)."""
-    return rx.hstack(*[rx.box(rx.text(str(n), size="1", color=rx.cond(value == n, C["ink"], "var(--gray-11)")),
-                              width="30px", height="30px", border_radius="50%", display="flex",
-                              align_items="center", justify_content="center", cursor="pointer",
-                              border=f"1px solid {C['line']}",
-                              background=rx.cond(value == n, C["green"], "transparent"),
-                              _hover={"border_color": C["green"]},
-                              on_click=HabitsState.set_f_level(field, n)) for n in range(1, 6)], spacing="2")
+DAY_WORDS = ["Bad", "Meh", "OK", "Good", "Great"]
+
+
+def day_taps(value, on_tap) -> rx.Component:
+    """How the day was, one tap: Bad to Great (Satisfaction 20 to 100 in Notion)."""
+    def tap(n: int, word: str):
+        return rx.box(rx.text(word, size="2", color=rx.cond(value == n, C["ink"], "var(--gray-11)"),
+                              weight=rx.cond(value == n, "medium", "regular")),
+                      padding="5px 0", flex="1", text_align="center", border_radius="var(--radius-2)", cursor="pointer",
+                      border="1px solid", border_color=rx.cond(value == n, C["green"], C["line"]),
+                      background=rx.cond(value == n, C["green"], "transparent"), _hover={"border_color": C["green"]},
+                      on_click=on_tap(n), role="button", custom_attrs={"aria-pressed": value == n})
+    return rx.hstack(*[tap(n, w) for n, w in enumerate(DAY_WORDS, 1)], spacing="0", gap="6px", width="100%",
+                     max_width="460px")
 
 
 def checkin_dialog() -> rx.Component:
+    """The day's tap and a note; the sleep fields open only when you want to type them."""
     s = HabitsState
     def row(label: str, control) -> rx.Component:
-        return rx.hstack(rx.text(label, size="2", color="var(--gray-11)", width="130px", flex_shrink="0"),
+        return rx.hstack(rx.text(label, size="2", color="var(--gray-11)", width="90px", flex_shrink="0"),
                          control, align="center", width="100%")
+    by_hand = rx.vstack(
+        row("Slept", rx.hstack(rx.input(type="number", step="any", min="0", max="24", value=s.f_sleep,
+                                        on_change=s.set_f_sleep, size="2", width="80px"),
+                               rx.text("hours", size="2", color="var(--gray-10)"), align="center")),
+        row("Woke up", rx.input(type="time", value=s.f_wake, on_change=s.set_f_wake, size="2", width="120px")),
+        spacing="3", width="100%")
+    closed = rx.hstack(
+        rx.icon("moon", size=15, color=SLEEP),
+        rx.text(rx.cond(s.sleep_has, s.sleep_hours + "  " + s.sleep_times, "No sleep logged"), size="2",
+                color=rx.cond(s.sleep_has, "var(--gray-12)", "var(--gray-10)")),
+        rx.spacer(),
+        rx.button(rx.cond(s.sleep_has, "Change", "Add by hand"), size="1", variant="soft", color_scheme="gray",
+                  on_click=s.show_by_hand),
+        align="center", spacing="2", width="100%")
     return rx.dialog.root(rx.dialog.content(
-        rx.dialog.title("Check-in · " + s.day_title + ", " + s.day_date, size="4"),
+        rx.dialog.title(s.day_title + ", " + s.day_date, size="4"),
         rx.vstack(
-            row("Sleep", rx.hstack(rx.input(type="number", step="any", min="0", max="24", value=s.f_sleep,
-                                            on_change=s.set_f_sleep, size="2", width="80px"),
-                                   rx.text("hours", size="2", color="var(--gray-10)"), align="center")),
-            row("Woke up", rx.input(type="time", value=s.f_wake, on_change=s.set_f_wake, size="2", width="120px")),
-            row("Energy, morning", level_taps("morning", s.f_morning)),
-            row("Energy, evening", level_taps("evening", s.f_evening)),
-            row("Satisfaction", level_taps("satisfaction", s.f_satisfaction)),
+            day_taps(s.f_satisfaction, s.set_f_satisfaction),
             rx.text_area(placeholder="Note (optional)", value=s.f_note, on_change=s.set_f_note, size="2",
                          width="100%", rows="2"),
+            rx.cond(s.f_by_hand, by_hand, closed),
             spacing="4", width="100%", padding_top="8px"),
         rx.hstack(rx.dialog.close(rx.button("Cancel", variant="soft", color_scheme="gray")),
                   rx.button("Save", on_click=s.save_checkin, loading=s.ci_saving),

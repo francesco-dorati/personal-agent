@@ -7,7 +7,7 @@ from ..layout import card, card_title, frame, sample_badge
 from ..sleep_data import STAGES
 from ..state import HabitsState, Mini, SleepEffect, SleepNight, SleepShift, SleepStage, SleepTick, Stat
 from ..theme import C, soft
-from .habits import SLEEP, TICK, ci_value, habit_icon
+from .habits import SLEEP, TICK, checkin_dialog, ci_value, habit_icon, quiet_button
 
 
 def header() -> rx.Component:
@@ -126,7 +126,9 @@ def night_card() -> rx.Component:
     return card(rx.vstack(
         rx.hstack(arrow("chevron-left", -1, "pa-prev-day"), rx.text(s.sleep_title, size="3", weight="bold"),
                   arrow("chevron-right", 1, "pa-next-day", s.day_is_today), align="center", spacing="3"),
-        rx.grid(rx.cond(s.sleep_has, one_night(), rx.text("No sleep logged", size="2", color="var(--gray-9)")),
+        rx.grid(rx.cond(s.sleep_has, one_night(),
+                        rx.vstack(rx.text("No sleep logged", size="2", color="var(--gray-9)"),
+                                  quiet_button("plus", "Add by hand", s.open_checkin(True)), spacing="3")),
                 two_weeks(),
                 grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", md="minmax(0, 1fr) minmax(0, 1fr)"),
                 gap="var(--space-6)", width="100%"),
@@ -235,6 +237,7 @@ def sleep() -> rx.Component:
     return frame(
         "habits",
         header(),
+        checkin_dialog(),
         rx.cond(
             s.sleep_any,
             rx.vstack(
@@ -250,5 +253,6 @@ def sleep() -> rx.Component:
                         rx.cond(s.sleep_places.length() > 0, by_place()),
                         grid_template_columns=fit, gap="var(--space-4)", width="100%"),
                 spacing="4", width="100%"),
-            rx.text("No sleep yet. Add it in a check-in, or let an Apple Watch send it.", size="2", color="var(--gray-10)")),
+            rx.vstack(rx.text("No sleep yet. Let an Apple Watch send it, or:", size="2", color="var(--gray-10)"),
+                      quiet_button("plus", "Add last night by hand", s.open_checkin(True)), spacing="3")),
     )
