@@ -12,6 +12,7 @@ from .pages.movies import movies
 from .pages.places import places
 from .pages.review import review
 from .pages.simple import home
+from .pages.sleep import sleep
 from .pages.template import template
 from .state import (AboutState, AppState, BooksState, ExperiencesState, HabitPage, HabitsState, HobbiesState, MoviesState,
                     PlacesState, ReviewState)
@@ -36,6 +37,7 @@ LOAD = [AppState.load, HabitsState.load, AboutState.load, HobbiesState.load, Rev
 
 app.add_page(home, route="/", title="Personal Agent", on_load=LOAD)
 app.add_page(habits, route="/habits", title="Tracking · Personal Agent", on_load=[*LOAD, BooksState.load])
+app.add_page(sleep, route="/habits/sleep", title="Sleep · Personal Agent", on_load=LOAD)
 app.add_page(habit_page, route="/habits/[habit]", title="Habit · Personal Agent", on_load=[*LOAD, HabitPage.open])
 app.add_page(review, route="/review", title="To review · Personal Agent", on_load=LOAD)
 app.add_page(hobbies, route="/hobbies", title="Activities · Personal Agent",

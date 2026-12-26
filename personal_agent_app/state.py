@@ -627,6 +627,29 @@ class SleepNight:
     height: str = "0%"
     chosen: bool = False
     tip: str = ""
+    level: str = "0%"                     # the same night as a small bar, by length (the preview)
+
+
+@dataclasses.dataclass
+class SleepShift:
+    """How the nights after a habit differ: a bar to the right for more, to the left for less."""
+    text: str = ""
+    left: str = "0%"
+    right: str = "0%"
+
+
+@dataclasses.dataclass
+class SleepEffect:
+    id: str = ""
+    name: str = ""
+    colour: str = ""
+    slug: str = ""
+    category: str = ""
+    icon_kind: str = ""
+    icon: str = ""
+    nights: int = 0
+    bed: SleepShift = dataclasses.field(default_factory=SleepShift)
+    slept: SleepShift = dataclasses.field(default_factory=SleepShift)
 
 
 class HabitsState(AppState):
@@ -677,7 +700,7 @@ class HabitsState(AppState):
     ci_note: str = ""
     ci_mine: bool = False                 # you checked in (not just sleep from the watch)
     ci_url: str = ""
-    # the Sleep card (sleep_data.py): the chosen day's night, and the two weeks around it
+    # sleep (sleep_data.py): the chosen day's night, and the two weeks around it
     sleep_any: bool = False
     sleep_has: bool = False
     sleep_title: str = ""
@@ -689,6 +712,19 @@ class HabitsState(AppState):
     sleep_nights: list[SleepNight] = []
     sleep_ticks: list[SleepTick] = []
     sleep_averages: list[Stat] = []
+    sleep_evening: list[Mini] = []        # the habits of the day before
+    # the Sleep page: what it goes with
+    sleep_subtitle: str = ""
+    sleep_numbers: list[Stat] = []
+    sleep_effects: list[SleepEffect] = []
+    sleep_after: list[dict[str, Any]] = []
+    sleep_longer: str = ""
+    sleep_shorter: str = ""
+    sleep_weekdays: list[dict[str, Any]] = []
+    sleep_weeks: list[dict[str, Any]] = []
+    sleep_trend: list[dict[str, Any]] = []
+    sleep_places: list[Stat] = []
+    _sleep: dict[str, Any] = {}
     # where you were that day (where_data.py), and the window that changes it
     where: str = ""
     where_flag: str = ""
@@ -770,6 +806,7 @@ class HabitsState(AppState):
         self.slipping = [_mini(i) for i in view["status"]["slipping"]]
         self.quiet = [_mini(i) for i in view["status"]["quiet"]]
         self.behind = self.slipping + self.quiet
+        self._fill_insights([habits_data.face(h) for h in view["_judged"]])
         self._fill_day()
         self.weeks = [Week(label=w["label"],
                            cells=[Cell(**{**c, "habits": [DayHabit(**x) for x in c["habits"]]}) for c in w["cells"]])
@@ -806,7 +843,8 @@ class HabitsState(AppState):
         r = d["row"]
         self.habit = _row(r)
         self.habit_meta, self.habit_limit = d["meta"], d["limit"]
-        self.stats = [Stat(**x) for x in d["stats"]]
+        from . import sleep_data
+        self.stats = [Stat(**x) for x in d["stats"] + sleep_data.after_habit(self._sleep.get("effects", []), r["name"])]
         self.days = [Week(label=w["label"],
                           cells=[Cell(**{**c, "habits": [DayHabit(**x) for x in c["habits"]]}) for c in w["cells"]])
                      for w in d["calendar"]]
@@ -1016,11 +1054,26 @@ class HabitsState(AppState):
         n = sleep_data.view(_habits_bundle(), self.day_iso)
         self.sleep_any, self.sleep_has, self.sleep_title = n["any"], n["has"], n["title"]
         self.sleep_hours, self.sleep_times, self.sleep_versus = n["hours"], n["times"], n["versus"]
-        self.sleep_stages = [SleepStage(**x) for x in n["stages"]]
+        self.sleep_stages = [SleepStage(**{k: v for k, v in x.items() if k != "hours"}) for x in n["stages"]]
         self.sleep_vitals = [Stat(**x) for x in n["vitals"]]
         self.sleep_nights = [SleepNight(**x) for x in n["columns"]]
         self.sleep_ticks = [SleepTick(**x) for x in n["ticks"]]
         self.sleep_averages = [Stat(**x) for x in n["averages"]]
+        self.sleep_evening = [_mini(x) for x in self._sleep.get("evenings", {}).get(self.day_iso, [])]
+
+    def _fill_insights(self, faces: list[dict]):
+        from . import sleep_data, where_data
+        habits, hobbies = _habits_bundle(), _movies_bundle()
+        x = sleep_data.insights(habits, faces, lambda day: where_data.where(habits, hobbies, day)["city"])
+        self._sleep = {"evenings": x["evenings"], "effects": x["effects"]}
+        self.sleep_subtitle = x["subtitle"]
+        self.sleep_numbers = [Stat(**i) for i in x["numbers"]]
+        self.sleep_effects = [SleepEffect(**{**_face(e), "nights": e["nights"], "bed": SleepShift(**e["bed"]),
+                                             "slept": SleepShift(**e["slept"])}) for e in x["effects"]]
+        self.sleep_after = x["after"]["data"]
+        self.sleep_longer, self.sleep_shorter = x["after"]["longer"], x["after"]["shorter"]
+        self.sleep_weekdays, self.sleep_weeks, self.sleep_trend = x["weekdays"], x["weeks"], x["stages"]
+        self.sleep_places = [Stat(**i) for i in x["places"]]
 
     # ── where you were ─────────────────────────────────────────────────────
 

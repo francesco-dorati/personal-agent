@@ -1,6 +1,7 @@
 """The Sleep card's numbers.   python -m unittest discover tests"""
 import datetime as dt
 import unittest
+import unittest.mock
 
 from personal_agent_app import sample, sleep_data
 
@@ -47,6 +48,38 @@ class Sleep(unittest.TestCase):
     def test_changed_by_hand_drops_the_stages(self):
         n = sleep_data.view(rows(d26={**WATCH, "Wake-up time": 5}), "2026-12-26", TODAY)
         self.assertEqual(n["stages"], [])
+
+    def test_what_it_goes_with(self):
+        # nights 1-12: after a day with Drinks (odd days) asleep at 2:00 for 8h, otherwise at 0:00 for 7h
+        days, logs = {}, []
+        for i in range(1, 13):
+            late = i % 2 == 0
+            days[f"d{i:02d}"] = {"Sleep hours": 8 if late else 7, "Wake-up time": 10 if late else 7,
+                                 "Evening Energy": 80 if late else 50}
+            if late:                    # every other one is logged after midnight: still the same evening
+                stamp = f"2026-12-{i:02d}T01:10:00.000+01:00" if i % 4 == 0 else f"2026-12-{i - 1:02d}"
+                logs.append({"title": "Drinks", "properties": {"Date": {"start": stamp}, "Habit": ["Drinks"]}})
+        b = rows(**days)
+        b["rows"]["Habits Log"] = logs
+        faces = [{"name": "Drinks", "slug": "drinks"}, {"name": "Never", "slug": "never"}]
+        with unittest.mock.patch.object(sleep_data, "_time_of", lambda t: t[11:16]):
+            x = sleep_data.insights(b, faces, lambda day: "Milan" if day < "2026-12-05" else "Berlin", TODAY)
+        self.assertEqual([(e["name"], e["nights"], e["bed"]["text"], e["slept"]["text"]) for e in x["effects"]],
+                         [("Drinks", 6, "2h00 later", "1h00 longer")])
+        self.assertEqual((x["effects"][0]["bed"]["right"], x["effects"][0]["slept"]["right"]), ("100%", "50%"))
+        self.assertEqual(x["after"]["data"], [{"label": "Evening energy", "long": 80, "short": 50}])
+        self.assertEqual([f["name"] for f in x["evenings"]["2026-12-04"]], ["Drinks"])
+        self.assertNotIn("2026-12-05", x["evenings"])
+        self.assertEqual(sorted(p["label"] for p in x["places"]), ["Berlin · 8 nights", "Milan · 4 nights"])
+        self.assertEqual(x["numbers"][0]["value"], "7h30")
+        self.assertEqual(sleep_data.after_habit(x["effects"], "Drinks"), [{"value": "2h00 later", "label": "asleep, the night after"}])
+        self.assertEqual(sleep_data.after_habit(x["effects"], "Never"), [])
+
+    def test_too_little_says_nothing(self):
+        x = sleep_data.insights(rows(d26=WATCH), [{"name": "Drinks"}], None, TODAY)
+        self.assertEqual((x["subtitle"], x["effects"], x["after"]["data"], x["weekdays"], x["weeks"], x["stages"]),
+                         ("1 night since 26 Dec", [], [], [], [], []))
+        self.assertEqual(sleep_data.insights(None, [], None, TODAY)["numbers"], [])
 
     def test_the_sample(self):
         self.assertTrue(sleep_data.view(sample.bundle(TODAY), TODAY.isoformat(), TODAY)["has"])

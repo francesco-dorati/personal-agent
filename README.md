@@ -16,7 +16,7 @@ terminal version is on `tui`.
   one to remove it; "Log habit" adds one for that day), its check-in (sleep, wake-up,
   energy, satisfaction, a note; "Check in" fills or edits it for that day, written at
   once through the server's `log_checkin`; checking in also says the day's habits are all logged; sleep can come
-  by itself from an Apple Watch, see the server's docs/apple-watch.md, and the Sleep card under the day shows it: the night's length, times and stages, and two weeks of nights), and what Notion holds for that date: journal
+  by itself from an Apple Watch, see the server's docs/apple-watch.md), and what Notion holds for that date: journal
   entries, interactions and who was there, films watched. Under it, one line lists the
   habits behind (slipping or gone quiet) with how long since each. Calendar days with a
   check-in of yours carry a small dot. The calendar's squares keep
@@ -59,6 +59,12 @@ terminal version is on `tui`.
   and marks the place as lived in.
   Covers and posters load from the app's own copies (`pics.py`, in
   `~/.cache/personal-agent-app/pics/`), fetched once from Open Library, Google Books and TMDB.
+- **Sleep** (`/habits/sleep`): the day panel on Tracking shows the night in one line, and opens a page with
+  the night's length, times, stages and the body's numbers, the habits of the day before and the energy of the
+  day after, two weeks of nights, and what your sleep goes with: how much later or longer you sleep after each
+  habit, how the day after a longer night compares, by weekday, week by week, and by city. A comparison
+  appears only with at least 5 nights on each side (3 on every weekday). The day is shared with Tracking, and a habit's own numbers
+  there say what its nights are like. A habit logged before 6:00 counts for the evening that was ending.
 - **Where you were**: the pill next to the day on Tracking. You only say it when it changes, and it's
   saved in that day's check-in (City). Said for today, the days after keep it until the next
   change (Still There); said for a past day, it's that day only, unless you pick a last day (City
