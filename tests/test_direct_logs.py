@@ -146,6 +146,14 @@ if __name__ == "__main__":
 class UnlogTests(unittest.TestCase):
     """unlog_habit: the user un-ticks a day in the app; the log goes to Notion's trash."""
 
+    def test_every_action_of_the_app_is_offered(self):
+        """A tool without its decorator still passes its own tests, but the app can't call it."""
+        import asyncio
+        from personal_agent import server
+        offered = {t.name for t in asyncio.run(server.mcp.list_tools())}
+        self.assertLessEqual({"snapshot", "data", "queue", "log_habit", "unlog_habit", "set_logged", "log_checkin", "save",
+                              "save_book", "remove_place", "approve", "apply", "reject", "sync_letterboxd"}, offered)
+
     def setUp(self):
         self.ws = FakeWS()
         self.ws.seed(HABITS, Name="Learn Mandarin", Status="ACTIVE", Target=1, Measure="CHECK",

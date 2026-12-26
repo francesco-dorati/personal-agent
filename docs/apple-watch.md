@@ -24,7 +24,7 @@ sudo systemctl restart personal-agent
 grep HEALTH .env            # the token, for the Shortcut
 ```
 
-This token can only send sleep and workouts. It can't read anything, and your main token isn't on the phone.
+This token can only send sleep and workouts, and ask when the last workout was. It can't read anything else, and your main token isn't on the phone.
 
 ## 2. The Shortcut (on the iPhone)
 
@@ -119,4 +119,37 @@ start isn't recorded.
   The server also takes many lines at once, if you'd rather collect them in a file on the phone and send
   it whole. A log you remove isn't made again.
 - If you already logged that habit by hand that day, your log gets the minutes; no second one is made.
-- Distance, heart rate and calories are not included: Shortcuts can't read a finished workout from Health.
+
+# Distance, heart rate and calories
+
+Add three more number properties to Habits Log: **Distance** (km), **Heart rate**, **Calories**. Then a
+second Shortcut, "Workout details", asks the server for the newest workout of the last 3 days that has
+none of them, reads Health between its start and end, and sends the numbers. It also fills logs typed by
+hand, if they have a time and Minutes and their habit is in the category Health. What you typed stays.
+
+The phone must be unlocked, since Health can't be read otherwise: run it from the Sleep Shortcut (last
+action: Run Shortcut), or by hand.
+
+1. **Text**: `details?`
+2. **Get Contents of URL**: as in "Workout" (same address, POST, Authorization), File = that Text.
+3. **If** Contents of URL **contains** `:` (with no workout to fill, the server answers "none"). All that
+   follows goes inside the If; delete Otherwise.
+4. **Get Dates from Input**: Contents of URL.
+5. **Get Item from List**: First Item of Dates. Rename the result "Start".
+6. **Get Item from List**: Last Item of Dates. Rename the result "End".
+7. **Find Health Samples**: Type is Walking + Running Distance; Start Date **is between** Start and End;
+   Source is your watch (the iPhone counts the same steps again). Unit **km**.
+8. **Calculate Statistics**: **Sum** of those Health Samples.
+9. **Find Health Samples**: Type is Heart Rate; same dates.
+10. **Calculate Statistics**: **Average**.
+11. **Find Health Samples**: Type is Active Energy (Active Calories); same dates. Unit **kcal**.
+12. **Calculate Statistics**: **Sum**.
+13. **Text**, on five lines (the second is the variable Contents of URL of step 2):
+
+        details
+        [Contents of URL]
+        distance [Statistics of step 8]
+        heart [Statistics of step 10]
+        calories [Statistics of step 12]
+
+14. **Get Contents of URL**: as in step 2, File = this Text.

@@ -10,6 +10,10 @@ Structure and behaviour changes that existing users need to apply.
   Daily Check-In gains Fell asleep, Sleep quality, Deep sleep, REM sleep, Time awake, HRV, Breathing
   rate and Resting heart rate (numbers); run `overview(refresh=true)` after adding them.
 
+- Fixed: `unlog_habit` was missing from the server's tools, so un-ticking a habit in the app failed.
+- Workouts can have distance, heart rate and calories, from a second iPhone Shortcut (docs/apple-watch.md).
+  Optional structure: Habits Log gains Distance, Heart rate and Calories (numbers).
+
 - Updating is faster: the running server looks for changes in Notion every 3 minutes, and keeps its
   copy on disk, so a restart no longer reads everything again. Nothing to change.
 

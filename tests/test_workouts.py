@@ -18,6 +18,7 @@ from personal_agent.values import decode
 import test_proposals as tp
 from test_proposals import CHECKIN, HABITS, LOGS, FakeWS
 
+NUMBERS = ("Minutes", "Distance", "Heart rate", "Calories")
 NOW = dt.datetime(2026, 12, 27, 20, tzinfo=dt.timezone.utc)
 
 
@@ -33,8 +34,8 @@ class Workouts(unittest.TestCase):
         self.ws.settings = types.SimpleNamespace(**{**vars(self.ws.settings), "state_dir": Path(folder.name),
                                                     "timezone": "Europe/Berlin"})
         db = next(d for d in self.ws.registry().databases if d.data_source_id == LOGS)
-        for patch in (mock.patch.object(db, "properties", [*db.properties, tp.prop("Minutes", "number")]),
-                      mock.patch.dict(tp.TYPES, {LOGS: {**tp.TYPES[LOGS], "Minutes": "number"}})):
+        for patch in (mock.patch.object(db, "properties", [*db.properties, *(tp.prop(n, "number") for n in NUMBERS)]),
+                      mock.patch.dict(tp.TYPES, {LOGS: {**tp.TYPES[LOGS], **dict.fromkeys(NUMBERS, "number")}})):
             patch.start()
             self.addCleanup(patch.stop)
         for name in ("Hike", "Excercise"):
@@ -88,6 +89,42 @@ class Workouts(unittest.TestCase):
     def test_a_bad_line_does_not_stop_the_rest(self):
         self.assertIn("Hike", self.send("2026-12-27T10:00:00+01:00", "Hike today", line("15:04"), line("16:04")))
         self.assertEqual(len(self.logs()), 1)
+
+    def test_the_details_of_the_last_workout(self):
+        self.assertEqual(self.send("details?"), "none")
+        self.send(line("15:04"), line("16:20"))
+        asked = self.send("details?\n")
+        self.assertEqual(asked, "2026-12-27T15:04:00+01:00\n2026-12-27T16:20:00+01:00")
+        self.assertEqual(self.send(f"details\n{asked}\ndistance 5,234\nheart 104.4 count/min\ncalories 310,2 kcal"),
+                         "Saved: Distance 5.23, Heart rate 104, Calories 310.")
+        (log,) = self.logs()
+        self.assertEqual([log[n] for n in NUMBERS], [76, 5.23, 104, 310])
+        self.assertEqual(self.send("details?"), "none")                                   # asked only once
+
+    def test_only_the_health_habits_have_details(self):
+        db = next(d for d in self.ws.registry().databases if d.data_source_id == LOGS)
+        category = tp.prop("Category", "relation")
+        category.relation_to = tp.GOALS                               # any database will do: only the title counts
+        with mock.patch.object(db, "properties", [*db.properties, category]), \
+                mock.patch.dict(tp.TYPES, {LOGS: {**tp.TYPES[LOGS], "Category": "relation"}}):
+            for kind, hour in (("Health", "10"), ("Learning", "12")):
+                made = self.ws.seed(tp.GOALS, Name=kind)
+                self.ws.api.create_page(LOGS, {
+                    "Name": {"title": [{"text": {"content": kind}}]}, "Minutes": {"number": 30},
+                    "Date": {"date": {"start": f"2026-12-27T{hour}:00:00+01:00"}},
+                    "Category": {"relation": [{"id": made if isinstance(made, str) else made["id"]}]}})
+            self.assertEqual(self.send("details?"), "2026-12-27T10:00:00+01:00\n2026-12-27T10:30:00+01:00")
+
+    def test_details_never_replace_what_was_typed(self):
+        self.send(line("15:04"), line("16:20"))
+        page = self.ws.pages_of(LOGS)[0]
+        self.ws.api.update_page(page["id"], {"Distance": {"number": 6}})
+        self.send("details", "2026-12-27T15:04:00+01:00", "distance 5.2", "heart 104", "calories")
+        self.assertEqual([self.logs()[0][n] for n in NUMBERS], [76, 6, 104, None])
+        for bad in (["details"], ["details", "2026-12-27T09:00:00+01:00", "heart 104"],
+                    ["details", "2026-12-27T15:04:00+01:00", "distance 0", "heart", "calories "]):
+            with self.assertRaises(QueryError, msg=str(bad)):
+                self.send(*bad)
 
     def test_the_address(self):
         client = TestClient(build_http_app("127.0.0.1", "/mcp", "m" * 40, health_token="h" * 40),

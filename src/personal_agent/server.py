@@ -555,7 +555,7 @@ def letterboxd_status() -> str:
     return letterboxd.status(_workspace())
 
 
-@mcp.tool(annotations=REMOVES)
+@mcp.tool(annotations=WRITES)
 @_safe
 @_logged
 def set_logged(
@@ -572,6 +572,8 @@ def set_logged(
     return once(request_id, lambda: habits.set_logged(_workspace(), days, logged, source))
 
 
+@mcp.tool(annotations=REMOVES)
+@_safe
 @_logged
 def unlog_habit(
     habit: Annotated[str, Field(description="Habit name or ID like HAB-1.")],
