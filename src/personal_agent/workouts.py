@@ -1,8 +1,8 @@
 """Workouts from an Apple Watch, sent by an iPhone Shortcut (docs/apple-watch.md).
 
-An iPhone automation runs when a workout starts and when it ends, and adds a line to a file on the
-phone: the habit it counts for and the time. The Shortcut then posts the whole file, so a workout
-done without signal arrives with the next one, and sending a line twice changes nothing.
+An iPhone automation runs when a workout starts and when it ends, and the Shortcut posts a line: the
+habit it counts for and the time. Lines may come one at a time or many together (a file kept on the
+phone), and sending one twice changes nothing.
 
     Hike 2026-12-27T15:04:00+01:00
     Hike 2026-12-27T16:20:00+01:00

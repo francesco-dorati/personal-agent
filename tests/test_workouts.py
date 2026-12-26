@@ -57,6 +57,11 @@ class Workouts(unittest.TestCase):
         self.assertEqual(len(self.logs()), 1)
         self.assertEqual(self.ws.pages_of(CHECKIN), [])                 # the watch doesn't say the day is logged
 
+    def test_one_line_at_a_time(self):
+        self.send(line("15:04"), now=dt.datetime(2026, 12, 27, 14, 5, tzinfo=dt.timezone.utc))
+        self.send(line("16:20"), now=dt.datetime(2026, 12, 27, 15, 21, tzinfo=dt.timezone.utc))
+        self.assertEqual([x["Minutes"] for x in self.logs()], [76])
+
     def test_a_log_by_hand_gets_the_minutes(self):
         habits.log_habit(self.ws, "Hike", date="2026-12-27", notes="to the castle")
         self.send(line("15:04"), line("16:20"))

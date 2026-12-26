@@ -88,19 +88,16 @@ token are the same as for sleep.
 
 ## The Shortcut
 
-iPhone > Shortcuts > Shortcuts tab > **+**, name it "Workout". Four actions, each found with the search
+iPhone > Shortcuts > Shortcuts tab > **+**, name it "Workout". Two actions, each found with the search
 at the bottom:
 
 1. **Text**. Tap inside it, insert the variable **Shortcut Input**, type one space, insert **Current
    Date**. Tap Current Date in the text: Date Format **ISO 8601**, **Include ISO 8601 Time** on.
-2. **Append to Text File**: append the **Text** to folder **Shortcuts**, File Path `workouts.txt`; open
-   the arrow: **Make New Line** on.
-3. **Get File from Folder**: folder **Shortcuts**, File Path `workouts.txt`.
-4. **Get Contents of URL**: `https://<your server>/health/workout`. Open the arrow: Method **POST**;
-   Headers: `Authorization` = `Bearer <the token>`; Request Body **File** = the **File** of step 3.
+2. **Get Contents of URL**: `https://<your server>/health/workout`. Open the arrow: Method **POST**;
+   Headers: `Authorization` = `Bearer <the token>`; Request Body **File** = the **Text** above.
 
 Press play once. "should be a habit and a time" is the right answer: the server was reached and the token
-works, only the habit is missing because no workout started it. That line is ignored afterwards.
+works, only the habit is missing because no workout started it.
 
 ## One automation per habit
 
@@ -117,8 +114,9 @@ start isn't recorded.
 ## How it decides
 
 - The times come in pairs: a start, then an end within 8 hours. Under 2 minutes is a mistake and is
-  ignored. If one of the two is missing, it's logged without minutes the next time the file is sent.
-- The phone keeps the whole file and sends all of it, so a hike without signal arrives with the next
-  workout. A log you remove isn't made again.
+  ignored. If one of the two is missing, it's logged without minutes when the next workout of that habit arrives.
+- Each time is sent on its own, so one that happens without signal is lost: type the minutes in the app.
+  The server also takes many lines at once, if you'd rather collect them in a file on the phone and send
+  it whole. A log you remove isn't made again.
 - If you already logged that habit by hand that day, your log gets the minutes; no second one is made.
 - Distance, heart rate and calories are not included: Shortcuts can't read a finished workout from Health.
