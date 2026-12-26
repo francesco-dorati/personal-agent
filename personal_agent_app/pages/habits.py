@@ -249,6 +249,8 @@ def done_chip(i: DayItem) -> rx.Component:
         habit_icon(i, 14),
         rx.text(i.name, size="2", color="var(--gray-12)", white_space="nowrap"),
         rx.cond(i.count > 1, rx.text(i.count.to_string() + "×", size="1", color="var(--gray-10)")),
+        rx.cond(i.info != "", rx.text(i.info, size="1", color="var(--gray-10)", white_space="nowrap", overflow="hidden",
+                                      text_overflow="ellipsis", max_width="180px")),
         rx.icon("check", size=13, color=i.colour),
         align="center", spacing="2", padding="4px 10px", border_radius="999px", cursor="pointer",
         border=rx.cond(chosen, "2px solid", "1px solid"), border_color=i.colour, background=C["box"],

@@ -12,7 +12,8 @@ terminal version is on `tui`.
 - **Home**: a greeting, where your data comes from, what has moved over.
 - **Tracking**: from your Habits, Habits Log and Daily Check-In (plus Journaling,
   Interactions and Movies for the day panel). At the top, one day: today, or any day
-  clicked in the calendar or reached with ← →. It shows the habits logged that day (click
+  clicked in the calendar or reached with ← →. It shows the habits logged that day, with how long
+  they lasted (Minutes, from the watch or typed in Notion) and their note (click
   one to remove it; "Log habit" adds one for that day), whether the day is logged (a
   checkbox, ticked by itself when you log a habit: on a logged day, what isn't there wasn't done; needs the
   server's `set_logged`), how work and life went (one tap each, Bad to Great, both optional, saved at once as

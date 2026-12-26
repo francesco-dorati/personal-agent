@@ -755,7 +755,8 @@ def detail(bundle: dict | None, key: str, today: dt.date | None = None) -> dict:
         day = _date_of(raw)
         if day is None or not START <= day <= today:
             continue
-        entries.append((day, _time_of(raw.get("start") if isinstance(raw, dict) else ""), str(_get(p, "Notes") or "")))
+        entries.append((day, _time_of(raw.get("start") if isinstance(raw, dict) else ""), " · ".join(
+            x for x in [lasted(_number(_get(p, "Minutes"))), str(_get(p, "Notes") or "")] if x)))
     entries.sort(key=lambda e: (e[0], e[1]), reverse=True)
     days = sorted({d for d, v in logs.get(h["name"], []) if v > 0})
     first = days[0] if days else today
@@ -821,6 +822,26 @@ def detail(bundle: dict | None, key: str, today: dt.date | None = None) -> dict:
 
 # ── one day ────────────────────────────────────────────────────────────────
 
+def lasted(minutes: float | None) -> str:
+    """76 → "1h16", 45 → "45 min", nothing → ""."""
+    m = round(minutes or 0)
+    return "" if m <= 0 else f"{m} min" if m < 60 else f"{m // 60}h{m % 60:02d}"
+
+
+def _infos(bundle: dict | None, day: dt.date) -> dict[str, str]:
+    """{habit: how long it lasted and your note}, for the logs of one day that have them."""
+    minutes, notes = defaultdict(float), defaultdict(list)
+    for r in ((bundle or {}).get("rows", {}) or {}).get("Habits Log", []) or []:
+        p = r.get("properties", {}) or {}
+        if _date_of(_get(p, "Date")) != day:
+            continue
+        for n in _names(_get(p, "Habit")) or [r.get("title") or ""]:
+            minutes[_norm(n)] += _number(_get(p, "Minutes")) or 0
+            if note := str(_get(p, "Notes") or "").strip():
+                notes[_norm(n)].append(note)
+    return {n: " · ".join(x for x in [lasted(m), *notes[n]] if x) for n, m in minutes.items()}
+
+
 def day_items(bundle: dict | None, iso: str, today: dt.date | None = None) -> dict:
     """Every active habit on one day, and whether it was logged: for the day window."""
     today = today or dt.date.today()
@@ -832,10 +853,11 @@ def day_items(bundle: dict | None, iso: str, today: dt.date | None = None) -> di
     if not view.get("has_data"):
         return {"label": "", "future": True, "items": []}
     order = {c["name"]: i for i, c in enumerate(view["categories"])}
-    items = []
+    items, infos = [], _infos(bundle, day)
     for h in sorted(view["_judged"], key=lambda h: (order.get(h["category"], 99), h["name"].lower())):
         n = sum(1 for d, v in h["logs"] if d == day and v > 0)
-        items.append({**face(h), "done": n > 0, "limit": h["kind"] == "NEGATIVE", "count": n})
+        items.append({**face(h), "done": n > 0, "limit": h["kind"] == "NEGATIVE", "count": n,
+                      "info": infos.get(_norm(h["name"]), "")})
     when = "Today" if day == today else "Yesterday" if day == today - dt.timedelta(days=1) else f"{day:%A}"
     return {"label": f"{when}, {day.day} {day:%B}" + (f" {day.year}" if day.year != today.year else ""),
             "future": day > today, "items": items}

@@ -261,6 +261,16 @@ class DayView(unittest.TestCase):
         self.assertTrue(v["movies"][0]["url"].startswith("https://www.notion.so/"))
         self.assertIsNone(habits_data.day_view({"rows": rows}, TODAY.isoformat(), TODAY)["checkin"])
 
+    def test_how_long_a_log_lasted(self):
+        a, b = log("Hike", TODAY), log("Run", TODAY)
+        a["properties"].update({"Minutes": 76, "Notes": "to the castle"})
+        rows = {"Habits": [habit("Hike", per="WEEK"), habit("Run", per="DAY")], "Habits Log": [a, b]}
+        items = {i["name"]: i["info"] for i in habits_data.day_items({"rows": rows}, TODAY.isoformat(), TODAY)["items"]}
+        self.assertEqual(items, {"Hike": "1h16 · to the castle", "Run": ""})
+        cells = [c for w in habits_data.detail({"rows": rows}, "hike", TODAY)["calendar"] for c in w["cells"] if c["habits"]]
+        self.assertIn("1h16 · to the castle", cells[0]["habits"][0]["name"])
+        self.assertEqual([habits_data.lasted(m) for m in (None, 0, 45, 60)], ["", "", "45 min", "1h00"])
+
     def test_the_history_begins_in_december_2025(self):
         old, new = dt.date(2025, 11, 30), dt.date(2025, 12, 1)
         rows = {"Habits": [habit("Run", per="DAY")], "Habits Log": [log("Run", old), log("Run", new)], "Daily Check-In": [

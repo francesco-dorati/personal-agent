@@ -495,6 +495,7 @@ class DayItem:
     done: bool = False
     limit: bool = False
     count: int = 0
+    info: str = ""                        # how long it lasted, and your note
 
 
 @dataclasses.dataclass
