@@ -24,7 +24,7 @@ sudo systemctl restart personal-agent
 grep HEALTH .env            # the token, for the Shortcut
 ```
 
-This token can only send sleep. It can't read anything, and your main token isn't on the phone.
+This token can only send sleep and workouts. It can't read anything, and your main token isn't on the phone.
 
 ## 2. The Shortcut (on the iPhone)
 
@@ -79,3 +79,35 @@ is fine, and a missed day is picked up the next one.
   the last 13 nights, then 1 less every 5 minutes), interruptions 20 (all up to 10 minutes awake, then
   1 less every 3). Change them in `quality()` in `sleep.py`.
 - A stage name or a date it doesn't know is refused, never guessed.
+
+# Workouts
+
+When a workout on the watch ends, it becomes a log of the habit you chose, with its time and minutes.
+Add a number property **Minutes** to Habits Log, then run `overview(refresh=true)`. The server and its
+token are the same as for sleep.
+
+## The Shortcut
+
+Shortcuts > + , name it "Workout", and add four actions:
+
+1. **Text**: `[Shortcut Input] [Current Date]`, with one space between. Tap the date and set Date
+   Format: **ISO 8601** with **Include ISO 8601 Time** on.
+2. **Append to Text File**: the Text, to `workouts.txt` in the Shortcuts folder, **Make New Line** on.
+3. **Get File from Folder**: Shortcuts folder, File Path `workouts.txt`.
+4. **Get Contents of URL**: `https://<your server>/health/workout`, Method **POST**, Header
+   `Authorization` = `Bearer <the token>`, Request Body **File** = the File.
+
+## One automation per habit
+
+Shortcuts > Automation > + > **Apple Watch Workout**: the workout types that count for that habit,
+both **Starts** and **Ends**, **Run Immediately**. Its actions: **Text** with the habit's name, exactly as
+in Notion (or its ID, like `HAB-2`), then **Run Shortcut** > "Workout", with that Text as input.
+
+## How it decides
+
+- The times come in pairs: a start, then an end within 8 hours. Under 2 minutes is a mistake and is
+  ignored. If one of the two is missing, it's logged without minutes the next time the file is sent.
+- The phone keeps the whole file and sends all of it, so a hike without signal arrives with the next
+  workout. A log you remove isn't made again.
+- If you already logged that habit by hand that day, your log gets the minutes; no second one is made.
+- Distance, heart rate and calories are not included: Shortcuts can't read a finished workout from Health.

@@ -10,6 +10,11 @@ Structure and behaviour changes that existing users need to apply.
   Daily Check-In gains Fell asleep, Sleep quality, Deep sleep, REM sleep, Time awake, HRV, Breathing
   rate and Resting heart rate (numbers); run `overview(refresh=true)` after adding them.
 
+- Workouts from an Apple Watch: an iPhone automation sends when a workout starts and ends to
+  `POST /health/workout` (docs/apple-watch.md; the same token as sleep), and it becomes a log of the
+  habit you chose. A log made by hand that day gets the minutes instead. Optional structure: Habits Log
+  gains Minutes (number); run `overview(refresh=true)`.
+
 - "This day is logged": Log Complete in Daily Check-In is now ticked by itself when the user logs a
   habit, and by the new tool `set_logged` for any day or range of days (also to bring in the days of an
   old tracker). A check-in (sleep, ratings, a note) no longer ticks it. Nothing to change in Notion.

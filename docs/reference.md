@@ -238,6 +238,7 @@ Notes:
 | `tools.py` | The read tools as plain functions returning text |
 | `proposals.py` | Write path: the Assistant Queue (`propose` … `revert`) and direct logs |
 | `habits.py` | `log_habit`, `log_checkin`, `habits_status` |
+| `sleep.py`, `workouts.py` | What an Apple Watch recorded, sent by iPhone Shortcuts (apple-watch.md) |
 | `domain.py` | Shortcuts that build proposals (interactions, commitments, people, conversations…) |
 | `review.py` | The weekly review |
 | `calllog.py` | Call log in `logs/calls.jsonl` |

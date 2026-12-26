@@ -23,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import books, calllog, domain, films, habits, letterboxd, places, proposals, review as review_mod, sleep, tools
+from . import books, calllog, domain, films, habits, letterboxd, places, proposals, review as review_mod, sleep, tools, workouts
 from .config import load_settings
 from .guide import guide_text
 from .once import once
@@ -891,7 +891,7 @@ class BearerAuth:
     The token is either the static `PERSONAL_AGENT_TOKEN` (Claude Code, the Jetson worker) or, when
     OAuth is on, an access token issued by `OwnerOAuthProvider` (hosted assistants). The OAuth
     endpoints themselves stay reachable without a token; they refuse everyone but the owner.
-    The sleep address takes its own token only, and that token opens nothing else.
+    The sleep and workout addresses take their own token only, and that token opens nothing else.
     """
 
     def __init__(self, app, token: str, oauth=None, resource_metadata_url: str | None = None,
@@ -914,7 +914,7 @@ class BearerAuth:
         if scope["type"] == "http" and not self._is_public(scope["path"]):
             supplied = dict(scope["headers"]).get(b"authorization", b"")
             scheme, _, value = supplied.partition(b" ")
-            if scope["path"] == sleep.PATH:
+            if scope["path"] in HEALTH_PATHS:
                 allowed = bool(self._health) and hmac.compare_digest(value.strip(), self._health)
             else:
                 allowed = await self._allowed(value.strip())
@@ -933,25 +933,30 @@ class BearerAuth:
         await self.app(scope, receive, send)
 
 
-async def _receive_sleep(request):
-    """POST /health/sleep: the iPhone Shortcut's samples (sleep.py). Answers with one line of text."""
-    from starlette.concurrency import run_in_threadpool
-    from starlette.responses import PlainTextResponse
+def _receive_health(what: str, receive):
+    """POST from the iPhone Shortcuts: sleep.py and workouts.py. Answers with one line of text."""
+    async def endpoint(request):
+        from starlette.concurrency import run_in_threadpool
+        from starlette.responses import PlainTextResponse
 
-    raw = b""
-    async for part in request.stream():
-        raw += part
-        if len(raw) > sleep.MAX_BYTES:
-            return PlainTextResponse("Too much data: set the Shortcut to the last 3 days.", 413)
-    try:
-        answer = await run_in_threadpool(sleep.receive, _workspace(), raw.decode("utf-8", "replace"))
-    except QueryError as err:
-        log.warning("sleep refused: %s", err)
-        return PlainTextResponse(f"Sleep not saved. {err}", 422)
-    except Exception as err:   # noqa: BLE001 - say it on the phone, keep the details here
-        log.exception("sleep failed")
-        return PlainTextResponse(f"Sleep not saved: {type(err).__name__}. The server's log says why.", 502)
-    return PlainTextResponse(answer)
+        raw = b""
+        async for part in request.stream():
+            raw += part
+            if len(raw) > sleep.MAX_BYTES:
+                return PlainTextResponse("Too much data: set the Shortcut to the last 3 days.", 413)
+        try:
+            answer = await run_in_threadpool(receive, _workspace(), raw.decode("utf-8", "replace"))
+        except QueryError as err:
+            log.warning("%s refused: %s", what.lower(), err)
+            return PlainTextResponse(f"{what} not saved. {err}", 422)
+        except Exception as err:   # noqa: BLE001 - say it on the phone, keep the details here
+            log.exception("%s failed", what.lower())
+            return PlainTextResponse(f"{what} not saved: {type(err).__name__}. The server's log says why.", 502)
+        return PlainTextResponse(answer)
+    return endpoint
+
+
+HEALTH_PATHS = {sleep.PATH: ("Sleep", sleep.receive), workouts.PATH: ("Workout", workouts.receive)}
 
 
 def build_http_app(host: str, path: str, token: str, extra_hosts: tuple[str, ...] = (),
@@ -975,7 +980,8 @@ def build_http_app(host: str, path: str, token: str, extra_hosts: tuple[str, ...
     app = mcp.streamable_http_app(streamable_http_path=path, host=host, transport_security=security)
     if health_token:
         from starlette.routing import Route
-        app.router.routes.insert(0, Route(sleep.PATH, endpoint=_receive_sleep, methods=["POST"]))
+        for at, (what, receive) in HEALTH_PATHS.items():
+            app.router.routes.insert(0, Route(at, endpoint=_receive_health(what, receive), methods=["POST"]))
     metadata_url = None
     if oauth is not None:
         from mcp.server.auth.routes import build_resource_metadata_url, create_auth_routes, create_protected_resource_routes
