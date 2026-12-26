@@ -60,7 +60,7 @@ def day_habit(x: DayHabit) -> rx.Component:
 
 
 SQ = "15px"
-DOT = "rgba(255,255,255,0.45)"          # on the days marked as logged
+DOT = "rgba(255,255,255,0.7)"           # on the days marked as logged
 
 
 def cell(c: Cell) -> rx.Component:
