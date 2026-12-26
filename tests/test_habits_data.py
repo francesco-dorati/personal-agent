@@ -269,6 +269,8 @@ class DayView(unittest.TestCase):
         self.assertEqual(([d for d, _ in logs["Run"]], list(checkins)), ([new], [new]))
         cells = [c for w in habits_data.analyze({"rows": rows}, TODAY)["calendar"] for c in w["cells"] if not c["blank"]]
         self.assertEqual((cells[0]["iso"], cells[0]["checked"]), ("2025-12-01", True))
+        own = [c for w in habits_data.detail({"rows": rows}, "run", TODAY)["calendar"] for c in w["cells"] if not c["blank"]]
+        self.assertEqual([c["iso"] for c in own if c["checked"]], ["2025-12-01"])          # a habit's own calendar too
 
     def test_only_the_box_says_a_day_is_logged(self):
         day, mine = days_back(3)[0], days_back(5)[0]

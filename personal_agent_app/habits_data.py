@@ -768,7 +768,7 @@ def detail(bundle: dict | None, key: str, today: dt.date | None = None) -> dict:
     by_day: dict[dt.date, list[tuple[str, str]]] = defaultdict(list)
     for d, t, n in entries:
         by_day[d].append((t, n))
-    weeks, d = [], monday
+    weeks, d, marked = [], monday, logged_days(bundle)
     while d <= today:
         cells = []
         for i in range(7):
@@ -779,7 +779,7 @@ def detail(bundle: dict | None, key: str, today: dt.date | None = None) -> dict:
             got = by_day.get(day, [])
             lines = [{"name": (t or "logged") + (f" · {n}" if n else ""), "colour": colour} for t, n in sorted(got)]
             cells.append({"blank": False, "colour": colour if got else C["line"], "date": f"{day:%a} {_short(day)}",
-                          "iso": day.isoformat(),
+                          "iso": day.isoformat(), "checked": day in marked,
                           "count": f"{len(got)}×" if len(got) > 1 else ("done" if got else "—"), "habits": lines})
         weeks.append({"label": d.strftime("%b") if d.day <= 7 or not weeks else "", "cells": cells})
         d += dt.timedelta(days=7)
@@ -867,17 +867,22 @@ def is_logged(p: dict) -> bool:
     return bool(_get(p, "Log Complete"))
 
 
+def logged_days(bundle: dict | None) -> set[dt.date]:
+    out = set()
+    for r in ((bundle or {}).get("rows", {}) or {}).get("Daily Check-In", []) or []:
+        p = r.get("properties", {}) or {}
+        if is_logged(p):
+            out.add(_date_of(_get(p, "Date")) or _date_of(r.get("title")))
+    return out
+
+
 OPEN_DAYS = 14
 
 
 def open_days(bundle: dict | None, today: dt.date | None = None) -> list[dict]:
     """The days of the last two weeks that aren't marked as logged, today aside: oldest first."""
     today = today or dt.date.today()
-    done = set()
-    for r in ((bundle or {}).get("rows", {}) or {}).get("Daily Check-In", []) or []:
-        p = r.get("properties", {}) or {}
-        if is_logged(p):
-            done.add(_date_of(_get(p, "Date")) or _date_of(r.get("title")))
+    done = logged_days(bundle)
     days = [today - dt.timedelta(days=n) for n in range(OPEN_DAYS, 0, -1)]
     return [{"iso": d.isoformat(), "text": f"{d:%a} {d.day}"} for d in days if d not in done]
 
