@@ -8,8 +8,8 @@ phone), and sending one twice changes nothing.
     Hike 2026-12-27T16:20:00+01:00
 
 Shortcuts can't read a finished workout back from Health, so the minutes come from these two times. A
-second Shortcut asks which workout has no details yet ("details?"), and sends what Health measured
-between its two times: distance, average heart rate, active calories.
+second Shortcut sends the last days' distance, heart rate and active calories, and each workout gets
+what falls between its two times.
 What the user logged by hand wins: their log of that day gets the minutes, and no second one is made.
 """
 from __future__ import annotations
@@ -22,12 +22,13 @@ from zoneinfo import ZoneInfo
 
 from . import proposals
 from .query import QueryError, resolve_database
-from .sleep import PROPOSED_BY, _clock, _lock, _moment, _offset, _open
+from .sleep import PROPOSED_BY, _blocks, _clock, _columns, _lock, _moment, _offset, _open
 from .values import decode, norm_id
 from .workspace import Workspace
 
 DETAILS = {"distance": ("Distance", 0.05, 300), "heart": ("Heart rate", 30, 230), "calories": ("Calories", 1, 20000)}
-ASK_DAYS = 3                # how far back a workout's details are still asked for
+UNITS = {"Distance": "km", "Heart rate": "bpm", "Calories": "kcal"}
+ASK_DAYS = 3                # how far back a workout's details are still looked for
 
 PATH = "/health/workout"
 LONGEST = 8 * 3600          # two times further apart than this are not one workout
@@ -132,53 +133,71 @@ def _workout_rows(ws: Workspace, now: dt.datetime) -> list[tuple[dt.datetime, dt
     return sorted(out, key=lambda x: x[0], reverse=True)
 
 
+def name_of(row: dict) -> str:
+    return next((decode(p) for p in row["properties"].values() if p.get("type") == "title"), "") or "Workout"
+
+
 def _empty(ws: Workspace, row: dict) -> bool:
     return all(decode(row["properties"][name]) is None for name, _, _ in DETAILS.values() if name in row["properties"])
 
 
-def ask(ws: Workspace, now: dt.datetime) -> str:
-    """The start and the end, on two lines, of the newest workout without details; or "none"."""
-    for start, end, row in _workout_rows(ws, now):
-        if _empty(ws, row):
-            return f"{start.isoformat(timespec='seconds')}\n{end.isoformat(timespec='seconds')}"
-    return "none"
+def _samples(text: str, zone: ZoneInfo) -> dict[str, list[tuple[dt.datetime, float]]]:
+    """{"distance" | "heart" | "calories": [(when, number)]}, from the Shortcut's blocks."""
+    blocks, out = _blocks(text), {}
+    for key in DETAILS:
+        out[key] = []
+        for when, value in _columns(blocks, f"{key} date", f"{key} value"):
+            number = re.search(r"\d+(?:[.,]\d+)?", value)
+            if number:
+                n = float(number.group().replace(",", "."))
+                metres = key == "distance" and re.search(r"\d\s*m$", value.strip().lower())
+                out[key].append((_moment(when, zone), n / 1000 if metres else n))
+    return out
 
 
 def details(ws: Workspace, text: str, now: dt.datetime) -> str:
-    """What Health has for that time: "details", the two times as `ask` gave them, then "distance 5.2"
-    (km), "heart 104", "calories 310". Only empty fields are filled: what the user typed wins."""
-    zone, times, found = ZoneInfo(ws.settings.timezone), [], {}
-    for line in text.replace("\r", "\n").split("\n")[1:]:
-        word, _, value = line.strip().partition(" ")
-        if word.lower() in DETAILS:
-            number = re.search(r"\d+(?:[.,]\d+)?", value.replace("\u202f", "").replace("\u00a0", ""))
-            name, low, high = DETAILS[word.lower()]
-            if number and low <= (n := float(number.group().replace(",", "."))) <= high:
-                found[name] = round(n, 2) if name == "Distance" else round(n)
-        elif line.strip():
-            times.append(_moment(line, zone))
-    if not times:
-        raise QueryError("The workout's times are missing: check the Shortcut's last Text action.")
-    row = next((r for s, _, r in _workout_rows(ws, now) if abs((s - times[0]).total_seconds()) < 60), None)
-    if row is None:
-        raise QueryError("No workout starts at that time in Habits Log.")
-    props = {k: v for k, v in found.items() if k in row["properties"] and decode(row["properties"][k]) is None}
-    said = ", ".join(f"{k} {v:g}" for k, v in props.items())
-    if not props:
-        raise QueryError("Health has nothing for that time yet: try again when the watch has synced.")
-    proposals.write_synced(ws, [{"operation": "UPDATE", "database": "Habits Log", "item": norm_id(row["id"]), "properties": props}],
-                           f"From the Apple Watch: {said}", PROPOSED_BY)
-    return f"Saved: {said}."
+    """The last days' distance, heart rate and calories, as Health has them: each recent workout without
+    details gets those between its start and its end. What the user typed stays. A workout the samples
+    don't cover whole (older than they go, or not synced by the watch yet) waits for the next time."""
+    found = _samples(text, ZoneInfo(ws.settings.timezone))
+    every = [when for pairs in found.values() for when, _ in pairs]
+    if not every:
+        raise QueryError("Health sent no samples: check the three searches of the Shortcut.")
+    first, last, done, waiting = min(every), max(every), [], 0
+    for start, end, row in _workout_rows(ws, now):
+        if not _empty(ws, row):
+            continue
+        if start < first - dt.timedelta(minutes=10) or last < end - dt.timedelta(minutes=5):
+            waiting += 1
+            continue
+        props = {}
+        for key, (name, low, high) in DETAILS.items():
+            inside = [n for when, n in found[key] if start <= when < end]
+            if name not in row["properties"] or not inside:
+                continue
+            total = sum(inside) / len(inside) if key == "heart" else sum(inside)
+            if low <= total <= high:
+                props[name] = round(total, 2) if key == "distance" else round(total)
+        if not props:
+            waiting += 1
+            continue
+        said = f"{name_of(row)}, {start:%a} {start.day} {start:%b} {start:%H:%M}: " + ", ".join(
+            f"{v:g} {UNITS[k]}" for k, v in props.items())
+        proposals.write_synced(ws, [{"operation": "UPDATE", "database": "Habits Log", "item": norm_id(row["id"]),
+                                     "properties": props}], f"From the Apple Watch: {said}", PROPOSED_BY)
+        done.append(said)
+    if done:
+        return f"Saved: {'; '.join(done)}."
+    return "Nothing saved yet: Health doesn't have that workout's data. Try again in a few minutes." if waiting \
+        else "Nothing to fill: no recent workout is missing its details."
 
 
 def receive(ws: Workspace, text: str, now: dt.datetime | None = None) -> str:
     """Keep the times the Shortcut sent and log each finished workout once. Returns a line for the phone.
-    "details?" and "details …" are the second Shortcut's: see `ask` and `details`."""
+    Text that begins with a "#" block is the second Shortcut's: see `details`."""
     now = now or dt.datetime.now(dt.timezone.utc)
-    if text.strip().lower() == "details?":
-        return ask(ws, now)
-    if text.strip().lower().startswith("details"):
-        return details(ws, text.strip(), now)
+    if text.lstrip().startswith("#"):
+        return details(ws, text, now)
     found = parse(text, ws.settings.timezone)
     stamp = now.timestamp()
     done, failed = [], []

@@ -24,7 +24,7 @@ sudo systemctl restart personal-agent
 grep HEALTH .env            # the token, for the Shortcut
 ```
 
-This token can only send sleep and workouts, and ask when the last workout was. It can't read anything else, and your main token isn't on the phone.
+This token can only send sleep and workouts. It can't read anything, and your main token isn't on the phone.
 
 ## 2. The Shortcut (on the iPhone)
 
@@ -123,33 +123,36 @@ start isn't recorded.
 # Distance, heart rate and calories
 
 Add three more number properties to Habits Log: **Distance** (km), **Heart rate**, **Calories**. Then a
-second Shortcut, "Workout details", asks the server for the newest workout of the last 3 days that has
-none of them, reads Health between its start and end, and sends the numbers. It also fills logs typed by
-hand, if they have a time and Minutes and their habit is in the category Health. What you typed stays.
+second Shortcut, "Workout details", sends the last two days of the three measures, like "Sleep" does, and
+the server gives each recent workout (last 3 days) without details what falls between its start and end.
+It also fills logs typed by hand, if they have a time and Minutes and their habit is in the category
+Health. What you typed stays. A workout the watch hasn't synced yet waits for the next time.
 
-The phone must be unlocked, since Health can't be read otherwise: run it from the Sleep Shortcut (last
-action: Run Shortcut), or by hand.
+The phone must be unlocked, since Health can't be read otherwise: run it at the end of the Sleep Shortcut
+(Run Shortcut), or by hand.
 
-1. **Text**: `details?`
-2. **Get Contents of URL**: as in "Workout" (same address, POST, Authorization), File = that Text.
-3. **If** Contents of URL **contains** `:` (with no workout to fill, the server answers "none"). All that
-   follows goes inside the If; delete Otherwise.
-4. **Get Dates from Input**: Contents of URL.
-5. **Get Item from List**: First Item of Dates. Rename the result "Start".
-6. **Get Item from List**: Last Item of Dates. Rename the result "End".
-7. **Find Health Samples**: Type is Walking + Running Distance; Start Date **is between** Start and End;
-   Source is your watch (the iPhone counts the same steps again). Unit **km**.
-8. **Calculate Statistics**: **Sum** of those Health Samples.
-9. **Find Health Samples**: Type is Heart Rate; same dates.
-10. **Calculate Statistics**: **Average**.
-11. **Find Health Samples**: Type is Active Energy (Active Calories); same dates. Unit **kcal**.
-12. **Calculate Statistics**: **Sum**.
-13. **Text**, on five lines (the second is the variable Contents of URL of step 2):
+1. **Find Health Samples**: Walking + Running Distance; Source is your watch (the iPhone counts the same
+   steps again); Unit km.
+2. **Find Health Samples**: Heart Rate.
+3. **Find Health Samples**: Active Energy (Active Calories); Unit kcal.
+4. **Text**, as below: insert the result of each search, tap it and choose the detail. For every date set
+   Date Format **ISO 8601** with **Include ISO 8601 Time** on.
+5. **Get Contents of URL**: as in "Workout" (`/health/workout`, POST, Authorization), File = the Text.
 
-        details
-        [Contents of URL]
-        distance [Statistics of step 8]
-        heart [Statistics of step 10]
-        calories [Statistics of step 12]
+In all three searches: Start Date is in the last **2 days**, sort by Start Date, **Limit off**. If it is
+slow or stops, set Group by: **Minute** too.
 
-14. **Get Contents of URL**: as in step 2, File = this Text.
+```
+#distance date
+[Walking + Running Distance: Start Date]
+#distance value
+[Walking + Running Distance: Value]
+#heart date
+[Heart Rate: Start Date]
+#heart value
+[Heart Rate: Value]
+#calories date
+[Active Energy: Start Date]
+#calories value
+[Active Energy: Value]
+```

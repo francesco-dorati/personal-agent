@@ -90,16 +90,35 @@ class Workouts(unittest.TestCase):
         self.assertIn("Hike", self.send("2026-12-27T10:00:00+01:00", "Hike today", line("15:04"), line("16:04")))
         self.assertEqual(len(self.logs()), 1)
 
-    def test_the_details_of_the_last_workout(self):
-        self.assertEqual(self.send("details?"), "none")
+    @staticmethod
+    def health(first="10:00", minutes=600, distance="0,07 km", heart="104 count/min", calories="4.1 kcal", day=27):
+        """One sample of each kind every minute, as the Shortcut's Text writes them."""
+        start = dt.datetime.fromisoformat(f"2026-12-{day}T{first}:00+01:00")
+        times = "\n".join((start + dt.timedelta(minutes=m)).isoformat() for m in range(minutes))
+        block = lambda key, value: f"#{key} date\n{times}\n#{key} value\n" + "\n".join([value] * minutes)  # noqa: E731
+        return "\n".join([block("distance", distance), block("heart", heart), block("calories", calories)])
+
+    def test_the_details_come_from_the_workout_s_own_minutes(self):
+        self.assertIn("Nothing to fill", self.send(self.health()))
         self.send(line("15:04"), line("16:20"))
-        asked = self.send("details?\n")
-        self.assertEqual(asked, "2026-12-27T15:04:00+01:00\n2026-12-27T16:20:00+01:00")
-        self.assertEqual(self.send(f"details\n{asked}\ndistance 5,234\nheart 104.4 count/min\ncalories 310,2 kcal"),
-                         "Saved: Distance 5.23, Heart rate 104, Calories 310.")
+        self.assertEqual(self.send(self.health()), "Saved: Hike, Sun 27 Dec 15:04: 5.32 km, 104 bpm, 312 kcal.")
         (log,) = self.logs()
-        self.assertEqual([log[n] for n in NUMBERS], [76, 5.23, 104, 310])
-        self.assertEqual(self.send("details?"), "none")                                   # asked only once
+        self.assertEqual([log[n] for n in NUMBERS], [76, 5.32, 104, 312])
+        self.assertIn("Nothing to fill", self.send(self.health(heart="90")))                 # filled only once
+
+    def test_a_workout_not_synced_yet_waits(self):
+        self.send(line("15:04"), line("16:20"))
+        self.assertIn("Nothing saved yet", self.send(self.health(minutes=330)))              # until 15:30
+        self.assertIn("Nothing saved yet", self.send(self.health(first="15:40", minutes=60)))  # its beginning is missing
+        self.assertIn("Saved", self.send(self.health(distance="70 m")))
+        self.assertEqual(self.logs()[0]["Distance"], 5.32)                                   # metres are understood
+
+    def test_a_walk_typed_by_hand_gets_them_too_and_typed_numbers_stay(self):
+        for hour, km in (("11", None), ("13", 6)):
+            self.ws.api.create_page(LOGS, {"Name": {"title": [{"text": {"content": "Hike"}}]}, "Minutes": {"number": 30},
+                                           "Distance": {"number": km}, "Date": {"date": {"start": f"2026-12-27T{hour}:00:00+01:00"}}})
+        self.send(self.health())
+        self.assertEqual([[x[n] for n in NUMBERS] for x in self.logs()], [[30, 2.1, 104, 123], [30, 6, None, None]])
 
     def test_only_the_health_habits_have_details(self):
         db = next(d for d in self.ws.registry().databases if d.data_source_id == LOGS)
@@ -113,18 +132,14 @@ class Workouts(unittest.TestCase):
                     "Name": {"title": [{"text": {"content": kind}}]}, "Minutes": {"number": 30},
                     "Date": {"date": {"start": f"2026-12-27T{hour}:00:00+01:00"}},
                     "Category": {"relation": [{"id": made if isinstance(made, str) else made["id"]}]}})
-            self.assertEqual(self.send("details?"), "2026-12-27T10:00:00+01:00\n2026-12-27T10:30:00+01:00")
+            self.assertEqual(self.send(self.health()), "Saved: Health, Sun 27 Dec 10:00: 2.1 km, 104 bpm, 123 kcal.")
 
-    def test_details_never_replace_what_was_typed(self):
+    def test_wrong_health_data_is_refused(self):
         self.send(line("15:04"), line("16:20"))
-        page = self.ws.pages_of(LOGS)[0]
-        self.ws.api.update_page(page["id"], {"Distance": {"number": 6}})
-        self.send("details", "2026-12-27T15:04:00+01:00", "distance 5.2", "heart 104", "calories")
-        self.assertEqual([self.logs()[0][n] for n in NUMBERS], [76, 6, 104, None])
-        for bad in (["details"], ["details", "2026-12-27T09:00:00+01:00", "heart 104"],
-                    ["details", "2026-12-27T15:04:00+01:00", "distance 0", "heart", "calories "]):
-            with self.assertRaises(QueryError, msg=str(bad)):
-                self.send(*bad)
+        for bad in ("#distance date\n#distance value", "#heart date\n2026-12-27T15:10:00+01:00\n#heart value",
+                    "#heart date\n27/12/26\n#heart value\n104"):
+            with self.assertRaises(QueryError, msg=bad):
+                self.send(bad)
 
     def test_the_address(self):
         client = TestClient(build_http_app("127.0.0.1", "/mcp", "m" * 40, health_token="h" * 40),
