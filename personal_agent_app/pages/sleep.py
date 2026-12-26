@@ -110,9 +110,9 @@ def around() -> rx.Component:
                                                                rx.icon("map-pin", size=14, color="var(--gray-10)")),
                                                        rx.text(s.where, size="2"), align="center", spacing="2")),
                       ci_value("energy, morning", s.ci_morning), ci_value("energy, evening", s.ci_evening),
-                      ci_value("satisfaction", s.ci_satisfaction),
-                      rx.cond((s.where == "") & (s.ci_morning == "") & (s.ci_evening == "") & (s.ci_satisfaction == ""),
-                              rx.text("No check-in", size="2", color="var(--gray-9)")),
+                      ci_value("work", s.ci_work), ci_value("life", s.ci_satisfaction),
+                      rx.cond((s.where == "") & (s.ci_morning == "") & (s.ci_evening == "") & (s.ci_satisfaction == "") & (s.ci_work == ""),
+                              rx.text("Not rated", size="2", color="var(--gray-9)")),
                       wrap="wrap", spacing="5", align="center"), spacing="2"),
         grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", md="minmax(0, 1fr) minmax(0, 1fr)"),
         gap="var(--space-4) var(--space-6)", width="100%", padding_top="16px", border_top=f"1px solid {C['line']}")

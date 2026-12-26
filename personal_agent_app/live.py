@@ -373,6 +373,11 @@ async def unlog_habit(habit: str, day: str) -> str:
                                         "reason": "Un-ticked in the app", **_id()}, "The server refused to remove the log")
 
 
+async def set_logged(day: str, logged: bool) -> str:
+    """Tick or un-tick "this day is logged" (Log Complete). day: YYYY-MM-DD."""
+    return await _write("set_logged", {"days": day, "logged": logged, "source": "me", **_id()}, "The server refused to mark the day")
+
+
 async def log_checkin(day: str, fields: dict) -> str:
     """Write a day's Daily Check-In through the server's log_checkin (only the fields given).
     It's the user's own entry, so the server writes it at once (source "me"). day: YYYY-MM-DD."""

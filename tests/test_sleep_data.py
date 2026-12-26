@@ -55,7 +55,7 @@ class Sleep(unittest.TestCase):
         for i in range(1, 13):
             late = i % 2 == 0
             days[f"d{i:02d}"] = {"Sleep hours": 8 if late else 7, "Wake-up time": 10 if late else 7,
-                                 "Evening Energy": 80 if late else 50}
+                                 "Evening Energy": 80 if late else 50, "Log Complete": i != 5}
             if late:                    # every other one is logged after midnight: still the same evening
                 stamp = f"2026-12-{i:02d}T01:10:00.000+01:00" if i % 4 == 0 else f"2026-12-{i - 1:02d}"
                 logs.append({"title": "Drinks", "properties": {"Date": {"start": stamp}, "Habit": ["Drinks"]}})
@@ -66,6 +66,10 @@ class Sleep(unittest.TestCase):
             x = sleep_data.insights(b, faces, lambda day: "Milan" if day < "2026-12-05" else "Berlin", TODAY)
         self.assertEqual([(e["name"], e["nights"], e["bed"]["text"], e["slept"]["text"]) for e in x["effects"]],
                          [("Drinks", 6, "2h00 later", "1h00 longer")])
+        # two short nights after days not marked as logged: whether there were drinks is unknown, so they don't count
+        more = rows(**days, d13={"Log Complete": False}, d14={"Sleep hours": 3, "Wake-up time": 7}, d16={"Sleep hours": 3})
+        more["rows"]["Habits Log"] = logs
+        self.assertEqual(sleep_data.effects(more, faces)[0]["slept"]["text"], "1h00 longer")
         self.assertEqual((x["effects"][0]["bed"]["right"], x["effects"][0]["slept"]["right"]), ("100%", "50%"))
         self.assertEqual(x["after"]["data"], [{"label": "Evening energy", "long": 80, "short": 50}])
         self.assertEqual([f["name"] for f in x["evenings"]["2026-12-04"]], ["Drinks"])

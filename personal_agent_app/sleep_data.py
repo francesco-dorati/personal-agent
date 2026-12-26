@@ -10,7 +10,7 @@ import math
 from collections import defaultdict
 from statistics import mean, median, pstdev
 
-from .habits_data import _date_of, _get, _names, _norm, _number, _short, _since, _time_of
+from .habits_data import _date_of, _get, _names, _norm, _number, _short, _since, _time_of, is_logged
 
 NIGHTS = 14
 USUAL = 3                 # with fewer other nights than this there is no "usual" to compare with
@@ -141,6 +141,11 @@ def evenings(bundle: dict | None) -> dict[dt.date, set[str]]:
     return out
 
 
+def _logged(bundle: dict | None) -> set[dt.date]:
+    return {_date_of(_get(r.get("properties", {}) or {}, "Date")) for r in
+            ((bundle or {}).get("rows", {}) or {}).get("Daily Check-In", []) or [] if is_logged(r.get("properties", {}) or {})}
+
+
 def _shift(minutes: float | None, more: str, less: str, top: float) -> dict:
     """One bar of 'what goes with it': to the right for more, to the left for less."""
     if minutes is None or abs(minutes) < 5:
@@ -152,11 +157,12 @@ def _shift(minutes: float | None, more: str, less: str, top: float) -> dict:
 
 def effects(bundle: dict | None, faces: list[dict]) -> list[dict]:
     """For each habit: the nights after a day with it against the other nights. The biggest first."""
-    nights, before = _nights(bundle), evenings(bundle)
+    nights, before, logged = _nights(bundle), evenings(bundle), _logged(bundle)
     found = []
     for face in faces:
         with_ = [n for d, n in nights.items() if _norm(face["name"]) in before.get(d, ())]
-        without = [n for d, n in nights.items() if _norm(face["name"]) not in before.get(d, ())]
+        without = [n for d, n in nights.items() if _norm(face["name"]) not in before.get(d, ())
+                   and d - dt.timedelta(days=1) in logged]          # a day not logged is unknown, not "without"
         if min(len(with_), len(without)) < ENOUGH:
             continue
         longer = 60 * (mean(n["hours"] for n in with_) - mean(n["hours"] for n in without))
@@ -178,12 +184,12 @@ def _day_after(bundle: dict, nights: dict) -> dict:
     if len(nights) < 2 * ENOUGH:
         return out
     split = median(n["hours"] for n in nights.values())
-    values: dict[str, tuple[list, list]] = {k: ([], []) for k in ("Morning energy", "Evening energy", "Satisfaction")}
+    values: dict[str, tuple[list, list]] = {k: ([], []) for k in ("Morning energy", "Evening energy", "Work", "Life")}
     for r in bundle["rows"].get("Daily Check-In", []) or []:
         p = r.get("properties", {}) or {}
         n = nights.get(_date_of(_get(p, "Date")) or _date_of(r.get("title")))
         for label, sides in values.items():
-            v = _number(_get(p, label))
+            v = _number(_get(p, {"Work": "Work Satisfaction", "Life": "Satisfaction"}.get(label, label)))
             if n and v is not None:
                 sides[0 if n["hours"] >= split else 1].append(v)
     out.update(longer=f"{length(split)} or more", shorter="Shorter nights",

@@ -387,7 +387,8 @@ def _remember_checkin(day: str, fields: dict) -> None:
     if not saved:
         return
     names = {"sleep_hours": "Sleep hours", "wakeup_time": "Wake-up time", "morning_energy": "Morning Energy",
-             "evening_energy": "Evening Energy", "satisfaction": "Satisfaction", "note": "Note",
+             "evening_energy": "Evening Energy", "satisfaction": "Satisfaction",
+             "work_satisfaction": "Work Satisfaction", "note": "Note",
              "log_complete": "Log Complete", "city": "City", "city_until": "City Until",
              "still_there": "Still There"}
     rows = saved.setdefault("rows", {}).setdefault("Daily Check-In", [])
@@ -602,6 +603,12 @@ class Stat:
 
 
 @dataclasses.dataclass
+class OpenDay:
+    iso: str = ""
+    text: str = ""
+
+
+@dataclasses.dataclass
 class SleepStage:
     label: str = ""
     colour: str = ""
@@ -696,10 +703,13 @@ class HabitsState(AppState):
     ci_wake: str = ""
     ci_morning: str = ""
     ci_evening: str = ""
-    ci_satisfaction: str = ""
-    ci_level: int = 0                     # the same as a tap, 1 (bad) to 5 (great); 0 = not said
+    ci_satisfaction: str = ""             # life outside work
+    ci_work: str = ""
+    life_level: int = 0                   # the same as taps, 1 (bad) to 5 (great); 0 = not said
+    work_level: int = 0
+    day_logged: bool = False              # "this day is logged"
+    open_days: list[OpenDay] = []         # the last two weeks' days that aren't
     ci_note: str = ""
-    ci_mine: bool = False                 # you checked in (not just sleep from the watch)
     ci_url: str = ""
     # sleep (sleep_data.py): the chosen day's night, and the two weeks around it
     sleep_any: bool = False
@@ -748,7 +758,6 @@ class HabitsState(AppState):
     f_sleep: str = ""
     f_wake: str = ""
     f_by_hand: bool = False               # the sleep fields are open
-    f_satisfaction: int = 0
     f_note: str = ""
     _f_start: dict[str, Any] = {}
     # where each habit stands (the slim line under the day)
@@ -995,6 +1004,7 @@ class HabitsState(AppState):
             yield toast.error(problem, title=f"Couldn't log {name}")
             yield HabitsState.load
             return
+        _remember_checkin(shown, {"log_complete": True})        # the server ticks the day too
         when = "today" if day == "now" else _day_label(day)
         notes = [line[6:] for line in message.splitlines() if line.startswith("Note: ")]
         yield toast.success(" ".join(notes) or "Saved to your Habits Log", title=f"{name}: {when}")
@@ -1045,8 +1055,10 @@ class HabitsState(AppState):
         self.ci_sleep, self.ci_wake = num(c.get("sleep")), c.get("wake", "")
         self.ci_morning, self.ci_evening = num(c.get("morning")), num(c.get("evening"))
         self.ci_satisfaction, self.ci_note = num(c.get("satisfaction")), c.get("note", "")
-        self.ci_level = self._level(self.ci_satisfaction)
-        self.ci_mine, self.ci_url = bool(c.get("mine")), c.get("url", "")
+        self.ci_work = num(c.get("work"))
+        self.life_level, self.work_level = self._level(self.ci_satisfaction), self._level(self.ci_work)
+        self.day_logged, self.ci_url = bool(c.get("logged")), c.get("url", "")
+        self.open_days = [OpenDay(**x) for x in habits_data.open_days(_habits_bundle())]
         self._fill_sleep()
         self._fill_where()
 
@@ -1217,16 +1229,53 @@ class HabitsState(AppState):
         self.f_by_hand = by_hand
         self.ci_open = True
 
-    @rx.event
-    def rate_day(self, level: int):
-        """How the day was, in one tap: saved at once, and it counts as your check-in."""
-        if not live.configured():
-            return toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
-        if self.ci_saving or level == self.ci_level:
-            return None
-        self._fill_form()
-        self.f_satisfaction = self.ci_level = level
-        return HabitsState.save_checkin
+    @rx.event(background=True)
+    async def rate_day(self, side: str, level: int):
+        """How work or life went that day, in one tap: saved at once."""
+        async with self:
+            if not live.configured():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            if self.ci_saving or level == getattr(self, f"{side}_level"):
+                return
+            day, field = self.day_iso, "work_satisfaction" if side == "work" else "satisfaction"
+            self.ci_saving = True
+            setattr(self, f"{side}_level", level)
+        problem = ""
+        try:
+            await live.log_checkin(day, {field: level * 20})
+            _remember_checkin(day, {field: level * 20})
+        except live.ServerError as err:
+            problem = str(err)
+        async with self:
+            self.ci_saving = False
+        if problem:
+            yield toast.error(problem, title="Couldn't save it")
+        yield HabitsState.load
+
+    @rx.event(background=True)
+    async def toggle_logged(self):
+        """The day's "logged" box: shown at once, taken back if the server refuses."""
+        async with self:
+            if not live.configured():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            if self.ci_saving or self.day_future:
+                return
+            day, wanted = self.day_iso, not self.day_logged
+            self.ci_saving, self.day_logged = True, wanted
+        problem = ""
+        _remember_checkin(day, {"log_complete": wanted})
+        try:
+            await live.set_logged(day, wanted)
+        except live.ServerError as err:
+            problem = str(err)
+            _remember_checkin(day, {"log_complete": not wanted})
+        async with self:
+            self.ci_saving = False
+        if problem:
+            yield toast.error(problem, title="Couldn't mark the day")
+        yield HabitsState.load
 
     @rx.event
     def show_by_hand(self):
@@ -1236,12 +1285,10 @@ class HabitsState(AppState):
         self.f_sleep, self.f_wake, self.f_note = self.ci_sleep, self.ci_wake, self.ci_note
         if self.f_wake and len(self.f_wake.split(":")[0]) == 1:
             self.f_wake = "0" + self.f_wake               # the time field wants 08:00
-        self.f_satisfaction = self.ci_level
         self._f_start = self._form()
 
     def _form(self) -> dict:
-        return {"sleep_hours": self.f_sleep, "wakeup_time": self.f_wake, "satisfaction": self.f_satisfaction,
-                "note": self.f_note}
+        return {"sleep_hours": self.f_sleep, "wakeup_time": self.f_wake, "note": self.f_note}
 
     @rx.event
     def set_ci_open(self, value: bool):
@@ -1259,10 +1306,6 @@ class HabitsState(AppState):
     def set_f_note(self, value: str):
         self.f_note = value
 
-    @rx.event
-    def set_f_satisfaction(self, level: int):
-        self.f_satisfaction = level
-
     @rx.event(background=True)
     async def save_checkin(self):
         """Write the fields that changed to the day's Daily Check-In (at once: it's your entry)."""
@@ -1276,10 +1319,7 @@ class HabitsState(AppState):
             changed = {k: v for k, v in form.items() if v != start.get(k)}
             fields: dict[str, Any] = {}
             for key, value in changed.items():
-                if key == "satisfaction":
-                    if value:
-                        fields[key] = value * 20
-                elif key == "sleep_hours":
+                if key == "sleep_hours":
                     if str(value).strip():
                         fields[key] = str(value).strip()
                 elif key == "wakeup_time":
@@ -1287,8 +1327,6 @@ class HabitsState(AppState):
                         fields[key] = value
                 else:
                     fields[key] = value
-            if not fields and not self.ci_mine:
-                fields["log_complete"] = True              # nothing to add to the watch's night: still a check-in
             if not fields:
                 self.ci_open = False
                 return
@@ -1297,10 +1335,10 @@ class HabitsState(AppState):
             await live.log_checkin(day, fields)
         except live.ServerError as err:
             async with self:
-                self.ci_saving, self.ci_level = False, self._level(self.ci_satisfaction)
+                self.ci_saving = False
             yield toast.error(str(err), title="Couldn't save the check-in")
             return
-        _remember_checkin(day, {**fields, "log_complete": True})        # the server ticks it: checking in says so
+        _remember_checkin(day, fields)
         async with self:
             self.ci_saving, self.ci_open = False, False
         yield toast.success("Saved to your Daily Check-In", title=f"Check-in: {_day_label(day)}")

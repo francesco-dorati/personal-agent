@@ -65,9 +65,8 @@ SQ = "15px"
 def cell(c: Cell) -> rx.Component:
     focused = HabitsState.day_iso == c.iso
     square = rx.box(
-        rx.cond(c.checked, rx.box(width="4px", height="4px", border_radius="50%", background="rgba(255,255,255,0.7)")),
-        width=SQ, height=SQ, border_radius="3px", background=c.colour, cursor="pointer", display="flex",
-        align_items="center", justify_content="center",
+        width=SQ, height=SQ, border_radius="3px", background=c.colour, cursor="pointer", box_sizing="border-box",
+        border=rx.cond(c.colour == "transparent", f"1px dashed {C['faint']}", "none"),
         outline=rx.cond(focused, "2px solid var(--gray-12)", "none"), outline_offset="1px",
         on_click=HabitsState.open_day(c.iso),
         _hover={"outline": f"1px solid {C['muted']}", "outline_offset": "1px"})
@@ -80,7 +79,7 @@ def cell(c: Cell) -> rx.Component:
                     rx.hstack(rx.text(c.date, size="2", weight="bold"), rx.spacer(),
                               rx.text(c.count, size="1", color="var(--gray-10)"), width="100%", align="center"),
                     rx.foreach(c.habits, day_habit),
-                    rx.cond(c.checked, rx.text("Check-in done", size="1", color="var(--gray-10)")),
+                    rx.cond(~c.checked, rx.text("Not marked as logged", size="1", color=C["amber"])),
                     rx.text("Click to see this day", size="1", color="var(--gray-9)"),
                     spacing="2", min_width="180px"),
                 side="top", size="1", background=C["box"], border=f"1px solid {C['line']}",
@@ -120,6 +119,8 @@ def calendar() -> rx.Component:
     """Every habit's days, or, with a habit selected, that habit's own."""
     s = HabitsState
     legend = rx.hstack(
+        rx.box(width="11px", height="11px", border_radius="3px", border=f"1px dashed {C['faint']}"),
+        rx.text("Not logged", size="1", color="var(--gray-10)", margin_right="10px"),
         rx.text("Less", size="1", color="var(--gray-10)"),
         *[rx.box(width="11px", height="11px", border_radius="3px",
                  background=rx.cond(s.calendar_limits, r, g)) for g, r in zip(GREENS, REDS)],
@@ -312,16 +313,44 @@ def quiet_button(icon: str, text, on_click) -> rx.Component:
 
 
 def the_day() -> rx.Component:
-    """How it was: the taps, the note, and the energy of the days that have it."""
+    """How it went, work and life apart; a note; and the energy of the days that have it."""
     s = HabitsState
+    def side(label: str, value, name: str):
+        return rx.hstack(rx.text(label, size="2", color="var(--gray-11)", width="36px", flex_shrink="0"),
+                         day_taps(value, lambda n: s.rate_day(name, n)), align="center", spacing="3", width="100%",
+                         max_width="460px")
     return rx.vstack(
-        day_taps(s.ci_level, s.rate_day),
+        side("Work", s.work_level, "work"), side("Life", s.life_level, "life"),
         rx.cond((s.ci_morning != "") | (s.ci_evening != ""),
                 rx.hstack(ci_value("energy, morning", s.ci_morning), ci_value("energy, evening", s.ci_evening),
                           spacing="6", wrap="wrap")),
         rx.cond(s.ci_note != "", rx.text(s.ci_note, size="2", color="var(--gray-11)")),
         quiet_button("pencil", rx.cond(s.ci_note != "", "Edit note", "Add a note"), s.open_checkin(False)),
-        spacing="3", width="100%")
+        spacing="2", width="100%")
+
+
+def logged_box() -> rx.Component:
+    """"This day is logged": what isn't here wasn't done. Logging a habit ticks it by itself."""
+    s = HabitsState
+    return rx.hstack(
+        rx.center(rx.cond(s.day_logged, rx.icon("check", size=12, color=C["ink"])), width="16px", height="16px",
+                  border_radius="4px", border="1px solid", border_color=rx.cond(s.day_logged, C["green"], C["faint"]),
+                  background=rx.cond(s.day_logged, C["green"], "transparent"), flex_shrink="0"),
+        rx.text("Logged", size="2", color=rx.cond(s.day_logged, "var(--gray-12)", "var(--gray-11)")),
+        align="center", spacing="2", cursor="pointer", on_click=s.toggle_logged, role="checkbox", id="pa-logged",
+        custom_attrs={"aria-checked": s.day_logged}, title="This day is logged: what isn't here wasn't done")
+
+
+def open_line() -> rx.Component:
+    """The days of the last two weeks still to log: click one to open it."""
+    s = HabitsState
+    def one(d):
+        return rx.text(d.text, size="1", color="var(--gray-11)", cursor="pointer", padding="2px 8px", border_radius="999px",
+                       border=f"1px dashed {C['faint']}", _hover={"border_color": "var(--gray-11)"}, white_space="nowrap",
+                       on_click=s.open_day(d.iso))
+    return rx.cond(s.open_days.length() > 0, rx.hstack(
+        rx.text("Not logged", size="1", weight="medium", color=C["amber"], white_space="nowrap"), rx.foreach(s.open_days, one),
+        align="center", spacing="2", wrap="wrap", width="100%"))
 
 
 def the_sleep() -> rx.Component:
@@ -414,6 +443,7 @@ def day_panel() -> rx.Component:
                                            on_click=s.go_today)),
         rx.cond(~s.day_future, where_pill()),
         rx.spacer(class_name="pa-break"),
+        rx.cond(~s.day_future, logged_box()),
         log_menu(),
         align="center", spacing="3", width="100%", class_name="pa-head")
     left = rx.vstack(
@@ -421,7 +451,7 @@ def day_panel() -> rx.Component:
                 rx.cond(s.day_done.length() > 0,
                         rx.hstack(rx.foreach(s.day_done, done_chip), spacing="2", wrap="wrap"),
                         rx.text("Nothing logged", size="2", color="var(--gray-9)"))),
-        rx.cond(~s.day_future, section("How was the day?", the_day())),
+        rx.cond(~s.day_future, section("How did it go?", the_day())),
         rx.cond(~s.day_future, section("Sleep", the_sleep())),
         spacing="5", width="100%")
     right = section("In Notion",
@@ -455,7 +485,7 @@ DAY_WORDS = ["Bad", "Meh", "OK", "Good", "Great"]
 
 
 def day_taps(value, on_tap) -> rx.Component:
-    """How the day was, one tap: Bad to Great (Satisfaction 20 to 100 in Notion)."""
+    """How it went, one tap: Bad to Great (20 to 100 in Notion)."""
     def tap(n: int, word: str):
         return rx.box(rx.text(word, size="2", color=rx.cond(value == n, C["ink"], "var(--gray-11)"),
                               weight=rx.cond(value == n, "medium", "regular")),
@@ -463,12 +493,11 @@ def day_taps(value, on_tap) -> rx.Component:
                       border="1px solid", border_color=rx.cond(value == n, C["green"], C["line"]),
                       background=rx.cond(value == n, C["green"], "transparent"), _hover={"border_color": C["green"]},
                       on_click=on_tap(n), role="button", custom_attrs={"aria-pressed": value == n})
-    return rx.hstack(*[tap(n, w) for n, w in enumerate(DAY_WORDS, 1)], spacing="0", gap="6px", width="100%",
-                     max_width="460px")
+    return rx.hstack(*[tap(n, w) for n, w in enumerate(DAY_WORDS, 1)], spacing="0", gap="6px", width="100%")
 
 
 def checkin_dialog() -> rx.Component:
-    """The day's tap and a note; the sleep fields open only when you want to type them."""
+    """A note; the sleep fields open only when you want to type them."""
     s = HabitsState
     def row(label: str, control) -> rx.Component:
         return rx.hstack(rx.text(label, size="2", color="var(--gray-11)", width="90px", flex_shrink="0"),
@@ -490,7 +519,6 @@ def checkin_dialog() -> rx.Component:
     return rx.dialog.root(rx.dialog.content(
         rx.dialog.title(s.day_title + ", " + s.day_date, size="4"),
         rx.vstack(
-            day_taps(s.f_satisfaction, s.set_f_satisfaction),
             rx.text_area(placeholder="Note (optional)", value=s.f_note, on_change=s.set_f_note, size="2",
                          width="100%", rows="2"),
             rx.cond(s.f_by_hand, by_hand, closed),
@@ -696,6 +724,7 @@ def habits() -> rx.Component:
         page_header("habits", "Since " + HabitsState.since, rx.cond(HabitsState.sample, sample_badge())),
         page_window(),
         day_panel(),
+        open_line(),
         behind_line(),
         checkin_dialog(), where_dialog(),
         confirm_dialog(),

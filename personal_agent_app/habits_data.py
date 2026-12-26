@@ -23,7 +23,7 @@ WEEKS_SHOWN = 12
 CAL_MAX_WEEKS = 53
 GREENS = [C["line"], "#3f5a3a", "#5b8a4f", "#7bb469", C["green"]]
 REDS = [C["line"], "#5a3330", "#8a4b45", "#b9605a", C["red"]]
-METRICS = [("Satisfaction", ("Satisfaction",)), ("Evening energy", ("Evening Energy",)),
+METRICS = [("Life", ("Satisfaction",)), ("Work", ("Work Satisfaction",)), ("Evening energy", ("Evening Energy",)),
            ("Morning energy", ("Morning Energy",))]
 LEVEL = {0: ("Quiet", "red"), 1: ("Slipping", "amber"), 2: ("Due", "blue"), 3: ("On track", "grass")}
 
@@ -265,7 +265,7 @@ def _parse(bundle: dict, today: dt.date):
         if day is None or only_city(p):
             continue
         checkins[day] = {label: _number(_get(p, *names)) for label, names in METRICS}
-        checkins[day]["_mine"] = by_hand(p)
+        checkins[day]["_logged"] = is_logged(p)
     return habits, logs, checkins
 
 
@@ -340,7 +340,7 @@ def analyze(bundle: dict | None, today: dt.date | None = None, category: str | N
         "categories": cats,
         "habits": _rows(chosen, today),
         "calendar": _calendar(count_on, logged_on, shown, first, today, limits_only,
-                              {d for d, c in checkins.items() if c["_mine"]}),
+                              {d for d, c in checkins.items() if c["_logged"]}),
         "calendar_limits": limits_only,
         "fortnight_heads": [(today - dt.timedelta(days=13 - i)).strftime("%a")[:2] for i in range(7)],
         "weekdays": _weekdays(count_on, first, today),
@@ -490,8 +490,9 @@ def _calendar(count_on, logged_on, shown, first: dt.date, today: dt.date, limits
             level = 0 if n == 0 else min(4, max(1, math.ceil(4 * n / top)))
             unit = ("limit" if limits else "good habit") + ("" if n == 1 else "s")
             done = [x for x in logged_on.get(day, []) if x["name"] in shown]
-            cells.append({"blank": False, "colour": scale[level], "date": f"{day:%a} {_short(day)}", "iso": day.isoformat(),
-                          "checked": day in (checked or ()),
+            known = day in (checked or ())
+            cells.append({"blank": False, "colour": scale[level] if n or known else "transparent", "date": f"{day:%a} {_short(day)}", "iso": day.isoformat(),
+                          "checked": known,
                           "count": f"{n} {unit}" if n else ("Nothing logged" if not done else f"No {unit}"),
                           "habits": [{"name": x["name"], "colour": C["red"] if x["limit"] else x["colour"]}
                                      for x in sorted(done, key=lambda x: (x["limit"], x["name"].lower()))]})
@@ -587,20 +588,21 @@ def _anchor(positives, done_on, first, today):
 
 
 def _compare(anchor, checkins, today) -> dict:
+    checkins = {d: c for d, c in checkins.items() if any(c.get(label) is not None for label, _ in METRICS)}
     n = len(checkins)
     last = max(checkins, default=None)
-    base = {"ok": False, "title": "Check-ins", "data": [], "note": "",
-            "empty": "No daily check-ins yet."}
+    base = {"ok": False, "title": "Rated days", "data": [], "note": "",
+            "empty": "No days rated yet."}
     if anchor is None:
         if n:
-            base["empty"] = f"Not enough check-ins yet: {n}, the last on {_short(last)}."
+            base["empty"] = f"Not enough rated days yet: {n}, the last on {_short(last)}."
         return base
     name = anchor["habit"]["name"]
     with_ = [c for d, c in checkins.items() if d in anchor["days"]]
-    without = [c for d, c in checkins.items() if d not in anchor["days"]]
+    without = [c for d, c in checkins.items() if d not in anchor["days"] and c.get("_logged")]     # else unknown
     base["title"] = f"{name} days vs others"
     if len(with_) < 3 or len(without) < 3:
-        base["empty"] = (f"Not enough check-ins yet: {n}" + (f", the last on {_short(last)}." if last else ".")
+        base["empty"] = (f"Not enough rated days yet: {n}" + (f", the last on {_short(last)}." if last else ".")
                          + f" Needs a few on days with and without {name}.")
         return base
     data = []
@@ -613,7 +615,7 @@ def _compare(anchor, checkins, today) -> dict:
         return base
     stale = (today - last).days if last else 0
     base.update(ok=True, data=data, keys=[f"{name} days", "Other days"],
-                note=f"From {n} check-ins: {len(with_)} on {name} days, {len(without)} without"
+                note=f"From {len(with_) + len(without)} rated days: {len(with_)} on {name} days, {len(without)} without"
                      + (f". The last was {stale} days ago." if stale > 7 else "."))
     return base
 
@@ -650,11 +652,11 @@ def _hints(active, positives, anchor, compare, done_on, first, today) -> list[di
         h = anchor["habit"]
         body = f"against {anchor['without']:.1f} on days without."
         if compare.get("ok"):
-            sat = next((r for r in compare["data"] if r["label"] == "Satisfaction"), None)
+            sat = next((r for r in compare["data"] if r["label"] == "Life"), None)
             if sat:
                 diff = sat[f"{h['name']} days"] - sat["Other days"]
                 if abs(diff) >= 5:
-                    body += f" Satisfaction is {abs(diff)} points {'higher' if diff > 0 else 'lower'} on those days."
+                    body += f" Life is rated {abs(diff)} points {'higher' if diff > 0 else 'lower'} on those days."
         if h["level"] is not None and h["level"] <= 1:
             body += " It's slipping right now."
         hints.append({"title": f"{h['name']} is your anchor",
@@ -854,13 +856,27 @@ def only_city(p: dict) -> bool:
     """A Daily Check-In row that says just where you were (where_data.py): not a check-in yet."""
     return bool(_get(p, "City")) and not any(_get(p, *names) not in (None, "", False) for names in (
         ("Sleep hours",), ("Wake-up time", "Wakeup Time"), ("Morning Energy",), ("Evening Energy",),
-        ("Satisfaction",), ("Note",), ("Log Complete",)))
+        ("Satisfaction",), ("Work Satisfaction",), ("Note",), ("Log Complete",)))
 
 
-def by_hand(p: dict) -> bool:
-    """Whether you checked in that day. Sleep alone can come from the watch, so it doesn't count."""
-    return any(_get(p, name) not in (None, "", False) for name in (
-        "Log Complete", "Morning Energy", "Evening Energy", "Satisfaction", "Note"))
+def is_logged(p: dict) -> bool:
+    """"This day is logged": ticked by you, or by itself when you log a habit. What isn't there wasn't done."""
+    return bool(_get(p, "Log Complete"))
+
+
+OPEN_DAYS = 14
+
+
+def open_days(bundle: dict | None, today: dt.date | None = None) -> list[dict]:
+    """The days of the last two weeks that aren't marked as logged, today aside: oldest first."""
+    today = today or dt.date.today()
+    done = set()
+    for r in ((bundle or {}).get("rows", {}) or {}).get("Daily Check-In", []) or []:
+        p = r.get("properties", {}) or {}
+        if is_logged(p):
+            done.add(_date_of(_get(p, "Date")) or _date_of(r.get("title")))
+    days = [today - dt.timedelta(days=n) for n in range(OPEN_DAYS, 0, -1)]
+    return [{"iso": d.isoformat(), "text": f"{d:%a} {d.day}"} for d in days if d not in done]
 
 
 def day_view(bundle: dict | None, iso: str, today: dt.date | None = None) -> dict:
@@ -883,8 +899,9 @@ def day_view(bundle: dict | None, iso: str, today: dt.date | None = None) -> dic
         wake = _get(p, "Wake-up time", "Wakeup Time")
         checkin = {"sleep": _number(_get(p, "Sleep hours")), "wake": _hours_text(wake),
                    "morning": _number(_get(p, "Morning Energy")), "evening": _number(_get(p, "Evening Energy")),
-                   "satisfaction": _number(_get(p, "Satisfaction")), "note": str(_get(p, "Note") or ""),
-                   "mine": by_hand(p), "url": _url(r)}
+                   "satisfaction": _number(_get(p, "Satisfaction")),
+                   "work": _number(_get(p, "Work Satisfaction")), "note": str(_get(p, "Note") or ""),
+                   "logged": is_logged(p), "url": _url(r)}
         break
 
     def dated(name: str, prop: str):

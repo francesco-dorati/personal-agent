@@ -61,7 +61,9 @@ def bundle(today: dt.date | None = None) -> dict:
             checkins.append({"id": f"DAY-{len(checkins) + 1}", "page_id": f"sample-day-{len(checkins) + 1}",
                              "title": day.isoformat(), "last_edited": "",
                              "properties": {"Date": {"start": day.isoformat(), "end": None},
+                                            "Log Complete": True,
                                             "Satisfaction": rng.randint(55, 80) if ex else rng.randint(40, 65),
+                                            "Work Satisfaction": rng.randint(50, 80) if ex else rng.randint(45, 75),
                                             "Morning Energy": rng.randint(55, 85) if ex else rng.randint(45, 75),
                                             "Evening Energy": rng.randint(50, 80) if ex else rng.randint(35, 60),
                                             "Sleep hours": round(rng.uniform(6, 8), 1)}})
@@ -71,7 +73,8 @@ def bundle(today: dt.date | None = None) -> dict:
         day, fell, hours, awake = today - dt.timedelta(days=k), rng.uniform(22.8, 25.2), rng.uniform(6.2, 8.3), rng.randint(5, 30)
         checkins.append({"id": f"DAY-{len(checkins) + 1}", "page_id": f"sample-day-{len(checkins) + 1}",
                          "title": day.isoformat(), "last_edited": "",
-                         "properties": {"Date": {"start": day.isoformat(), "end": None}, "Sleep hours": round(hours, 2),
+                         "properties": {"Date": {"start": day.isoformat(), "end": None}, "Log Complete": k not in (0, 1, 6),
+                                        "Sleep hours": round(hours, 2),
                                         "Fell asleep": round(fell % 24, 2),
                                         "Wake-up time": round((fell + hours + awake / 60) % 24, 2),
                                         "Deep sleep": rng.randint(45, 80), "REM sleep": rng.randint(75, 120),

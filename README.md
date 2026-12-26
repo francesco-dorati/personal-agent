@@ -13,13 +13,15 @@ terminal version is on `tui`.
 - **Tracking**: from your Habits, Habits Log and Daily Check-In (plus Journaling,
   Interactions and Movies for the day panel). At the top, one day: today, or any day
   clicked in the calendar or reached with ← →. It shows the habits logged that day (click
-  one to remove it; "Log habit" adds one for that day), how the day was (one tap, Bad to
-  Great, saved at once as Satisfaction 20 to 100 through the server's `log_checkin`; it also says the day's
-  habits are all logged), a note if you want one, and the night's sleep (from an Apple Watch, see the server's
+  one to remove it; "Log habit" adds one for that day), whether the day is logged (a
+  checkbox, ticked by itself when you log a habit: on a logged day, what isn't there wasn't done; needs the
+  server's `set_logged`), how work and life went (one tap each, Bad to Great, both optional, saved at once as
+  Work Satisfaction and Satisfaction, 20 to 100), a note if you want one, and the night's sleep (from an Apple Watch, see the server's
   docs/apple-watch.md, or added by hand), and what Notion holds for that date: journal
   entries, interactions and who was there, films watched. Under it, one line lists the
-  habits behind (slipping or gone quiet) with how long since each. Calendar days with a
-  check-in of yours carry a small dot. The calendar's squares keep
+  habits behind (slipping or gone quiet) with how long since each. Above it, another line lists the days of
+  the last two weeks not marked as logged. In the calendar those days are a dashed outline: dark means logged
+  with nothing on it. The calendar's squares keep
   one size: a long history scrolls sideways and opens on the newest weeks. Each
   habit shows its Notion page icon in its colour (its category's icon, from Habit Categories, when it
   has none; the category filters show those icons too); the cards are ordered by category. Each habit is a
