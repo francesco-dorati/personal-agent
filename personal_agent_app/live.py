@@ -169,7 +169,7 @@ class _Link:
                 ready: asyncio.Future = asyncio.get_running_loop().create_future()
                 self.stop, self.address = asyncio.Event(), address
                 self.owner = asyncio.create_task(self._hold(*address, ready, self.stop))
-                self.client = await asyncio.wait_for(ready, 25)
+                self.client = await asyncio.wait_for(ready, 12)
             self.used = time.monotonic()
             return self.client, self.owner
 
@@ -178,9 +178,12 @@ class _Link:
             self.stop.set()
         self.client = self.owner = self.stop = None
 
-    async def call_tool(self, tool: str, args: dict):
+    async def call_tool(self, tool: str, args: dict, tell=None):
+        """tell: told (text) when the server doesn't answer and the call is sent again."""
         again = tool in READS or bool(args.get("request_id"))
-        patience = 45 if args.get("request_id") else 100 if again else 300      # (an import takes minutes)
+        # A read that got no answer for this long is on a dead connection more often than still being
+        # worked out, and asking again is cheap: the server goes on from what it had already read.
+        patience = 45 if args.get("request_id") else 25 if again else 300       # (an import takes minutes)
         for attempt in range(1, self.TRIES + 1):
             owner = None
             try:
@@ -205,6 +208,8 @@ class _Link:
                 refused = "401" in str(_leaf(err)) or "403" in str(_leaf(err))
                 if attempt == self.TRIES or refused or (owner is not None and not again):
                     raise
+                if tell:
+                    await tell(f"No answer yet, trying again ({attempt + 1} of {self.TRIES})…")
                 await asyncio.sleep(0.4 * attempt)
 
 
@@ -230,11 +235,16 @@ def _databases(spec: dict) -> list[str]:
     return [*spec.get("rows", []), *spec.get("dated", {}), *({q["database"] for q in spec.get("queries", {}).values()})]
 
 
-async def fetch_all(names: list[str] | None = None, specs: dict[str, dict] | None = None) -> dict[str, dict]:
+RECENT = 900                # seconds: the server looks at Notion by itself more often than this
+
+
+async def fetch_all(names: list[str] | None = None, specs: dict[str, dict] | None = None,
+                    max_age: float | None = None, tell=None) -> dict[str, dict]:
     """Every bundle (or the ones named, or other `specs`): {bundle: {fetched_at, rows, pages, missing}}.
     All the databases come in one answer, without the ones that didn't change since the last time.
     Fetching everything looks at Notion now; a few bundles (after a change made here) take the
-    server's copy, which already has the change. Raises ServerError."""
+    server's copy, which already has the change. max_age: how many seconds behind Notion is fine
+    (RECENT: the server answers at once from its copy). Raises ServerError."""
     wanted = {b: s for b, s in (specs or BUNDLES).items() if not names or b in names}
     saved = {b: load_cache(b) or {} for b in BUNDLES}
     have: dict[str, tuple[str, list]] = {}
@@ -246,7 +256,8 @@ async def fetch_all(names: list[str] | None = None, specs: dict[str, dict] | Non
     link = _link()
     try:
         res = await link.call_tool("snapshot", {"databases": databases, "known": {n: have[n][0] for n in databases if n in have},
-                                                "max_age": 600 if names or specs else 5})
+                                                "max_age": max_age if max_age is not None else 600 if names or specs else 5},
+                                   tell)
         text = "".join(getattr(c, "text", "") for c in res.content)
         if res.is_error:
             if "Unknown tool" in text:
@@ -257,6 +268,10 @@ async def fetch_all(names: list[str] | None = None, specs: dict[str, dict] | Non
                for b in wanted}
 
         async def page(bundle: str, title: str) -> None:
+            old = ((saved.get(bundle) or {}).get("pages") or {}).get(title)
+            if old and max_age == RECENT:               # a page's text isn't in the server's copy: next look
+                out[bundle]["pages"][title] = old
+                return
             data = await _call(link, {"item": title})
             if data is None:
                 out[bundle]["missing"].append(title)

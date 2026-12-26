@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import getpass
 import os
 import platform
@@ -104,6 +105,7 @@ def _copy(text: str):
 
 
 class AppState(rx.State):
+    step: str = ""                        # what an update is doing now
     # where the data comes from: sample | live | offline | saved | updating
     status: str = "sample"
     fetched_at: float = 0.0
@@ -192,31 +194,39 @@ class AppState(rx.State):
                 yield toast.warning("Add the server address and token to .env first",
                                        title="Not set up")
                 return
-            self.status = "updating"
-        try:
-            bundles = await live.fetch_all()
-        except live.ServerError as err:
+            self.status, self.step = "updating", "Updating…"
+
+        async def tell(text: str) -> None:
             async with self:
-                self.last_error = str(err)
-                self.status = "offline"
-            yield toast.error(str(err), title="Couldn't update")
+                self.step = text
+        shown, missing = {}, []
+        # first what the server already has, which comes at once; then what changed in Notion since
+        for step, max_age in (("Updating…", live.RECENT), ("Checking Notion…", 5)):
+            await tell(step)
+            try:
+                bundles = await live.fetch_all(max_age=max_age, tell=tell)
+            except live.ServerError as err:
+                async with self:
+                    self.last_error = str(err)
+                    self.status = "live" if shown else "offline"
+                yield toast.error(str(err), title="Couldn't check Notion" if shown else "Couldn't update")
+                break
+            marks = {name: _marks(payload) for name, payload in bundles.items()}
+            for name, payload in bundles.items():
+                live.save_cache(name, payload)
+            async with self:
+                self.last_error = ""
+                self._read_saved()
+                missing = list(self.missing)
+                if max_age == 5:
+                    self.status = "live"
+            if marks != shown:                          # nothing new: the pages stay as they are
+                shown = marks
+                for page in (HabitsState, AboutState, HobbiesState, ReviewState, MoviesState, BooksState,
+                             ExperiencesState, PlacesState):
+                    yield page.load
+        if not shown:
             return
-        for name, payload in bundles.items():
-            live.save_cache(name, payload)
-        async with self:
-            self.last_error = ""
-            self.status = "live"
-            self._read_saved()
-            self.status = "live"
-            missing = list(self.missing)
-        yield HabitsState.load
-        yield AboutState.load
-        yield HobbiesState.load
-        yield ReviewState.load
-        yield MoviesState.load
-        yield BooksState.load
-        yield ExperiencesState.load
-        yield PlacesState.load
         yield HobbiesState.sync_letterboxd(False)
         yield HobbiesState.warm_pictures
         if missing:
@@ -316,7 +326,7 @@ class AppState(rx.State):
     @rx.var
     def status_label(self) -> str:
         if self.status == "updating":
-            return "Updating…"
+            return self.step or "Updating…"
         if self.status == "live":
             return f"Live · {_clock(self.fetched_at)}" if self.fetched_at else "Live"
         if self.status == "offline":
@@ -340,7 +350,7 @@ class AppState(rx.State):
         if self.status == "saved":
             return f"Showing what was saved {_when(self.fetched_at)}. Refresh to update."
         if self.status == "updating":
-            return "Fetching your data…"
+            return "You can keep using the app meanwhile."
         return "Not connected yet: pages show sample data. Add the server to .env, then Refresh."
 
     @rx.var
@@ -361,6 +371,13 @@ class AppState(rx.State):
 
 
 # ── Habits ─────────────────────────────────────────────────────────────────
+
+def _marks(bundle: dict) -> str:
+    """Two bundles with the same marks show the same pages."""
+    return json.dumps([bundle.get("hashes"), bundle.get("pages"), bundle.get("texts"), bundle.get("missing"),
+                       bundle.get("problems"), {k: v for k, v in bundle["rows"].items() if k not in (bundle.get("hashes") or {})}],
+                      sort_keys=True)
+
 
 def _today_iso() -> str:
     import datetime as dt

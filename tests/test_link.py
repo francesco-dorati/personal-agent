@@ -58,6 +58,11 @@ class TestLink(unittest.IsolatedAsyncioTestCase):
             await link.call_tool("import_letterboxd", {})
         self.assertEqual(len(link.calls), 1)
 
+    async def test_it_says_when_it_tries_again(self):
+        said = mock.AsyncMock()
+        await Link(drops=1).call_tool("snapshot", {}, said)
+        said.assert_awaited_once_with("No answer yet, trying again (2 of 3)…")
+
     async def test_it_gives_up_in_the_end(self):
         link = Link(drops=9)
         with self.assertRaises(ConnectionError):
