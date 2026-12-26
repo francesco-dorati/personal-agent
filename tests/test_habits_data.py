@@ -269,8 +269,7 @@ class DayView(unittest.TestCase):
             {"title": "a", "properties": {"Date": {"start": day.isoformat()}, "Log Complete": False, **watch}},
             {"title": "b", "properties": {"Date": {"start": mine.isoformat()}, "Morning Energy": 60, **watch}}]}
         c = habits_data.day_view({"rows": rows}, day.isoformat(), TODAY)["checkin"]
-        self.assertEqual((c["mine"], c["sleep"], c["quality"]), (False, 7.33, 82))
-        self.assertEqual(c["night"], "asleep at 23:30 · deep 1h05 · REM 1h40 · awake 12 min · HRV 56 · resting heart 54")
+        self.assertEqual((c["mine"], c["sleep"]), (False, 7.33))
         self.assertTrue(habits_data.day_view({"rows": rows}, mine.isoformat(), TODAY)["checkin"]["mine"])
         _, _, checkins = habits_data._parse({"rows": rows}, TODAY)
         self.assertEqual([d for d, c in checkins.items() if c["_mine"]], [mine])

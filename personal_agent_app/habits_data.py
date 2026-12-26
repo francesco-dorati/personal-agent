@@ -863,25 +863,6 @@ def by_hand(p: dict) -> bool:
         "Log Complete", "Morning Energy", "Evening Energy", "Satisfaction", "Note"))
 
 
-def _night(p: dict) -> str:
-    """The rest of what the watch says about the night, in one line."""
-    def minutes(value) -> str:
-        n = round(value)
-        return f"{n // 60}h{n % 60:02d}" if n >= 60 else f"{n} min"
-    fell, vitals = _number(_get(p, "Fell asleep")), []
-    if fell is not None:
-        vitals.append(f"asleep at {_hours_text(fell)}")
-    for name, label in (("Deep sleep", "deep"), ("REM sleep", "REM"), ("Time awake", "awake")):
-        value = _number(_get(p, name))
-        if value is not None:
-            vitals.append(f"{label} {minutes(value)}")
-    for name, label in (("HRV", "HRV"), ("Resting heart rate", "resting heart")):
-        value = _number(_get(p, name))
-        if value is not None:
-            vitals.append(f"{label} {value:.0f}")
-    return " · ".join(vitals)
-
-
 def day_view(bundle: dict | None, iso: str, today: dt.date | None = None) -> dict:
     """Everything known about one day, for the day panel: the habits logged, the check-in,
     and what Notion holds for that date (journal entries, interactions, films watched)."""
@@ -903,7 +884,7 @@ def day_view(bundle: dict | None, iso: str, today: dt.date | None = None) -> dic
         checkin = {"sleep": _number(_get(p, "Sleep hours")), "wake": _hours_text(wake),
                    "morning": _number(_get(p, "Morning Energy")), "evening": _number(_get(p, "Evening Energy")),
                    "satisfaction": _number(_get(p, "Satisfaction")), "note": str(_get(p, "Note") or ""),
-                   "quality": _number(_get(p, "Sleep quality")), "night": _night(p), "mine": by_hand(p), "url": _url(r)}
+                   "mine": by_hand(p), "url": _url(r)}
         break
 
     def dated(name: str, prop: str):

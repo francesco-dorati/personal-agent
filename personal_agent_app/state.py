@@ -601,6 +601,34 @@ class Stat:
 
 
 
+@dataclasses.dataclass
+class SleepStage:
+    label: str = ""
+    colour: str = ""
+    value: str = ""
+    share: str = "0%"
+
+
+@dataclasses.dataclass
+class SleepTick:
+    label: str = ""
+    top: str = "0%"
+
+
+@dataclasses.dataclass
+class SleepNight:
+    """One column of the Sleep card: when you slept that night."""
+    iso: str = ""
+    letter: str = ""
+    number: str = ""
+    shown: bool = False
+    guess: bool = False                   # typed by hand: when it began is worked out
+    top: str = "0%"
+    height: str = "0%"
+    chosen: bool = False
+    tip: str = ""
+
+
 class HabitsState(AppState):
     sample: bool = True
     category: str = ""
@@ -647,10 +675,20 @@ class HabitsState(AppState):
     ci_evening: str = ""
     ci_satisfaction: str = ""
     ci_note: str = ""
-    ci_quality: str = ""
-    ci_night: str = ""                    # the watch's other numbers, one line
     ci_mine: bool = False                 # you checked in (not just sleep from the watch)
     ci_url: str = ""
+    # the Sleep card (sleep_data.py): the chosen day's night, and the two weeks around it
+    sleep_any: bool = False
+    sleep_has: bool = False
+    sleep_title: str = ""
+    sleep_hours: str = ""
+    sleep_times: str = ""
+    sleep_versus: str = ""
+    sleep_stages: list[SleepStage] = []
+    sleep_vitals: list[Stat] = []
+    sleep_nights: list[SleepNight] = []
+    sleep_ticks: list[SleepTick] = []
+    sleep_averages: list[Stat] = []
     # where you were that day (where_data.py), and the window that changes it
     where: str = ""
     where_flag: str = ""
@@ -969,9 +1007,20 @@ class HabitsState(AppState):
         self.ci_sleep, self.ci_wake = num(c.get("sleep")), c.get("wake", "")
         self.ci_morning, self.ci_evening = num(c.get("morning")), num(c.get("evening"))
         self.ci_satisfaction, self.ci_note = num(c.get("satisfaction")), c.get("note", "")
-        self.ci_quality, self.ci_night = num(c.get("quality")), c.get("night", "")
         self.ci_mine, self.ci_url = bool(c.get("mine")), c.get("url", "")
+        self._fill_sleep()
         self._fill_where()
+
+    def _fill_sleep(self):
+        from . import sleep_data
+        n = sleep_data.view(_habits_bundle(), self.day_iso)
+        self.sleep_any, self.sleep_has, self.sleep_title = n["any"], n["has"], n["title"]
+        self.sleep_hours, self.sleep_times, self.sleep_versus = n["hours"], n["times"], n["versus"]
+        self.sleep_stages = [SleepStage(**x) for x in n["stages"]]
+        self.sleep_vitals = [Stat(**x) for x in n["vitals"]]
+        self.sleep_nights = [SleepNight(**x) for x in n["columns"]]
+        self.sleep_ticks = [SleepTick(**x) for x in n["ticks"]]
+        self.sleep_averages = [Stat(**x) for x in n["averages"]]
 
     # ── where you were ─────────────────────────────────────────────────────
 
