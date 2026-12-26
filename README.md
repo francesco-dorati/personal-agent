@@ -20,8 +20,8 @@ terminal version is on `tui`.
   docs/apple-watch.md, or added by hand), and what Notion holds for that date: journal
   entries, interactions and who was there, films watched. Under it, one line lists the
   habits behind (slipping or gone quiet) with how long since each. Above it, another line lists the days of
-  the last two weeks not marked as logged. In the calendar those days are small squares, and
-  logged days full ones: a full dark square is a logged day with nothing on it. The calendar's squares keep
+  the last two weeks not marked as logged. In the calendar the
+  logged days carry a small dot: a dark square with a dot is a logged day with nothing on it. The calendar's squares keep
   one size: a long history scrolls sideways and opens on the newest weeks. Each
   habit shows its Notion page icon in its colour (its category's icon, from Habit Categories, when it
   has none; the category filters show those icons too); the cards are ordered by category. Each habit is a
