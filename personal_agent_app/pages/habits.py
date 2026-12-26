@@ -59,14 +59,15 @@ def day_habit(x: DayHabit) -> rx.Component:
                      rx.text(x.name, size="2"), align="center", spacing="2")
 
 
-SQ = "15px"
+SQ, SMALL = "15px", "7px"               # a day; the same day when it isn't marked as logged
 
 
 def cell(c: Cell) -> rx.Component:
     focused = HabitsState.day_iso == c.iso
-    square = rx.box(
-        width=SQ, height=SQ, border_radius="3px", background=c.colour, cursor="pointer", box_sizing="border-box",
-        border=rx.cond(c.colour == "transparent", f"1px dashed {C['faint']}", "none"),
+    size = rx.cond(c.checked, SQ, SMALL)
+    square = rx.center(
+        rx.box(width=size, height=size, border_radius=rx.cond(c.checked, "3px", "2px"), background=c.colour),
+        width=SQ, height=SQ, border_radius="3px", cursor="pointer",
         outline=rx.cond(focused, "2px solid var(--gray-12)", "none"), outline_offset="1px",
         on_click=HabitsState.open_day(c.iso),
         _hover={"outline": f"1px solid {C['muted']}", "outline_offset": "1px"})
@@ -119,8 +120,8 @@ def calendar() -> rx.Component:
     """Every habit's days, or, with a habit selected, that habit's own."""
     s = HabitsState
     legend = rx.hstack(
-        rx.box(width="11px", height="11px", border_radius="3px", border=f"1px dashed {C['faint']}"),
-        rx.text("Not logged", size="1", color="var(--gray-10)", margin_right="10px"),
+        rx.box(width="6px", height="6px", border_radius="2px", background=C["faint"]),
+        rx.text("Not logged", size="1", color="var(--gray-10)", margin_right="6px", white_space="nowrap"),
         rx.text("Less", size="1", color="var(--gray-10)"),
         *[rx.box(width="11px", height="11px", border_radius="3px",
                  background=rx.cond(s.calendar_limits, r, g)) for g, r in zip(GREENS, REDS)],
@@ -132,7 +133,7 @@ def calendar() -> rx.Component:
     title = rx.cond(s.selected != "",
                     rx.hstack(habit_icon(s.habit, 16), rx.text(s.habit.name, size="3", weight="bold"),
                               align="center", spacing="2"),
-                    rx.text("Every day", size="3", weight="bold"))
+                    rx.text("Every day", size="3", weight="bold", white_space="nowrap"))
     return card(rx.vstack(
         rx.hstack(title, rx.spacer(), rx.cond(s.selected != "", close, legend), width="100%", align="center"),
         rx.cond(s.selected != "", year_grid(s.days), year_grid(s.weeks)),

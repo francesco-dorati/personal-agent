@@ -491,7 +491,8 @@ def _calendar(count_on, logged_on, shown, first: dt.date, today: dt.date, limits
             unit = ("limit" if limits else "good habit") + ("" if n == 1 else "s")
             done = [x for x in logged_on.get(day, []) if x["name"] in shown]
             known = day in (checked or ())
-            cells.append({"blank": False, "colour": scale[level] if n or known else "transparent", "date": f"{day:%a} {_short(day)}", "iso": day.isoformat(),
+            cells.append({"blank": False, "colour": scale[level],
+                          "date": f"{day:%a} {_short(day)}", "iso": day.isoformat(),
                           "checked": known,
                           "count": f"{n} {unit}" if n else ("Nothing logged" if not done else f"No {unit}"),
                           "habits": [{"name": x["name"], "colour": C["red"] if x["limit"] else x["colour"]}
