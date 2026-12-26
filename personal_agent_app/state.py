@@ -199,7 +199,11 @@ class AppState(rx.State):
         async def tell(text: str) -> None:
             async with self:
                 self.step = text
-        shown, missing = {}, []
+        needs = {HabitsState: ("habits", "hobbies"), AboutState: ("about",), HobbiesState: ("hobbies", "habits"),
+                 ReviewState: ("review",), MoviesState: ("hobbies", "habits"), BooksState: ("hobbies", "habits"),
+                 ExperiencesState: ("hobbies",), PlacesState: ("hobbies", "habits")}
+        shown = {name: _marks(saved) for name in live.BUNDLES if (saved := live.load_cache(name))}
+        missing, done = [], False
         # first what the server already has, which comes at once; then what changed in Notion since
         for step, max_age in (("Updating…", live.RECENT), ("Checking Notion…", 5)):
             await tell(step)
@@ -208,8 +212,8 @@ class AppState(rx.State):
             except live.ServerError as err:
                 async with self:
                     self.last_error = str(err)
-                    self.status = "live" if shown else "offline"
-                yield toast.error(str(err), title="Couldn't check Notion" if shown else "Couldn't update")
+                    self.status = "live" if done else "offline"
+                yield toast.error(str(err), title="Couldn't check Notion" if done else "Couldn't update")
                 break
             marks = {name: _marks(payload) for name, payload in bundles.items()}
             for name, payload in bundles.items():
@@ -220,12 +224,13 @@ class AppState(rx.State):
                 missing = list(self.missing)
                 if max_age == 5:
                     self.status = "live"
-            if marks != shown:                          # nothing new: the pages stay as they are
-                shown = marks
-                for page in (HabitsState, AboutState, HobbiesState, ReviewState, MoviesState, BooksState,
-                             ExperiencesState, PlacesState):
+            done = True
+            new = {name for name, mark in marks.items() if mark != shown.get(name)}
+            shown.update(marks)
+            for page, bundles_used in needs.items():    # only the pages with something new are drawn again
+                if new.intersection(bundles_used):
                     yield page.load
-        if not shown:
+        if not done:
             return
         yield HobbiesState.sync_letterboxd(False)
         yield HobbiesState.warm_pictures
@@ -460,7 +465,11 @@ def _remember_log_edit(changes: list[dict]) -> None:
     new = {c["item"]: c["properties"] for c in changes}
     for r in saved.get("rows", {}).get("Habits Log", []):
         if r.get("page_id") in new:
-            r["properties"].update(new[r["page_id"]])
+            edit = dict(new[r["page_id"]])
+            if "Date" in edit:                          # "2026-12-26 15:04", as you typed it
+                import datetime as dt
+                edit["Date"] = {"start": dt.datetime.fromisoformat(edit["Date"]).astimezone().isoformat(), "end": None}
+            r["properties"].update(edit)
     live.changed_here(saved, "Habits Log")
     live.save_cache("habits", saved)
 
@@ -640,6 +649,9 @@ class LogEntry:
     time: str = ""
     note: str = ""
     minutes: str = ""
+    distance: str = ""
+    heart: str = ""
+    calories: str = ""
 
 
 @dataclasses.dataclass
@@ -752,6 +764,7 @@ class HabitsState(AppState):
     log_id: str = ""
     log_name: str = ""
     log_colour: str = ""
+    log_health: bool = False              # a workout: when it started, distance, heart rate, calories
     log_entries: list[LogEntry] = []
     log_saving: bool = False
     _log_start: list[LogEntry] = []
@@ -1263,6 +1276,8 @@ class HabitsState(AppState):
         """A habit on the day at the top: its window."""
         self.log_id, self.log_name, self.log_colour = habit_id, name, colour
         self.log_entries = [LogEntry(**x) for x in habits_data.day_logs(_habits_bundle(), name, self.day_iso)]
+        self.log_health = any(r.name == name and r.category == "Health" for r in self.rows) or any(
+            x.distance or x.heart or x.calories for x in self.log_entries)
         self._log_start = [dataclasses.replace(x) for x in self.log_entries]
         self.log_open = True
 
@@ -1271,12 +1286,10 @@ class HabitsState(AppState):
         self.log_open = value
 
     @rx.event
-    def set_log_note(self, i: int, value: str):
-        self.log_entries = [dataclasses.replace(x, note=value) if n == i else x for n, x in enumerate(self.log_entries)]
-
-    @rx.event
-    def set_log_minutes(self, i: int, value: str):
-        self.log_entries = [dataclasses.replace(x, minutes=value) if n == i else x for n, x in enumerate(self.log_entries)]
+    def set_log(self, i: int, field: str, value: str):
+        if field in ("time", "note", *habits_data.LOG_NUMBERS):
+            self.log_entries = [dataclasses.replace(x, **{field: value}) if n == i else x
+                                for n, x in enumerate(self.log_entries)]
 
     @rx.event
     def remove_log(self):
@@ -1298,12 +1311,16 @@ class HabitsState(AppState):
                 props: dict[str, Any] = {}
                 if new.note.strip() != old.note:
                     props["Notes"] = new.note.strip() or None
-                if new.minutes.strip() != old.minutes:
-                    try:
-                        props["Minutes"] = float(new.minutes.replace(",", ".")) if new.minutes.strip() else None
-                    except ValueError:
-                        yield toast.error("Minutes is a number", title="Not saved")
-                        return
+                if new.time != old.time and new.time:
+                    props["Date"] = f"{day} {new.time}"
+                for field, column in habits_data.LOG_NUMBERS.items():
+                    value = getattr(new, field).strip()
+                    if value != getattr(old, field):
+                        try:
+                            props[column] = float(value.replace(",", ".")) if value else None
+                        except ValueError:
+                            yield toast.error(f"{column} is a number", title="Not saved")
+                            return
                 if props and new.page_id.startswith("local-"):
                     yield toast.warning("This log is still being saved: try again in a few seconds")
                     return

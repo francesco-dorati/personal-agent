@@ -822,6 +822,9 @@ def detail(bundle: dict | None, key: str, today: dt.date | None = None) -> dict:
 
 # ── one day ────────────────────────────────────────────────────────────────
 
+LOG_NUMBERS = {"minutes": "Minutes", "distance": "Distance", "heart": "Heart rate", "calories": "Calories"}
+
+
 def lasted(minutes: float | None) -> str:
     """76 → "1h16", 45 → "45 min", nothing → ""."""
     m = round(minutes or 0)
@@ -830,16 +833,17 @@ def lasted(minutes: float | None) -> str:
 
 def _infos(bundle: dict | None, day: dt.date) -> dict[str, str]:
     """{habit: how long it lasted and your note}, for the logs of one day that have them."""
-    minutes, notes = defaultdict(float), defaultdict(list)
+    minutes, km, notes = defaultdict(float), defaultdict(float), defaultdict(list)
     for r in ((bundle or {}).get("rows", {}) or {}).get("Habits Log", []) or []:
         p = r.get("properties", {}) or {}
         if _date_of(_get(p, "Date")) != day:
             continue
         for n in _names(_get(p, "Habit")) or [r.get("title") or ""]:
             minutes[_norm(n)] += _number(_get(p, "Minutes")) or 0
+            km[_norm(n)] += _number(_get(p, "Distance")) or 0
             if note := str(_get(p, "Notes") or "").strip():
                 notes[_norm(n)].append(note)
-    return {n: " · ".join(x for x in [lasted(m), *notes[n]] if x) for n, m in minutes.items()}
+    return {n: " · ".join(x for x in [lasted(m), f"{km[n]:.3g} km" if km[n] else "", *notes[n]] if x) for n, m in minutes.items()}
 
 
 def day_logs(bundle: dict | None, name: str, iso: str) -> list[dict]:
@@ -852,9 +856,9 @@ def day_logs(bundle: dict | None, name: str, iso: str) -> list[dict]:
         if day is None or day.isoformat() != iso or _norm(name) not in [
                 _norm(n) for n in _names(_get(p, "Habit")) or [r.get("title") or ""]]:
             continue
-        minutes = _number(_get(p, "Minutes"))
+        numbers = {key: _number(_get(p, column)) for key, column in LOG_NUMBERS.items()}
         out.append({"page_id": r.get("page_id") or "", "time": _time_of(raw.get("start") if isinstance(raw, dict) else ""),
-                    "note": str(_get(p, "Notes") or ""), "minutes": "" if minutes is None else f"{minutes:g}"})
+                    "note": str(_get(p, "Notes") or ""), **{k: "" if v is None else f"{v:g}" for k, v in numbers.items()}})
     return sorted(out, key=lambda x: x["time"])
 
 

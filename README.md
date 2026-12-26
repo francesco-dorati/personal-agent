@@ -14,7 +14,8 @@ terminal version is on `tui`.
   Interactions and Movies for the day panel). At the top, one day: today, or any day
   clicked in the calendar or reached with ← →. It shows the habits logged that day, with how long
   they lasted (Minutes, from the watch or typed in Notion) and their note (click
-  one to edit the note and the minutes, or remove it; "Log habit" adds one for that day), whether the day is logged (a
+  one to edit its note and minutes, and for the Health habits when it started, the distance, the heart rate and the
+  calories, or to remove it; "Log habit" adds one for that day), whether the day is logged (a
   checkbox, ticked by itself when you log a habit: on a logged day, what isn't there wasn't done; needs the
   server's `set_logged`), how work and life went (one tap each, Bad to Great, both optional, saved at once as
   Work Satisfaction and Satisfaction, 20 to 100), a note if you want one, and the night's sleep (from an Apple Watch, see the server's

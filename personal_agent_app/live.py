@@ -236,6 +236,10 @@ def _databases(spec: dict) -> list[str]:
 
 
 RECENT = 900                # seconds: the server looks at Notion by itself more often than this
+# What changes during a day is looked up in Notion on every update; for the rest the server's own look
+# (every 3 minutes) is recent enough. Six requests fit in Notion's burst, so nothing has to wait.
+LIVELY = {"Habits", "Habits Log", "Daily Check-In", "Movies", "Books", "Assistant Queue"}
+PAGES_FOR = 3600            # a page's text is read again after this long
 
 
 async def fetch_all(names: list[str] | None = None, specs: dict[str, dict] | None = None,
@@ -255,23 +259,32 @@ async def fetch_all(names: list[str] | None = None, specs: dict[str, dict] | Non
     databases = list(dict.fromkeys(n for s in wanted.values() for n in _databases(s)))
     link = _link()
     try:
-        res = await link.call_tool("snapshot", {"databases": databases, "known": {n: have[n][0] for n in databases if n in have},
-                                                "max_age": max_age if max_age is not None else 600 if names or specs else 5},
-                                   tell)
-        text = "".join(getattr(c, "text", "") for c in res.content)
-        if res.is_error:
-            if "Unknown tool" in text:
-                return await _fetch_one_by_one(link, wanted)            # a server from before snapshot
-            raise ServerError(text.strip().splitlines()[0][:160] if text.strip() else "Server error")
-        found = json.loads(text)
+        age = max_age if max_age is not None else 600 if names or specs else 5
+        groups = [([n for n in databases if n in LIVELY], age), ([n for n in databases if n not in LIVELY], RECENT)]
+        if age >= 600:
+            groups = [(databases, age)]
+        answers = await asyncio.gather(*[link.call_tool(
+            "snapshot", {"databases": group, "known": {n: have[n][0] for n in group if n in have}, "max_age": old},
+            tell if i == 0 else None) for i, (group, old) in enumerate(groups) if group])
+        found: dict = {}
+        for res in answers:
+            text = "".join(getattr(c, "text", "") for c in res.content)
+            if res.is_error:
+                if "Unknown tool" in text:
+                    return await _fetch_one_by_one(link, wanted)        # a server from before snapshot
+                raise ServerError(text.strip().splitlines()[0][:160] if text.strip() else "Server error")
+            found.update(json.loads(text))
         out = {b: {"fetched_at": time.time(), "rows": {}, "hashes": {}, "pages": {}, "missing": [], "problems": []}
                for b in wanted}
 
         async def page(bundle: str, title: str) -> None:
             old = ((saved.get(bundle) or {}).get("pages") or {}).get(title)
-            if old and max_age == RECENT:               # a page's text isn't in the server's copy: next look
+            read_at = saved[bundle].get("pages_at", 0) if old else 0
+            if old and time.time() - read_at < PAGES_FOR:
                 out[bundle]["pages"][title] = old
+                out[bundle]["pages_at"] = read_at
                 return
+            out[bundle].setdefault("pages_at", time.time())
             data = await _call(link, {"item": title})
             if data is None:
                 out[bundle]["missing"].append(title)

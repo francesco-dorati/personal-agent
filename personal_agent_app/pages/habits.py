@@ -261,15 +261,25 @@ def done_chip(i: DayItem) -> rx.Component:
 def log_dialog() -> rx.Component:
     """A logged habit's window: note and minutes, one block per log of that day."""
     s = HabitsState
+    def field(label: str, value, i, name: str, kind: str = "number"):
+        return rx.vstack(rx.text(label, size="1", color="var(--gray-10)"),
+                         rx.input(type=kind, value=value, on_change=lambda v: s.set_log(i, name, v), size="2", width="100%",
+                                  custom_attrs={"aria-label": label, **({"min": "0", "step": "any"} if kind == "number" else {})}),
+                         spacing="1", width="100%")
+
     def one(x, i):
         return rx.vstack(
             rx.cond(s.log_entries.length() > 1,
                     rx.text(rx.cond(x.time != "", x.time, "Log " + (i + 1).to_string()), size="1", color="var(--gray-10)")),
-            rx.text_area(placeholder="Note (optional)", value=x.note, on_change=lambda v: s.set_log_note(i, v), size="2",
+            rx.text_area(placeholder="Note (optional)", value=x.note, on_change=lambda v: s.set_log(i, "note", v), size="2",
                          width="100%", rows="3"),
-            rx.hstack(rx.input(type="number", min="0", step="any", value=x.minutes, size="2", width="90px",
-                               on_change=lambda v: s.set_log_minutes(i, v), custom_attrs={"aria-label": "Minutes"}),
-                      rx.text("minutes", size="2", color="var(--gray-10)"), align="center"),
+            rx.grid(
+                rx.cond(s.log_health, field("Started", x.time, i, "time", kind="time")),
+                field("Minutes", x.minutes, i, "minutes"),
+                rx.cond(s.log_health, rx.fragment(field("Distance, km", x.distance, i, "distance"),
+                                                  field("Heart rate, average", x.heart, i, "heart"),
+                                                  field("Active calories", x.calories, i, "calories"))),
+                columns="2", gap="10px 14px", width="100%"),
             spacing="2", width="100%")
     return rx.dialog.root(rx.dialog.content(
         rx.hstack(rx.box(width="10px", height="10px", border_radius="50%", background=s.log_colour, flex_shrink="0"),

@@ -23,8 +23,13 @@ class Remembered(unittest.TestCase):
                 mock.patch.object(live, "changed_here"):
             state._remember_log_edit([{"item": "p1", "properties": {"Notes": None, "Minutes": 45.0}}])
         self.assertEqual(habits_data.day_logs(saved, "hike", "2026-12-20"),
-                         [{"page_id": "p1", "time": "", "note": "", "minutes": "45"}])
+                         [{"page_id": "p1", "time": "", "note": "", "minutes": "45", "distance": "", "heart": "", "calories": ""}])
         self.assertEqual(habits_data.day_logs(saved, "Hike", "2026-12-21"), [])
+        with mock.patch.object(live, "load_cache", lambda name: saved), mock.patch.object(live, "save_cache"), \
+                mock.patch.object(live, "changed_here"):
+            state._remember_log_edit([{"item": "p1", "properties": {"Date": "2026-12-20 15:04", "Distance": 5.2}}])
+        self.assertEqual({k: v for k, v in habits_data.day_logs(saved, "Hike", "2026-12-20")[0].items() if k in ("time", "distance")},
+                         {"time": "15:04", "distance": "5.2"})
 
 
 if __name__ == "__main__":
