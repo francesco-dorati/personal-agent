@@ -2,7 +2,7 @@
 import unittest
 from unittest import mock
 
-from personal_agent_app import live, sleep_data, state
+from personal_agent_app import habits_data, live, sleep_data, state
 
 
 class Remembered(unittest.TestCase):
@@ -14,6 +14,17 @@ class Remembered(unittest.TestCase):
         p = saved["rows"]["Daily Check-In"][0]["properties"]
         self.assertEqual((p["Sleep hours"], p["Wake-up time"], p["Satisfaction"]), (7.5, 8.25, 80))
         self.assertEqual(sleep_data.view(saved, "2026-12-20")["times"], "0:45 → 8:15")
+
+    def test_an_edited_note_shows_at_once(self):
+        log = {"page_id": "p1", "title": "Hike", "properties": {"Date": {"start": "2026-12-20"}, "Habit": ["Hike"], "Notes": "old"}}
+        other = {"page_id": "p2", "title": "Run", "properties": {"Date": {"start": "2026-12-20"}, "Habit": ["Run"]}}
+        saved = {"rows": {"Habits Log": [log, other]}}
+        with mock.patch.object(live, "load_cache", lambda name: saved), mock.patch.object(live, "save_cache"), \
+                mock.patch.object(live, "changed_here"):
+            state._remember_log_edit([{"item": "p1", "properties": {"Notes": None, "Minutes": 45.0}}])
+        self.assertEqual(habits_data.day_logs(saved, "hike", "2026-12-20"),
+                         [{"page_id": "p1", "time": "", "note": "", "minutes": "45"}])
+        self.assertEqual(habits_data.day_logs(saved, "Hike", "2026-12-21"), [])
 
 
 if __name__ == "__main__":

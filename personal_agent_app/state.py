@@ -435,6 +435,19 @@ def _habits_bundle() -> dict:
     return saved if saved and (saved.get("rows") or {}).get("Habits") else sample.bundle()
 
 
+def _remember_log_edit(changes: list[dict]) -> None:
+    """Put an edited note or minutes into the saved data, so it shows before the refetch."""
+    saved = live.load_cache("habits")
+    if not saved:
+        return
+    new = {c["item"]: c["properties"] for c in changes}
+    for r in saved.get("rows", {}).get("Habits Log", []):
+        if r.get("page_id") in new:
+            r["properties"].update(new[r["page_id"]])
+    live.changed_here(saved, "Habits Log")
+    live.save_cache("habits", saved)
+
+
 def _forget_log(name: str, day: str) -> None:
     """Take a just-removed log out of the saved data (the latest of that habit on that day)."""
     import datetime as dt
@@ -604,6 +617,15 @@ class Stat:
 
 
 @dataclasses.dataclass
+class LogEntry:
+    """One log in its window: what you can change."""
+    page_id: str = ""
+    time: str = ""
+    note: str = ""
+    minutes: str = ""
+
+
+@dataclasses.dataclass
 class OpenDay:
     iso: str = ""
     text: str = ""
@@ -709,6 +731,13 @@ class HabitsState(AppState):
     life_level: int = 0                   # the same as taps, 1 (bad) to 5 (great); 0 = not said
     work_level: int = 0
     day_logged: bool = False              # "this day is logged"
+    log_open: bool = False                # a logged habit's window: its note and minutes
+    log_id: str = ""
+    log_name: str = ""
+    log_colour: str = ""
+    log_entries: list[LogEntry] = []
+    log_saving: bool = False
+    _log_start: list[LogEntry] = []
     open_days: list[OpenDay] = []         # the last two weeks' days that aren't
     ci_note: str = ""
     ci_url: str = ""
@@ -1210,10 +1239,75 @@ class HabitsState(AppState):
             return                                  # nothing to do: a future day, or already logged
         return HabitsState.log_day(habit_id, name, "now" if self.day_is_today else self.day_iso, "")
 
+    # ── one log: its note and minutes ──────────────────────────────────────
+
     @rx.event
-    def ask_remove_in_day(self, habit_id: str, name: str, colour: str):
-        """A habit on the day at the top: ask before it's removed."""
-        return HabitsState.ask(habit_id, name, self.day_iso, "done", colour)
+    def open_log(self, habit_id: str, name: str, colour: str):
+        """A habit on the day at the top: its window."""
+        self.log_id, self.log_name, self.log_colour = habit_id, name, colour
+        self.log_entries = [LogEntry(**x) for x in habits_data.day_logs(_habits_bundle(), name, self.day_iso)]
+        self._log_start = [dataclasses.replace(x) for x in self.log_entries]
+        self.log_open = True
+
+    @rx.event
+    def set_log_open(self, value: bool):
+        self.log_open = value
+
+    @rx.event
+    def set_log_note(self, i: int, value: str):
+        self.log_entries = [dataclasses.replace(x, note=value) if n == i else x for n, x in enumerate(self.log_entries)]
+
+    @rx.event
+    def set_log_minutes(self, i: int, value: str):
+        self.log_entries = [dataclasses.replace(x, minutes=value) if n == i else x for n, x in enumerate(self.log_entries)]
+
+    @rx.event
+    def remove_log(self):
+        """Remove it, from its window: it asks first."""
+        self.log_open = False
+        return HabitsState.ask(self.log_id, self.log_name, self.day_iso, "done", self.log_colour)
+
+    @rx.event(background=True)
+    async def save_log(self):
+        """Write what changed in the note and the minutes to the Habits Log, at once: it's your entry."""
+        async with self:
+            if self.log_saving:
+                return
+            if not live.configured():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            name, day, changes = self.log_name, self.day_iso, []
+            for old, new in zip(self._log_start, self.log_entries):
+                props: dict[str, Any] = {}
+                if new.note.strip() != old.note:
+                    props["Notes"] = new.note.strip() or None
+                if new.minutes.strip() != old.minutes:
+                    try:
+                        props["Minutes"] = float(new.minutes.replace(",", ".")) if new.minutes.strip() else None
+                    except ValueError:
+                        yield toast.error("Minutes is a number", title="Not saved")
+                        return
+                if props and new.page_id.startswith("local-"):
+                    yield toast.warning("This log is still being saved: try again in a few seconds")
+                    return
+                if props:
+                    changes.append({"operation": "UPDATE", "database": "Habits Log", "item": new.page_id, "properties": props})
+            if not changes:
+                self.log_open = False
+                return
+            self.log_saving = True
+        problem = ""
+        try:
+            await live.save_changes(changes, f"Edited in the app: {name}, {day}")
+            _remember_log_edit(changes)
+        except live.ServerError as err:
+            problem = str(err)
+        async with self:
+            self.log_saving = False
+            self.log_open = bool(problem)              # what you wrote stays there if it wasn't saved
+        if problem:
+            yield toast.error(problem, title="Couldn't save it")
+        yield HabitsState.load
 
     # ── the check-in form ──────────────────────────────────────────────────
 

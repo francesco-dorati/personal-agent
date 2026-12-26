@@ -842,6 +842,22 @@ def _infos(bundle: dict | None, day: dt.date) -> dict[str, str]:
     return {n: " · ".join(x for x in [lasted(m), *notes[n]] if x) for n, m in minutes.items()}
 
 
+def day_logs(bundle: dict | None, name: str, iso: str) -> list[dict]:
+    """One habit's logs on one day, the first one first: what the log's window edits."""
+    out = []
+    for r in ((bundle or {}).get("rows", {}) or {}).get("Habits Log", []) or []:
+        p = r.get("properties", {}) or {}
+        raw = _get(p, "Date")
+        day = _date_of(raw)
+        if day is None or day.isoformat() != iso or _norm(name) not in [
+                _norm(n) for n in _names(_get(p, "Habit")) or [r.get("title") or ""]]:
+            continue
+        minutes = _number(_get(p, "Minutes"))
+        out.append({"page_id": r.get("page_id") or "", "time": _time_of(raw.get("start") if isinstance(raw, dict) else ""),
+                    "note": str(_get(p, "Notes") or ""), "minutes": "" if minutes is None else f"{minutes:g}"})
+    return sorted(out, key=lambda x: x["time"])
+
+
 def day_items(bundle: dict | None, iso: str, today: dt.date | None = None) -> dict:
     """Every active habit on one day, and whether it was logged: for the day window."""
     today = today or dt.date.today()

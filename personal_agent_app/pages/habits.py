@@ -243,7 +243,7 @@ def section(title: str, *children, **props) -> rx.Component:
 
 
 def done_chip(i: DayItem) -> rx.Component:
-    """A habit logged on the day: click to remove (it asks first)."""
+    """A habit logged on the day: click for its note, its minutes, or to remove it."""
     chosen = HabitsState.selected == i.slug
     return rx.hstack(
         habit_icon(i, 14),
@@ -254,8 +254,34 @@ def done_chip(i: DayItem) -> rx.Component:
         rx.icon("check", size=13, color=i.colour),
         align="center", spacing="2", padding="4px 10px", border_radius="999px", cursor="pointer",
         border=rx.cond(chosen, "2px solid", "1px solid"), border_color=i.colour, background=C["box"],
-        title="Logged · click to remove", _hover={"filter": "brightness(1.2)"},
-        on_click=HabitsState.ask_remove_in_day(i.id, i.name, i.colour))
+        title="Click to edit the note or remove it", _hover={"filter": "brightness(1.2)"},
+        on_click=HabitsState.open_log(i.id, i.name, i.colour))
+
+
+def log_dialog() -> rx.Component:
+    """A logged habit's window: note and minutes, one block per log of that day."""
+    s = HabitsState
+    def one(x, i):
+        return rx.vstack(
+            rx.cond(s.log_entries.length() > 1,
+                    rx.text(rx.cond(x.time != "", x.time, "Log " + (i + 1).to_string()), size="1", color="var(--gray-10)")),
+            rx.text_area(placeholder="Note (optional)", value=x.note, on_change=lambda v: s.set_log_note(i, v), size="2",
+                         width="100%", rows="3"),
+            rx.hstack(rx.input(type="number", min="0", step="any", value=x.minutes, size="2", width="90px",
+                               on_change=lambda v: s.set_log_minutes(i, v), custom_attrs={"aria-label": "Minutes"}),
+                      rx.text("minutes", size="2", color="var(--gray-10)"), align="center"),
+            spacing="2", width="100%")
+    return rx.dialog.root(rx.dialog.content(
+        rx.hstack(rx.box(width="10px", height="10px", border_radius="50%", background=s.log_colour, flex_shrink="0"),
+                  rx.dialog.title(s.log_name, size="4", margin="0"),
+                  rx.text(s.day_title + ", " + s.day_date, size="1", color="var(--gray-10)"), align="center", spacing="3"),
+        rx.vstack(rx.foreach(s.log_entries, one), spacing="4", width="100%", padding_top="14px"),
+        rx.hstack(rx.button("Remove", variant="ghost", color_scheme="red", on_click=s.remove_log), rx.spacer(),
+                  rx.dialog.close(rx.button("Cancel", variant="soft", color_scheme="gray")),
+                  rx.button("Save", on_click=s.save_log, loading=s.log_saving),
+                  align="center", spacing="3", padding_top="18px", width="100%"),
+        max_width="440px", background=C["box"], aria_describedby=""),
+        open=s.log_open, on_open_change=s.set_log_open)
 
 
 def log_menu() -> rx.Component:
@@ -731,6 +757,7 @@ def habits() -> rx.Component:
         day_panel(),
         open_line(),
         behind_line(),
+        log_dialog(),
         checkin_dialog(), where_dialog(),
         confirm_dialog(),
         filters(),
