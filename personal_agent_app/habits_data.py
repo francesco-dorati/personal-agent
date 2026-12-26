@@ -20,9 +20,10 @@ from .theme import C
 PERIOD_DAYS = {"DAY": 1, "WEEK": 7, "MONTH": 30}
 INACTIVE = {"paused", "archived", "inactive", "dropped", "closed", "abandoned"}
 WEEKS_SHOWN = 12
-CAL_MAX_WEEKS = 53
+CAL_MAX_WEEKS = 60
 GREENS = [C["line"], "#3f5a3a", "#5b8a4f", "#7bb469", C["green"]]
 REDS = [C["line"], "#5a3330", "#8a4b45", "#b9605a", C["red"]]
+START = dt.date(2025, 12, 1)            # the history begins here: what's older stays in Notion, unread
 METRICS = [("Life", ("Satisfaction",)), ("Work", ("Work Satisfaction",)), ("Evening energy", ("Evening Energy",)),
            ("Morning energy", ("Morning Energy",))]
 LEVEL = {0: ("Quiet", "red"), 1: ("Slipping", "amber"), 2: ("Due", "blue"), 3: ("On track", "grass")}
@@ -238,7 +239,7 @@ def _parse(bundle: dict, today: dt.date):
         p = r.get("properties", {}) or {}
         raw = _get(p, "Date")
         day = _date_of(raw)
-        if day is None or day > today:
+        if day is None or not START <= day <= today:
             continue
         stamp = raw.get("start") if isinstance(raw, dict) else str(raw)
         value = _number(_get(p, "Value"))
@@ -262,7 +263,7 @@ def _parse(bundle: dict, today: dt.date):
     for r in check_rows:
         p = r.get("properties", {}) or {}
         day = _date_of(_get(p, "Date")) or _date_of(r.get("title"))
-        if day is None or only_city(p):
+        if day is None or day < START or only_city(p):
             continue
         checkins[day] = {label: _number(_get(p, *names)) for label, names in METRICS}
         checkins[day]["_logged"] = is_logged(p)
@@ -289,7 +290,7 @@ def analyze(bundle: dict | None, today: dt.date | None = None, category: str | N
         h["last"] = max((d for d, v in L if v > 0), default=None)
         per, target, measure = h["per"], h["target"], h["measure"]
         h["ok"] = per in PERIOD_DAYS and target is not None and target > 0
-        started = h["started"] or first
+        started = max(h["started"] or first, START)
         if not h["ok"]:
             h.update(level=None, gap=None, since=None, a28=None, a84=None, streak=(0, ""), count=0)
             continue
@@ -526,6 +527,7 @@ def _trends(chosen: list[dict], bundle: dict, today: dt.date) -> dict:
         shares = []
         for h in good:
             begun = h["started"] or min((d for d, _ in h["logs"]), default=None)
+            begun = max(begun, START) if begun else None
             if not h["ok"] or begun is None or begun > end:
                 continue
             expected = h["target"] * 7 / PERIOD_DAYS[h["per"]]
@@ -554,7 +556,7 @@ def _trends(chosen: list[dict], bundle: dict, today: dt.date) -> dict:
             continue
         raw = _get(p, "Date")
         t = _time_of(raw.get("start") if isinstance(raw, dict) else "")
-        if t:
+        if t and (_date_of(raw) or START) >= START:
             hours[int(t[:2])] += 1
     by_hour = [{"hour": f"{i:02d}", "logs": n} for i, n in enumerate(hours)]
 
@@ -751,7 +753,7 @@ def detail(bundle: dict | None, key: str, today: dt.date | None = None) -> dict:
             continue
         raw = _get(p, "Date")
         day = _date_of(raw)
-        if day is None or day > today:
+        if day is None or not START <= day <= today:
             continue
         entries.append((day, _time_of(raw.get("start") if isinstance(raw, dict) else ""), str(_get(p, "Notes") or "")))
     entries.sort(key=lambda e: (e[0], e[1]), reverse=True)

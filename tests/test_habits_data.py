@@ -261,6 +261,15 @@ class DayView(unittest.TestCase):
         self.assertTrue(v["movies"][0]["url"].startswith("https://www.notion.so/"))
         self.assertIsNone(habits_data.day_view({"rows": rows}, TODAY.isoformat(), TODAY)["checkin"])
 
+    def test_the_history_begins_in_december_2025(self):
+        old, new = dt.date(2025, 11, 30), dt.date(2025, 12, 1)
+        rows = {"Habits": [habit("Run", per="DAY")], "Habits Log": [log("Run", old), log("Run", new)], "Daily Check-In": [
+            {"title": "x", "properties": {"Date": {"start": d.isoformat()}, "Log Complete": True}} for d in (old, new)]}
+        _, logs, checkins = habits_data._parse({"rows": rows}, TODAY)
+        self.assertEqual(([d for d, _ in logs["Run"]], list(checkins)), ([new], [new]))
+        cells = [c for w in habits_data.analyze({"rows": rows}, TODAY)["calendar"] for c in w["cells"] if not c["blank"]]
+        self.assertEqual((cells[0]["iso"], cells[0]["checked"]), ("2025-12-01", True))
+
     def test_only_the_box_says_a_day_is_logged(self):
         day, mine = days_back(3)[0], days_back(5)[0]
         watch = {"Sleep hours": 7.33, "Wake-up time": 7.0, "Fell asleep": 23.5, "Sleep quality": 82, "Deep sleep": 65,
