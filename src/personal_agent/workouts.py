@@ -79,7 +79,8 @@ def _write(ws: Workspace, habit: str, start: dt.datetime, minutes: int | None) -
     said = _say(title, here, minutes)
     for row in proposals.rows_on_day(ws, logs_db, date_prop, here.date().isoformat()):
         linked = {norm_id(x["id"]) for x in row["properties"][link].get("relation") or []}
-        if norm_id(pid) in linked and (length is None or decode(row["properties"][length]) is None):
+        if norm_id(pid) in linked and (length is None or length not in row["properties"]
+                                        or decode(row["properties"][length]) is None):
             if length and minutes:
                 proposals.write_synced(ws, [{"operation": "UPDATE", "database": logs_db.name, "item": norm_id(row["id"]),
                                              "properties": {length: minutes}}], f"From the Apple Watch: {said}", PROPOSED_BY)

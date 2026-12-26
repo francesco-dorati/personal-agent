@@ -36,7 +36,7 @@ class Workspace:
 
     @cached_property
     def rows(self) -> Rows:
-        return Rows(self.api)
+        return Rows(self.api, CACHE_DIR / f"rows-{self.settings.root_page_id}.json")
 
     @cached_property
     def _later(self) -> ThreadPoolExecutor:
@@ -120,3 +120,11 @@ class Workspace:
         """Load the workspace map and every database's names ahead of the first request."""
         reg = self.registry()
         self.names.warm([d for d in reg.databases if d.data_source_id])
+
+    def keep_fresh(self) -> None:
+        """For the running server, in a thread of its own: warm up, then keep the copy of Notion recent."""
+        try:
+            self.warm()
+        except Exception:                                # noqa: BLE001  (no network yet: the copy still works)
+            log.exception("warming up failed")
+        self.rows.keep()

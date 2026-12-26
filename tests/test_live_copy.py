@@ -3,9 +3,11 @@ lags behind its writes: here a page just created is not found by any query (Fake
 from __future__ import annotations
 
 import json
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import httpx
@@ -136,6 +138,58 @@ class RowsTests(unittest.TestCase):
         ws.api.update_page(pid, {"Status": {"select": {"name": "ACHIEVED"}}})
         ws.api.query = lambda ds, **k: [stale]
         self.assertEqual(decode(rows.all(GOALS, max_age=0)[0]["properties"]["Status"]), "ACHIEVED")
+
+    def test_a_restart_starts_from_the_saved_copy(self):
+        ws = FakeWS()
+        for n in range(130):
+            ws.api.create_page(LOGS, {"Name": {"title": [{"text": {"content": f"log {n}"}}]}})
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "rows.json"
+            first = Rows(ws.api, file)
+            first.all(LOGS)
+            first.save()
+            self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+            asked, real = [], ws.api.query
+            ws.api.query = lambda ds, **k: asked.append(k.get("filter")) or real(ds, **k)
+            second = Rows(ws.api, file)
+            self.assertEqual((len(second.all(LOGS, max_age=900)), asked), (130, []))
+            second.all(LOGS, max_age=0)
+            self.assertEqual(asked[0]["timestamp"], "last_edited_time")        # only what changed since
+            file.write_text("{broken")
+            self.assertEqual(len(Rows(ws.api, file).all(LOGS)), 130)
+
+    def test_the_background_look_keeps_what_is_used_recent(self):
+        ws = FakeWS()
+        ws.seed(GOALS, Name="A", Status="ACTIVE")
+        rows = Rows(ws.api)
+        rows.all(GOALS)
+        rows.all(PREFS, low=True)                                               # nobody asked for this one
+        for copy in rows._copies.values():
+            copy.looked -= 1000
+        ws.seed(GOALS, Name="B", Status="ACTIVE")
+        rows.look_around()
+        self.assertEqual(len(rows.all(GOALS, max_age=900)), 2)
+        self.assertGreater(time.time() - rows._copies[PREFS].looked, 900)
+
+    def test_a_user_never_waits_for_the_background_look(self):
+        ws = FakeWS()
+        ws.seed(GOALS, Name="A", Status="ACTIVE")
+        rows, real, stuck, go = Rows(ws.api), ws.api.query, threading.Event(), threading.Event()
+
+        def slow(ds, **k):
+            if threading.current_thread().name == "low":
+                stuck.set()
+                go.wait(5)
+            return real(ds, **k)
+        ws.api.query = slow
+        worker = threading.Thread(target=lambda: rows.all(GOALS, low=True), name="low")
+        worker.start()
+        stuck.wait(5)
+        began = time.monotonic()
+        self.assertEqual(len(rows.all(GOALS)), 1)
+        self.assertLess(time.monotonic() - began, 1)
+        go.set()
+        worker.join()
 
 
 class ClientTests(unittest.TestCase):

@@ -1048,7 +1048,7 @@ def main(argv: list[str] | None = None) -> None:
         oauth = OwnerOAuthProvider(settings.public_url, settings.owner_password, settings.state_dir / "oauth.json")
         hosts = (*hosts, urlparse(settings.public_url).hostname or "")
     logging.basicConfig(level=logging.INFO)
-    threading.Thread(target=_workspace().warm, daemon=True).start()
+    threading.Thread(target=_workspace().keep_fresh, daemon=True).start()
     log.info("Serving on http://%s:%s%s (%s)", args.host, args.port, args.path,
              f"bearer token or OAuth via {settings.public_url}" if oauth else "bearer token required")
     uvicorn.run(build_http_app(args.host, args.path, settings.http_token, hosts, oauth, settings.public_url,

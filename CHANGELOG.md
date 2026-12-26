@@ -10,6 +10,9 @@ Structure and behaviour changes that existing users need to apply.
   Daily Check-In gains Fell asleep, Sleep quality, Deep sleep, REM sleep, Time awake, HRV, Breathing
   rate and Resting heart rate (numbers); run `overview(refresh=true)` after adding them.
 
+- Updating is faster: the running server looks for changes in Notion every 3 minutes, and keeps its
+  copy on disk, so a restart no longer reads everything again. Nothing to change.
+
 - Workouts from an Apple Watch: an iPhone automation sends when a workout starts and ends to
   `POST /health/workout` (docs/apple-watch.md; the same token as sleep), and it becomes a log of the
   habit you chose. A log made by hand that day gets the minutes instead. Optional structure: Habits Log
