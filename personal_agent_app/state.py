@@ -106,6 +106,7 @@ def _copy(text: str):
 
 class AppState(rx.State):
     step: str = ""                        # what an update is doing now
+    _tried_at: float = 0.0                # when the last update began, also one that failed
     # where the data comes from: sample | live | offline | saved | updating
     status: str = "sample"
     fetched_at: float = 0.0
@@ -183,12 +184,17 @@ class AppState(rx.State):
         self.loaded_once = True
         if first and self.configured:
             return [AppState.refresh, AppState.check_connection]
+        if self.configured and not _running(self, "update") and (
+                self.status == "updating" or time.time() - max(self.fetched_at, self._tried_at) > STALE):
+            return AppState.refresh                     # interrupted, or left open for a while
 
     @rx.event(background=True)
     async def refresh(self):
         async with self:
-            if self.status == "updating":
+            if _running(self, "update"):
                 return
+            _starts(self, "update")
+            self._tried_at = time.time()
             if not live.configured():
                 self._read_saved()
                 yield toast.warning("Add the server address and token to .env first",
@@ -240,8 +246,9 @@ class AppState(rx.State):
     @rx.event(background=True)
     async def check_connection(self):
         async with self:
-            if self.checking:
+            if _running(self, "check"):
                 return
+            _starts(self, "check")
             self.checking = True
         result = await live.check()
         async with self:
@@ -376,6 +383,27 @@ class AppState(rx.State):
 
 
 # ── Habits ─────────────────────────────────────────────────────────────────
+
+_jobs: dict[tuple[str, str], Any] = {}
+
+
+def _running(state, job: str) -> bool:
+    """Whether this window's update (or sync, or check) is really still going. Its flag alone can't
+    say: when the phone locks or the page reloads, Reflex cancels the work that opening the page
+    started, and the flag would stay on for ever."""
+    task = _jobs.get((state.router.session.client_token, job))
+    return task is not None and not task.done()
+
+
+def _starts(state, job: str) -> None:
+    import asyncio
+    for key in [k for k, t in _jobs.items() if t.done()]:
+        del _jobs[key]
+    _jobs[(state.router.session.client_token, job)] = asyncio.current_task()
+
+
+STALE = 300                 # seconds: opening a page with older data than this updates it
+
 
 def _marks(bundle: dict) -> str:
     """Two bundles with the same marks show the same pages."""
@@ -1904,13 +1932,14 @@ class HobbiesState(AppState):
         matches wait in To review. On its own after a refresh (at most hourly, quietly), or when
         you press Sync."""
         async with self:
-            if self.syncing or not live.configured():
+            if _running(self, "sync") or not live.configured():
                 if asked and not live.configured():
                     yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             last = (live.load_cache("letterboxd") or {}).get("at", 0)
             if not asked and time.time() - last < 3600:
                 return
+            _starts(self, "sync")
             self.syncing = True
         try:
             message = await live.sync_letterboxd()

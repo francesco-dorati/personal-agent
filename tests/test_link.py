@@ -4,7 +4,7 @@ import types
 import unittest
 from unittest import mock
 
-from personal_agent_app import live, toast
+from personal_agent_app import live, state, toast
 
 
 class FakeClient:
@@ -68,6 +68,24 @@ class TestLink(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ConnectionError):
             await link.call_tool("data", {})
         self.assertEqual(len(link.calls), link.TRIES)
+
+
+class TestJobs(unittest.IsolatedAsyncioTestCase):
+    async def test_an_interrupted_update_is_not_still_going(self):
+        """The phone locks: Reflex cancels the update, and the "updating" flag stays on."""
+        window = types.SimpleNamespace(router=types.SimpleNamespace(session=types.SimpleNamespace(client_token="w1")))
+        other = types.SimpleNamespace(router=types.SimpleNamespace(session=types.SimpleNamespace(client_token="w2")))
+
+        async def update():
+            state._starts(window, "update")
+            await asyncio.Event().wait()
+        task = asyncio.create_task(update())
+        await asyncio.sleep(0)
+        self.assertTrue(state._running(window, "update"))
+        self.assertFalse(state._running(other, "update"))
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        self.assertFalse(state._running(window, "update"))
 
 
 class TestToast(unittest.TestCase):
