@@ -29,17 +29,21 @@ SHORTEST = 2 * 60           # started and stopped by mistake
 
 
 def parse(text: str, timezone: str) -> list[tuple[str, dt.datetime]]:
-    """[(habit, when)], one per line. Anything unclear is refused, not guessed."""
-    zone, out = ZoneInfo(timezone), []
+    """[(habit, when)], one per line. A line that isn't one is skipped: the phone sends the whole file
+    every time, so a single bad line must not stop all the workouts after it. With no good line, it says why."""
+    zone, out, wrong = ZoneInfo(timezone), [], None
     for line in text.replace("\r", "\n").split("\n"):
         if not line.strip():
             continue
         name, _, when = line.strip().rpartition(" ")
-        if not name.strip():
-            raise QueryError(f"'{line.strip()[:60]}' should be a habit and a time: check the Shortcut's Text action.")
-        out.append((name.strip(), _moment(when, zone)))
+        try:
+            if not name.strip():
+                raise QueryError(f"'{line.strip()[:60]}' should be a habit and a time: check the Shortcut's Text action.")
+            out.append((name.strip(), _moment(when, zone)))
+        except QueryError as err:
+            wrong = wrong or err
     if not out:
-        raise QueryError("The file is empty: check the Shortcut's Text action.")
+        raise wrong or QueryError("The file is empty: check the Shortcut's Text action.")
     return out
 
 

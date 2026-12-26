@@ -80,6 +80,10 @@ class Workouts(unittest.TestCase):
             with self.assertRaises(QueryError, msg=bad):
                 self.send(bad)
 
+    def test_a_bad_line_does_not_stop_the_rest(self):
+        self.assertIn("Hike", self.send("2026-12-27T10:00:00+01:00", "Hike today", line("15:04"), line("16:04")))
+        self.assertEqual(len(self.logs()), 1)
+
     def test_the_address(self):
         client = TestClient(build_http_app("127.0.0.1", "/mcp", "m" * 40, health_token="h" * 40),
                             base_url="http://127.0.0.1:8765")

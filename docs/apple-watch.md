@@ -88,20 +88,31 @@ token are the same as for sleep.
 
 ## The Shortcut
 
-Shortcuts > + , name it "Workout", and add four actions:
+iPhone > Shortcuts > Shortcuts tab > **+**, name it "Workout". Four actions, each found with the search
+at the bottom:
 
-1. **Text**: `[Shortcut Input] [Current Date]`, with one space between. Tap the date and set Date
-   Format: **ISO 8601** with **Include ISO 8601 Time** on.
-2. **Append to Text File**: the Text, to `workouts.txt` in the Shortcuts folder, **Make New Line** on.
-3. **Get File from Folder**: Shortcuts folder, File Path `workouts.txt`.
-4. **Get Contents of URL**: `https://<your server>/health/workout`, Method **POST**, Header
-   `Authorization` = `Bearer <the token>`, Request Body **File** = the File.
+1. **Text**. Tap inside it, insert the variable **Shortcut Input**, type one space, insert **Current
+   Date**. Tap Current Date in the text: Date Format **ISO 8601**, **Include ISO 8601 Time** on.
+2. **Append to Text File**: append the **Text** to folder **Shortcuts**, File Path `workouts.txt`; open
+   the arrow: **Make New Line** on.
+3. **Get File from Folder**: folder **Shortcuts**, File Path `workouts.txt`.
+4. **Get Contents of URL**: `https://<your server>/health/workout`. Open the arrow: Method **POST**;
+   Headers: `Authorization` = `Bearer <the token>`; Request Body **File** = the **File** of step 3.
+
+Press play once. "should be a habit and a time" is the right answer: the server was reached and the token
+works, only the habit is missing because no workout started it. That line is ignored afterwards.
 
 ## One automation per habit
 
-Shortcuts > Automation > + > **Apple Watch Workout**: the workout types that count for that habit,
-both **Starts** and **Ends**, **Run Immediately**. Its actions: **Text** with the habit's name, exactly as
-in Notion (or its ID, like `HAB-2`), then **Run Shortcut** > "Workout", with that Text as input.
+Shortcuts > Automation tab > **+** > **Apple Watch Workout**:
+
+1. Workout Type: choose every type that counts for that habit.
+2. Tick both **Starts** and **Ends**; choose **Run Immediately**; Next > New Blank Automation.
+3. Add **Text**: the habit's name exactly as in Notion (or its ID, like `HAB-2`), nothing else.
+4. Add **Run Shortcut**: choose "Workout"; open the arrow and set Input to the **Text** above.
+
+On the watch nothing changes: open Workout, start the type, end it when you're done. A workout you don't
+start isn't recorded.
 
 ## How it decides
 
