@@ -78,6 +78,10 @@ EXAMPLES: dict[str, list[str]] = {
         "agent server log_habit habit='Learn Mandarin'",
         "agent server log_habit habit='Learn Mandarin' dry_run=true",
     ],
+    "set_logged": [
+        "agent server set_logged days=yesterday",
+        "agent server set_logged days=2026-12-13..2026-12-16",
+    ],
     "log_checkin": [
         "agent server log_checkin sleep_hours=7.5 morning_energy=70 dry_run=true",
     ],

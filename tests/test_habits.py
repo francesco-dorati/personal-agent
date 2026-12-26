@@ -92,7 +92,7 @@ class HabitTests(unittest.TestCase):
         self.assertIn("Meditate: no target set", out)
         self.assertNotIn("Cold showers", out)
         self.assertIn("1 paused", out)
-        self.assertIn(f"Check-in {TODAY}: not logged yet", out)
+        self.assertIn(f"{TODAY} is not marked as logged yet", out)
 
     def test_status_week_streak(self):
         self.log(self.papers, "2026-10-20", 1)
@@ -126,7 +126,7 @@ class HabitTests(unittest.TestCase):
     def test_status_checkin_present(self):
         self.ws.seed(CHECKIN, Name=TODAY, Date={"start": TODAY}, **{"Log Complete": True})
         out = habits.habits_status(self.ws, TODAY)
-        self.assertIn(f"Check-in {TODAY}: done", out)
+        self.assertIn(f"{TODAY} is marked as logged.", out)
 
 
 if __name__ == "__main__":

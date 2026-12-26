@@ -12,6 +12,7 @@ proposed for approval as usual. Property names are matched loosely (case, spaces
 from __future__ import annotations
 
 import datetime as dt
+import time
 import re
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -86,7 +87,69 @@ def log_habit(ws: Workspace, habit: str | list[str], date: str = "now", value: f
         titles.append(title)
 
     why = reason.strip() or f"User reported: {', '.join(titles)} ({date})."
-    return proposals.record(ws, changes, why, source=source, dry_run=dry_run) + "".join(f"\nNote: {w}" for w in warnings)
+    out = proposals.record(ws, changes, why, source=source, dry_run=dry_run) + "".join(f"\nNote: {w}" for w in warnings)
+    if source == "me" and not dry_run and proposals.direct_logs_enabled() and not proposals.worker_mode():
+        try:                                            # logging a habit by hand says that day is being logged
+            set_logged(ws, _day(ws, date[:10] if date[:2].isdigit() else date).isoformat())
+        except Exception as err:   # noqa: BLE001 - the log itself is written: never lose it for the tick
+            out += f"\nNote: the day couldn't be marked as logged ({type(err).__name__})."
+    return out
+
+
+# -- set_logged -----------------------------------------------------------------------------
+def _days(ws: Workspace, text: str) -> list[dt.date]:
+    """'today', '2026-12-13', '2026-12-13..2026-12-16', or several with commas."""
+    out: set[dt.date] = set()
+    for part in filter(None, (p.strip() for p in text.split(","))):
+        first, _, last = part.partition("..")
+        a = _day(ws, first)
+        b = _day(ws, last) if last else a
+        if b < a or (b - a).days > 1000:
+            raise QueryError(f"'{part}' is not a range of days: write first..last.")
+        out |= {a + dt.timedelta(days=i) for i in range((b - a).days + 1)}
+    if not out:
+        raise QueryError("Say which day: YYYY-MM-DD, today, or first..last.")
+    if max(out) > _day(ws, "today"):
+        raise QueryError("A day in the future can't be logged yet.")
+    return sorted(out)
+
+
+def set_logged(ws: Workspace, days: str, logged: bool = True, source: str = "me", seconds: float = 25) -> str:
+    """Tick or un-tick Log Complete in the Daily Check-In of one or many days ("this day is logged":
+    a habit not logged on it wasn't done). Only that box changes; a day without a row gets one. The
+    user's own box, so it's written at once, without a queue row. Many days take a while (Notion's
+    pace): after `seconds` it stops and says so, and the same call again carries on."""
+    if proposals.worker_mode():
+        raise QueryError("Only the user marks a day as logged.")
+    db = resolve_database(ws.registry(), "Daily Check-In")
+    date_prop, box, origin = _need(db, "Date"), _need(db, "Log Complete"), _prop(db, "Source")
+    title = next((p.name for p in db.properties if p.type == "title"), None)
+    zone = ZoneInfo(ws.settings.timezone)
+    rows = {}
+    for row in rows_of(ws, db):
+        stamp = (decode(row["properties"][date_prop]) or {}).get("start")
+        if stamp:
+            rows.setdefault(_local_day(stamp, zone), row)
+    todo = [d for d in _days(ws, days)
+            if (bool(decode(rows[d]["properties"][box])) != logged if d in rows else logged)]
+    started, done = time.monotonic(), 0
+    for day in todo:
+        if done and time.monotonic() - started > seconds:
+            break
+        if day in rows:
+            ws.api.update_page(rows[day]["id"], {box: {"checkbox": logged}})
+        else:
+            props: dict[str, Any] = {date_prop: {"date": {"start": day.isoformat()}}, box: {"checkbox": True}}
+            if title:
+                props[title] = {"title": [{"text": {"content": day.isoformat()}}]}
+            if origin:
+                props[origin] = {"select": {"name": "IMPORT" if source == "import" else "ME"}}
+            ws.api.create_page(db.data_source_id, props)
+        done += 1
+    word = "logged" if logged else "not logged"
+    left = len(todo) - done
+    return (f"Marked as {word}: {done} day{'s' if done != 1 else ''}." if done else f"Already marked as {word}.") + (
+        f" {left} still to do: make the same call again." if left else "")
 
 
 # -- unlog_habit ----------------------------------------------------------------------------
@@ -165,7 +228,8 @@ def log_checkin(ws: Workspace, date: str = "today", sleep_hours: float | str | N
                 evening_energy: float | None = None, satisfaction: float | None = None,
                 log_complete: bool | None = None, note: str | None = None, reason: str = "",
                 source: str = "me", dry_run: bool = False, city: str | None = None,
-                city_until: str | None = None, still_there: bool | None = None) -> str:
+                city_until: str | None = None, still_there: bool | None = None,
+                work_satisfaction: float | None = None) -> str:
     """Record that day's Daily Check-In: a new row, or an update of the existing one (only the fields given)."""
     reg = ws.registry()
     db = resolve_database(reg, "Daily Check-In")
@@ -178,14 +242,12 @@ def log_checkin(ws: Workspace, date: str = "today", sleep_hours: float | str | N
             ("morning_energy", morning_energy, ("Morning Energy",), lambda r: _percent("morning_energy", r)),
             ("evening_energy", evening_energy, ("Evening Energy",), lambda r: _percent("evening_energy", r)),
             ("satisfaction", satisfaction, ("Satisfaction",), lambda r: _percent("satisfaction", r)),
+            ("work_satisfaction", work_satisfaction, ("Work Satisfaction",), lambda r: _percent("work_satisfaction", r)),
             ("log_complete", log_complete, ("Log Complete",), bool),
             ("note", note, ("Note", "Notes", "Highlight"), str)):
         if raw is None:
             continue
         values[_need(db, *candidates)] = check(raw)
-    complete = _prop(db, "Log Complete")
-    if values and log_complete is None and source == "me" and complete:
-        values[complete] = True                          # checking in says the day's habits are logged
     if city is not None:                                 # "" takes it off again
         values[_need(db, "City")] = [city.strip()] if city.strip() else None
         values.update(_city_span(ws, db, day, bool(city.strip()), city_until, still_there))
@@ -193,7 +255,7 @@ def log_checkin(ws: Workspace, date: str = "today", sleep_hours: float | str | N
         raise QueryError("city_until and still_there say how long a city lasts: give the city too.")
     if not values:
         raise QueryError("Nothing to record: give at least one of sleep_hours, wakeup_time, morning_energy, "
-                         "evening_energy, satisfaction, log_complete, note, city.")
+                         "evening_energy, satisfaction, work_satisfaction, log_complete, note, city.")
 
     existing = proposals.rows_on_day(ws, db, date_prop, day)
     if existing:
@@ -379,10 +441,10 @@ def habits_status(ws: Workspace, date: str = "today", include_inactive: bool = F
         date_prop = _prop(checkin_db, "Date")
         rows = proposals.rows_on_day(ws, checkin_db, date_prop, today.isoformat()) if date_prop else []
         if rows:
-            theirs = [_prop(checkin_db, n) for n in ("Log Complete", "Morning Energy", "Evening Energy", "Satisfaction", "Note")]
-            done = any(decode(rows[0]["properties"][n]) not in (None, "", False) for n in theirs if n)
-            out.append(f"\nCheck-in {today}: " + ("done" if done else "not done yet (the day only has their city, "
-                                                                     "or sleep from the watch)"))
+            complete = _prop(checkin_db, "Log Complete")
+            done = bool(complete and decode(rows[0]["properties"][complete]))
         else:
-            out.append(f"\nCheck-in {today}: not logged yet")
+            done = False
+        out.append(f"\n{today} is " + ("marked as logged." if done else "not marked as logged yet: a habit missing here "
+                                                                "may only be unlogged."))
     return "\n".join(out)

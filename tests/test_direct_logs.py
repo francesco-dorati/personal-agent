@@ -4,11 +4,13 @@
 """
 from __future__ import annotations
 
+import datetime as dt
 import os
 import unittest
 from unittest import mock
 
 from personal_agent import habits, proposals
+from personal_agent.query import QueryError
 from personal_agent.values import decode
 
 import test_proposals as tp
@@ -61,12 +63,40 @@ class DirectLogTests(unittest.TestCase):
         self.assertIn("revert", out)
         self.assertEqual(statuses(self.ws), ["APPLIED", "APPLIED"])
 
-    def test_checking_in_means_the_habits_are_logged(self):
-        done = lambda: decode(self.ws.pages_of(CHECKIN)[0]["properties"]["Log Complete"])       # noqa: E731
+    def day(self, date=TODAY):
+        rows = [p["properties"] for p in self.ws.pages_of(CHECKIN) if decode(p["properties"]["Date"])["start"] == date]
+        self.assertLessEqual(len(rows), 1)
+        return {k: decode(v) for k, v in rows[0].items()} if rows else None
+
+    def test_logging_a_habit_marks_the_day(self):
+        yesterday = (dt.date.fromisoformat(TODAY) - dt.timedelta(days=1)).isoformat()
+        habits.log_habit(self.ws, "Learn Mandarin", date=yesterday)
+        self.assertTrue(self.day(yesterday)["Log Complete"])
+        self.assertIsNone(self.day())
+        habits.log_habit(self.ws, "Learn Mandarin", date=TODAY, source="assistant")          # only proposed
+        habits.log_habit(self.ws, "Learn Mandarin", date=TODAY, dry_run=True)
+        self.assertIsNone(self.day())
+        habits.log_habit(self.ws, "Learn Mandarin", date=f"{TODAY} 00:30")
+        self.assertTrue(self.day()["Log Complete"])
+
+    def test_a_check_in_does_not_mark_it(self):
         habits.log_checkin(self.ws, date=TODAY, morning_energy=40)
-        self.assertTrue(done())
-        habits.log_checkin(self.ws, date=TODAY, log_complete=False)
-        self.assertFalse(done())
+        self.assertFalse(self.day()["Log Complete"])
+        habits.set_logged(self.ws, TODAY)
+        self.assertEqual((self.day()["Log Complete"], self.day()["Morning Energy"]), (True, 40))
+        habits.set_logged(self.ws, TODAY, logged=False)
+        self.assertEqual((self.day()["Log Complete"], self.day()["Morning Energy"]), (False, 40))
+
+    def test_many_days_carry_on_where_they_stopped(self):
+        first = habits.set_logged(self.ws, "2026-01-01..2026-01-04, 2026-01-10", seconds=-1)
+        self.assertIn("1 day. 4 still to do", first)
+        self.assertEqual(habits.set_logged(self.ws, "2026-01-01..2026-01-04, 2026-01-10"), "Marked as logged: 4 days.")
+        self.assertEqual(habits.set_logged(self.ws, "2026-01-01..2026-01-04"), "Already marked as logged.")
+        self.assertEqual(len(self.ws.pages_of(CHECKIN)), 5)
+        self.assertEqual(habits.set_logged(self.ws, "2026-01-20", logged=False), "Already marked as not logged.")
+        for bad in ("", "2026-01-04..2026-01-01", "2199-01-01", "soon"):
+            with self.assertRaises(QueryError):
+                habits.set_logged(self.ws, bad)
 
     def test_checkin_city_set_and_taken_off(self):
         cities = "c2" * 16

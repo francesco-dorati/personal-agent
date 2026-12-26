@@ -558,6 +558,21 @@ def letterboxd_status() -> str:
 @mcp.tool(annotations=REMOVES)
 @_safe
 @_logged
+def set_logged(
+    days: Annotated[str, Field(description="YYYY-MM-DD, today, yesterday, a range first..last, or several with commas.")] = "today",
+    logged: Annotated[bool, Field(description="False un-ticks the day.")] = True,
+    source: Annotated[str, Field(description='"me", or "import" when it comes from an old tracker.')] = "me",
+    request_id: Annotated[str | None, Field(description="For apps: the same value on a retry, so it's written once.")] = None,
+) -> str:
+    """Mark days as logged ("this day is logged": what isn't there wasn't done), or not. Only when the
+    user says so. Logging a habit already ticks its day. Written at once. With many days it may stop
+    before the end and say how many are left: make the same call again.
+
+    Example: set_logged("2026-12-13..2026-12-16")."""
+    return once(request_id, lambda: habits.set_logged(_workspace(), days, logged, source))
+
+
+@_logged
 def unlog_habit(
     habit: Annotated[str, Field(description="Habit name or ID like HAB-1.")],
     date: Annotated[str, Field(description="The day of the log: YYYY-MM-DD, today or yesterday.")] = "today",
@@ -595,8 +610,9 @@ def log_checkin(
     wakeup_time: Annotated[float | str | None, Field(description="Wake-up time as 'HH:MM' or decimal hours (7.75).")] = None,
     morning_energy: Annotated[float | None, Field(description="0-100.")] = None,
     evening_energy: Annotated[float | None, Field(description="0-100.")] = None,
-    satisfaction: Annotated[float | None, Field(description="0-100.")] = None,
-    log_complete: Annotated[bool | None, Field(description="Leave it out: a check-in from the user already means the day's habits are all logged. False to say they are not.")] = None,
+    satisfaction: Annotated[float | None, Field(description="How life outside work went, 0-100.")] = None,
+    work_satisfaction: Annotated[float | None, Field(description="How work went, 0-100. Nothing on a day off.")] = None,
+    log_complete: Annotated[bool | None, Field(description="Whether the day is logged. Leave it out: logging a habit ticks it; for a whole day use set_logged.")] = None,
     note: Annotated[str | None, Field(description="Free text for the day.")] = None,
     city: Annotated[str | None, Field(description="Where the user was: a city in Cities. Only when it changes; trips in Experiences count by themselves. Said for today, the days after keep it; for a past day it is that day only. \"\" removes it.")] = None,
     city_until: Annotated[str | None, Field(description="With city: the last day there (YYYY-MM-DD), for a stretch of past days.")] = None,
@@ -610,9 +626,10 @@ def log_checkin(
     exists (only the fields given). Written at once when the user said it
     (source "me"); proposed for approval otherwise.
 
-    Example: log_checkin(sleep_hours=7.5, morning_energy=70)."""
+    Example: log_checkin(sleep_hours=7.5, satisfaction=80, work_satisfaction=40)."""
     return once(request_id, lambda: habits.log_checkin(_workspace(), date, sleep_hours, wakeup_time, morning_energy, evening_energy,
-                              satisfaction, log_complete, note, reason, source, dry_run, city, city_until, still_there))
+                              satisfaction, log_complete, note, reason, source, dry_run, city, city_until, still_there,
+                              work_satisfaction))
 
 
 @mcp.tool(annotations=READ_ONLY)

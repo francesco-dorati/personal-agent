@@ -10,8 +10,12 @@ Structure and behaviour changes that existing users need to apply.
   Daily Check-In gains Fell asleep, Sleep quality, Deep sleep, REM sleep, Time awake, HRV, Breathing
   rate and Resting heart rate (numbers); run `overview(refresh=true)` after adding them.
 
-- A check-in from the user now sets Log Complete by itself: there is no separate question. A day with
-  only a city, or only sleep from the watch, is not a check-in. Nothing to change in Notion.
+- "This day is logged": Log Complete in Daily Check-In is now ticked by itself when the user logs a
+  habit, and by the new tool `set_logged` for any day or range of days (also to bring in the days of an
+  old tracker). A check-in (sleep, ratings, a note) no longer ticks it. Nothing to change in Notion.
+
+- Work and life are rated apart: `log_checkin` takes `work_satisfaction`. Structure: Daily Check-In
+  gains Work Satisfaction (number); Satisfaction is life outside work. Run `overview(refresh=true)`.
 
 - Faster, and changes no longer fail right after they were made. Notion's search finds a new row
   only some seconds after it was written, and the server searched for the rows it had just
