@@ -35,6 +35,15 @@ class Opportunities(unittest.TestCase):
             self.b["rows"]["Commitments"] = [{"title": "Get the CV ready", "properties": {"Status": "OPEN", "Opportunities": [opp]}}]
             self.assertEqual("Get the CV ready" in [x["title"] for x in nd.ahead(self.b, TODAY)["items"]], shown)
 
+    def test_a_task_for_many_applications_is_general(self):
+        names = [o["name"] for o in self.opps if o["stage"]]
+        self.b["rows"]["Commitments"] = [{"title": "Take the English test", "properties": {"Status": "OPEN", "Opportunities": names}}]
+        task = next(x for x in nd.ahead(self.b, TODAY)["items"] if x["kind"] == "task")
+        self.assertEqual(task["about"], f"{len(names)} applications")
+        self.assertEqual(nd.new_task("x", opp=["a", "b"])["properties"]["Opportunities"], ["a", "b"])
+        self.assertEqual(nd.new_task("x", opp="a")["properties"]["Opportunities"], ["a"])
+        self.assertNotIn("Opportunities", nd.new_task("x", person="p")["properties"])
+
     def test_stages_and_what_came_back(self):
         self.assertEqual([g["key"] for g in nd.groups(self.opps)], ["interview", "to-apply-first", "to-apply-second", "watching"])
         plain = [{**o, "priority": ""} for o in self.opps]

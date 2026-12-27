@@ -13,6 +13,7 @@ from .hobbies_data import _date, _names, _props, _url
 from .theme import C
 
 DAYS = 30                       # how far the top of the page looks ahead
+MANY = 3                        # a task for more applications than this is a general one
 QUIET = 90                      # days without contact after which someone you know is worth a message
 # key, title, the statuses it holds (the first is the one the app writes), colour
 STAGES = [("watching", "Watching", ("WATCHING",), C["muted"]), ("to-apply", "To apply", ("TO-APPLY",), C["amber"]),
@@ -184,9 +185,10 @@ def ahead(bundle: dict | None, today: dt.date | None = None, texts: dict | None 
     for t in tasks(bundle, today):
         if t["done"] or (t["due"] and t["due"] > limit) or not (open_ones & set(t["opps"]) or (t["people"] and not t["opps"])):
             continue
-        if not t["due"] and t["opps"] and not near & set(t["opps"]):
+        its = [o for o in t["opps"] if o in open_ones]
+        if not t["due"] and t["opps"] and len(its) <= MANY and not near & set(t["opps"]):
             continue                                # no date, for something that isn't near: it waits in its window
-        about = ", ".join(o for o in t["opps"] if o in open_ones) or ", ".join(t["people"])
+        about = (f"{len(its)} applications" if len(its) > MANY else ", ".join(its)) or ", ".join(t["people"])
         items.append({"kind": "task", "id": t["id"], "title": t["title"], "about": about, "date": t["due"],
                       "when": t["when"] or "no date", "away": away(_date(t["due"]), today) if t["due"] else "", "late": t["late"]})
     for o in opps:
@@ -435,9 +437,10 @@ def new_person(name: str, o: dict, linked: bool = True) -> dict:
     return {"operation": "CREATE", "database": "People", "properties": {k: v for k, v in props.items() if v}}
 
 
-def new_task(title: str, due: str = "", opp: str = "", person: str = "") -> dict:
+def new_task(title: str, due: str = "", opp: str | list[str] = "", person: str = "") -> dict:
+    """For an application, several of them, or a person."""
     props = {"Name": title.strip(), "Status": "OPEN", "Kind": "FOLLOW-UP" if person else "TASK", "Importance": "NORMAL", "Due": due,
-             "Opportunities": [opp] if opp else "", "People": [person] if person else ""}
+             "Opportunities": [opp] if isinstance(opp, str) and opp else opp, "People": [person] if person else ""}
     return {"operation": "CREATE", "database": "Commitments", "properties": {k: v for k, v in props.items() if v}}
 
 

@@ -304,6 +304,10 @@ class NetworkState(AppState):
     g: Org = Org()
     new_task: str = ""
     new_due: str = ""
+    quick: str = ""                      # the task being typed at the top of the page, its day, and for what
+    quick_due: str = ""
+    quick_for: str = "all"               # all | opp:<id> | person:<id>
+    quick_opps: list[Opp] = []           # what it can be for
     busy: bool = False
     # the form
     form_open: bool = False
@@ -338,6 +342,7 @@ class NetworkState(AppState):
         self.missed = [_make(Opp, o) for o in top["missed"]]
         self.undated = [_make(Opp, o) for o in top["undated"][:4]]
         self.undated_count = len(top["undated"])
+        self.quick_opps = [_make(Opp, o) for o in opps if o["stage"]]
         self.open_count, self.to_apply = len(live_ones), sum(o["stage"] == "to-apply" for o in live_ones)
         self.subtitle = f"{self.to_apply} to apply" if self.to_apply else f"{self.open_count} open"
         self.kinds = [Kind(**k) for k in nd.categories(opps)]
@@ -492,9 +497,11 @@ class NetworkState(AppState):
         if kind == "send":
             return self.open_opp(item)
         task = next((t for t in nd.tasks(self._bundle(), dt.date.today()) if t["id"] == item), None)
+        if task and len(task["opps"]) > nd.MANY:
+            return None                                 # a general one: no single page to go to
         if task and task["opps"]:
             return self.open_opp_named(task["opps"][0])
-        elif task and task["people"]:
+        if task and task["people"]:
             self.open_person_named(task["people"][0])
 
     @rx.event
@@ -513,7 +520,7 @@ class NetworkState(AppState):
 
     @rx.event
     def set_text(self, name: str, value: str):
-        if name in ("new_task", "new_due", "f_name", "f_org", "f_deadline", "f_apply_by", "f_link", "f_notes", "f_category"):
+        if name in ("new_task", "new_due", "quick", "quick_due", "quick_for", "f_name", "f_org", "f_deadline", "f_apply_by", "f_link", "f_notes", "f_category"):
             setattr(self, name, value)
 
     # ── saving: shown at once, put back if the server refuses ──────────────
@@ -912,6 +919,35 @@ class NetworkState(AppState):
                 self.new_task = self.new_due = ""
         if problem:
             yield toast.error(problem, title="Couldn't add it")
+        yield NetworkState.load
+
+    @rx.event(background=True)
+    async def add_quick(self):
+        """The task typed at the top: for everything to apply to, one application, or a person."""
+        async with self:
+            title, (kind, _, item) = self.quick.strip(), self.quick_for.partition(":")
+            if self.busy or not title:
+                return
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            every = [o.id for o in self.quick_opps if o.stage == "to-apply"]
+            if kind == "all" and not every:
+                yield toast.warning("Nothing to apply to yet: choose a person or an application", title="For what?")
+                return
+            self.busy = True
+            change = nd.new_task(title, self.quick_due, every if kind == "all" else item if kind == "opp" else "", item if kind == "person" else "")
+            far = self.quick_due > (dt.date.today() + dt.timedelta(days=nd.DAYS)).isoformat()
+            hidden = far or (kind == "opp" and not self.quick_due)
+        problem = await self._save([change], "Added in the app")
+        async with self:
+            self.busy = False
+            if not problem:
+                self.quick = self.quick_due = ""
+        if problem:
+            yield toast.error(problem, title="Couldn't add it")
+        else:
+            yield toast.success("It shows here when it's near; until then it's on the page of what it's for" if hidden else "It's in the list", title="Added")
         yield NetworkState.load
 
     @rx.event(background=True)

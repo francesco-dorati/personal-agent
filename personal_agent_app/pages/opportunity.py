@@ -28,7 +28,7 @@ def head() -> rx.Component:
                 color="var(--gray-11)", underline="none", _hover={"color": PEACH}),
         rx.hstack(
             rx.cond(o.flag != "", rx.text(o.flag, font_size="40px", line_height="1", title=o.place)),
-            rx.vstack(rx.heading(rx.cond(o.org != "", o.org_short, o.detail), " ", rx.text.span(o.kind, color=o.kind_colour), size="7", weight="bold", line_height="1.2"),
+            rx.vstack(rx.heading(rx.cond(o.org != "", o.org_short, o.detail), " ", rx.text.span(o.kind, color=o.kind_colour), size="6", weight="bold", line_height="1.2"),
                       rx.hstack(rx.cond((o.org != "") & (o.detail != ""), rx.text(o.detail, size="2")),
                                 rx.cond((o.org != "") & (o.org != o.org_short), rx.text(o.org, size="2", color="var(--gray-11)")),
                                 rx.cond(o.place != "", rx.text(o.place, size="2", color="var(--gray-10)")), column_gap="12px", row_gap="0", wrap="wrap"),

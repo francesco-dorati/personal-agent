@@ -62,13 +62,32 @@ def aside(title, note: str, found, icon: str, colour) -> rx.Component:
         rx.hstack(rx.foreach(found, lambda o: chip(o, icon, colour)), spacing="2", wrap="wrap", width="100%"), spacing="2", width="100%"))
 
 
+def quick_add() -> rx.Component:
+    """A task from here: for all the applications, one, or a person."""
+    field = {"background": "var(--gray-a2)", "color": "var(--gray-12)", "border": f"1px solid {C['line']}", "borderRadius": "6px", "height": "32px",
+             "fontSize": "13px", "padding": "0 8px", "minWidth": "0", "flex": "1 1 150px"}
+    return rx.form(rx.vstack(rx.hstack(
+        rx.input(value=S.quick, on_change=lambda v: S.set_text("quick", v), placeholder="Add a task", size="2", flex="1", min_width="0", aria_label="Add a task"),
+        rx.icon_button(rx.icon("plus", size=15), type="submit", variant="soft", color_scheme="gray", loading=S.busy, aria_label="Add the task"),
+        spacing="2", width="100%"), rx.hstack(
+        rx.el.select(
+            rx.el.option("For all applications", value="all"),
+            rx.el.optgroup(rx.foreach(S.quick_opps, lambda o: rx.el.option(o.name, value="opp:" + o.id)), label="One application"),
+            rx.el.optgroup(rx.foreach(S.people_groups, lambda g: rx.fragment(rx.foreach(g.people, lambda p: rx.el.option(p.name, value="person:" + p.id)))),
+                           label="A person"),
+            value=S.quick_for, on_change=lambda v: S.set_text("quick_for", v), aria_label="For what", style=field),
+        rx.input(value=S.quick_due, on_change=lambda v: S.set_text("quick_due", v), type="date", size="2", width="138px", aria_label="By when"),
+        spacing="2", width="100%"), spacing="2", width="100%"), on_submit=lambda _: S.add_quick(), width="100%", padding="8px 10px 0")
+
+
 def top() -> rx.Component:
     return card(rx.grid(
         rx.vstack(
-            rx.text("Next 30 days", size="5", weight="bold", padding_x="10px"),
+            rx.hstack(rx.text("To do", size="4", weight="bold"), small("next 30 days"), align="baseline", spacing="2", padding_x="10px"),
             rx.cond(S.items.length() > 0, rx.vstack(rx.foreach(S.items, item), spacing="0", width="100%"),
-                    rx.text("Nothing with a date. Give an application your own day and it shows here.", size="2", color="var(--gray-10)",
+                    rx.text("Nothing with a date. Add a task, or give an application your own day.", size="2", color="var(--gray-10)",
                             padding_x="10px")),
+            quick_add(),
             spacing="2", width="100%", min_width="0"),
         rx.cond((S.missed.length() > 0) | (S.undated.length() > 0), rx.vstack(
             aside(S.missed.length().to_string() + rx.cond(S.missed.length() == 1, " deadline passed", " deadlines passed"),
@@ -157,22 +176,19 @@ def bars(n) -> rx.Component:
 
 
 def square(o: Opp) -> rx.Component:
-    """One application: where, what, by when, and what's still missing. The rest is on its page."""
+    """One application: where, what, by when, how much is ready, and your note. The rest is on its page."""
     return card(rx.vstack(
-        rx.hstack(rx.cond(o.flag != "", rx.text(o.flag, font_size="20px", line_height="1.2", flex_shrink="0", title=o.place)),
-                  rx.vstack(rx.text(rx.cond(o.org != "", o.org_short, o.detail), size="4", weight="bold", line_height="1.2", style=clamp(2)),
-                            rx.text(o.kind, size="4", weight="bold", line_height="1.2", color=o.kind_colour), spacing="0", min_width="0"), rx.spacer(),
+        rx.hstack(rx.cond(o.flag != "", rx.text(o.flag, font_size="17px", line_height="1.2", flex_shrink="0", title=o.place)),
+                  rx.vstack(rx.text(rx.cond(o.org != "", o.org_short, o.detail), size="3", weight="bold", line_height="1.25", style=clamp(2)),
+                            rx.text(o.kind, size="3", weight="bold", line_height="1.25", color=o.kind_colour), spacing="0", min_width="0"), rx.spacer(),
                   rx.cond(o.effort > 0, rx.box(bars(o.effort), title=o.hard + " to get in", padding_top="4px")),
                   align="start", spacing="2", width="100%"),
         rx.cond((o.org != "") & (o.detail != ""), rx.text(o.detail, size="2", color="var(--gray-11)", line_height="1.35", style=clamp(2))),
         by_when(o),
         rx.cond(o.fit != "", small(o.fit + " fit", color=rx.cond(o.fit == "High", C["amber"], "var(--gray-11)"))),
-        rx.cond(o.needed > 0, rx.vstack(
-            rx.hstack(rx.box(progress(o.ready, o.needed, o.kind_colour), flex="1"), small(o.ready.to_string() + "/" + o.needed.to_string()),
-                      align="center", spacing="2", width="100%"),
-            rx.cond(o.missing_items.length() > 0, rx.text("Missing: " + o.missing_items.join(", "), size="1", color="var(--gray-10)", style=clamp(2))),
-            spacing="1", width="100%", padding_top="2px"),
-            rx.cond(o.notes != "", rx.text(o.notes, size="1", color="var(--gray-10)", style=clamp(2)))),
+        rx.cond(o.needed > 0, rx.hstack(rx.box(progress(o.ready, o.needed, o.kind_colour), flex="1"), small(o.ready.to_string() + "/" + o.needed.to_string()),
+                                        align="center", spacing="2", width="100%", padding_top="2px", title="Ready: " + o.ready.to_string() + " of " + o.needed.to_string())),
+        rx.cond(o.notes != "", rx.text(o.notes, size="1", color="var(--gray-10)", style=clamp(2))),
         spacing="2", width="100%"),
         padding="12px 14px", min_width="0", height="100%", border_top=f"3px solid {o.kind_colour}", cursor="pointer",
         transition="transform 120ms, border-color 120ms", _hover={"transform": "translateY(-2px)", "border_color": o.kind_colour},
@@ -190,7 +206,7 @@ def row(o: Opp) -> rx.Component:
 
 
 def stage(g: OppGroup) -> rx.Component:
-    head = rx.hstack(rx.box(width="9px", height="9px", border_radius="50%", background=g.colour), rx.text(g.title, size="4", weight="bold"),
+    head = rx.hstack(rx.box(width="9px", height="9px", border_radius="50%", background=g.colour), rx.text(g.title, size="3", weight="bold"),
                      small(g.opps.length()), align="center", spacing="2")
     return rx.cond(
         g.key == "watching",
