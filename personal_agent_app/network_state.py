@@ -1,0 +1,511 @@
+"""Opportunities (/network): the state of the page and its windows."""
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+
+import reflex as rx
+
+from . import live, network_data as nd, sample, toast
+from .state import AppState
+
+
+@dataclasses.dataclass
+class Todo:
+    id: str = ""
+    title: str = ""
+    url: str = ""
+    done: bool = False
+    waiting: bool = False
+    when: str = ""
+    late: bool = False
+
+
+@dataclasses.dataclass
+class Ahead:
+    kind: str = ""          # task | send
+    id: str = ""
+    title: str = ""
+    about: str = ""
+    date: str = ""
+    when: str = ""
+    away: str = ""
+    late: bool = False
+
+
+@dataclasses.dataclass
+class Opp:
+    id: str = ""
+    name: str = ""
+    url: str = ""
+    status: str = ""
+    stage: str = ""
+    stage_label: str = ""
+    colour: str = ""
+    category: str = ""
+    kind: str = ""
+    kind_colour: str = ""
+    org: str = ""
+    org_short: str = ""
+    place: str = ""
+    flag: str = ""
+    deadline: str = ""
+    deadline_label: str = ""
+    apply_by: str = ""
+    date: str = ""
+    date_label: str = ""
+    away: str = ""
+    yours: bool = False
+    missed: bool = False
+    late: bool = False
+    soon: bool = False
+    starts_label: str = ""
+    applied: str = ""
+    applied_on: str = ""
+    fit: str = ""
+    pay: str = ""
+    notes: str = ""
+    link: str = ""
+    people: str = ""
+    left: int = 0
+    tasks: int = 0
+    next: str = ""
+
+
+@dataclasses.dataclass
+class OppGroup:
+    key: str = ""
+    title: str = ""
+    colour: str = ""
+    opps: list[Opp] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class Month:
+    label: str = ""
+    year: str = ""
+    now: bool = False
+    opps: list[Opp] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class Kind:
+    key: str = ""
+    label: str = ""
+    count: int = 0
+    colour: str = ""
+
+
+@dataclasses.dataclass
+class Way:
+    label: str = ""
+    sent: int = 0
+    answers: int = 0
+    offers: int = 0
+    width: str = ""
+    part: str = ""
+
+
+@dataclasses.dataclass
+class Talk:
+    title: str = ""
+    when: str = ""
+    url: str = ""
+
+
+@dataclasses.dataclass
+class Person:
+    id: str = ""
+    name: str = ""
+    url: str = ""
+    role: str = ""
+    org: str = ""
+    email: str = ""
+    summary: str = ""
+    initials: str = ""
+    how: str = ""
+    last: str = ""
+    quiet: bool = False
+    task: str = ""
+    task_when: str = ""
+    task_late: bool = False
+    helps: list[str] = dataclasses.field(default_factory=list)
+    talks: list[Talk] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class PeopleGroup:
+    key: str = ""
+    title: str = ""
+    people: list[Person] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class Org:
+    id: str = ""
+    name: str = ""
+    url: str = ""
+    kind: str = ""
+    site: str = ""
+    flag: str = ""
+    place: str = ""
+    open: int = 0
+    sent: int = 0
+    history: str = ""
+    won: bool = False
+    people: list[str] = dataclasses.field(default_factory=list)
+    opps: list[Opp] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class OrgGroup:
+    key: str = ""
+    title: str = ""
+    orgs: list[Org] = dataclasses.field(default_factory=list)
+
+
+def _make(kind, d: dict, **extra):
+    names = {f.name for f in dataclasses.fields(kind)}
+    return kind(**{k: v for k, v in {**d, **extra}.items() if k in names})
+
+
+class NetworkState(AppState):
+    sample: bool = True
+    missing: bool = False
+    subtitle: str = "What to apply to"
+    view: str = "apply"                  # apply | people | orgs
+    # the top
+    items: list[Ahead] = []
+    missed: list[Opp] = []
+    undated: list[Opp] = []            # the nearest few
+    undated_count: int = 0
+    # applications
+    open_count: int = 0
+    to_apply: int = 0
+    kinds: list[Kind] = []
+    kind: str = ""
+    stages: list[OppGroup] = []
+    months: list[Month] = []
+    sent: int = 0
+    answers: int = 0
+    offers: int = 0
+    ways: list[Way] = []
+    # people and organizations
+    people_groups: list[PeopleGroup] = []
+    people_count: int = 0
+    to_write: int = 0
+    org_groups: list[OrgGroup] = []
+    org_count: int = 0
+    org_names: list[str] = []
+    # the windows
+    opp_open: bool = False
+    o: Opp = Opp()
+    todo: list[Todo] = []
+    person_open: bool = False
+    p: Person = Person()
+    p_todo: list[Todo] = []
+    org_open: bool = False
+    g: Org = Org()
+    new_task: str = ""
+    new_due: str = ""
+    busy: bool = False
+    # the form
+    form_open: bool = False
+    f_name: str = ""
+    f_category: str = "MPHIL"
+    f_org: str = ""
+    f_deadline: str = ""
+    f_apply_by: str = ""
+    f_link: str = ""
+    f_notes: str = ""
+
+    def _bundle(self) -> dict:
+        return (live.load_cache("network") if live.configured() else None) or sample.network_bundle()
+
+    @rx.event
+    def load(self):
+        bundle, today = self._bundle(), dt.date.today()
+        self.sample = bool(bundle.get("sample"))
+        self.missing = "Opportunities" not in (bundle.get("rows") or {})
+        opps = nd.opportunities(bundle, today)
+        live_ones = [o for o in opps if o["stage"]]
+        top = nd.ahead(bundle, today)
+        self.items = [Ahead(**x) for x in top["items"]]
+        self.missed = [_make(Opp, o) for o in top["missed"]]
+        self.undated = [_make(Opp, o) for o in top["undated"][:4]]
+        self.undated_count = len(top["undated"])
+        self.open_count, self.to_apply = len(live_ones), sum(o["stage"] == "to-apply" for o in live_ones)
+        self.subtitle = f"{self.to_apply} to apply" if self.to_apply else f"{self.open_count} open"
+        self.kinds = [Kind(**k) for k in nd.categories(opps)]
+        if self.kind not in {k.key for k in self.kinds}:
+            self.kind = ""
+        self._fill(opps, today)
+        past = nd.past(opps)
+        self.sent, self.answers, self.offers, self.ways = past["sent"], past["answers"], past["offers"], [Way(**w) for w in past["ways"]]
+        people = nd.people(bundle, today)
+        self.people_groups = [PeopleGroup(key=g["key"], title=g["title"], people=[
+            _make(Person, p, talks=[Talk(**t) for t in p["talks"][:12]]) for p in g["people"]]) for g in people]
+        self.people_count = sum(len(g["people"]) for g in people)
+        self.to_write = sum(len(g["people"]) for g in people if g["key"] == "write")
+        orgs = nd.organizations(bundle, today)
+        self.org_groups = [OrgGroup(key=g["key"], title=g["title"], orgs=[
+            _make(Org, x, opps=[_make(Opp, o) for o in x["opps"]]) for x in g["orgs"]]) for g in orgs]
+        self.org_count = sum(len(g["orgs"]) for g in orgs)
+        self.org_names = sorted((x["name"] for g in orgs for x in g["orgs"]), key=str.lower)
+        # what's open stays open, with the new data
+        if self.opp_open:
+            self._show_opp(self.o.id, opps, bundle)
+        if self.person_open:
+            self._show_person(self.p.id, bundle)
+        if self.org_open:
+            self.g = next((x for g in self.org_groups for x in g.orgs if x.id == self.g.id), self.g)
+
+    def _fill(self, opps: list[dict], today: dt.date):
+        self.stages = [OppGroup(key=g["key"], title=g["title"], colour=g["colour"], opps=[_make(Opp, o) for o in g["opps"]])
+                       for g in nd.groups(opps, self.kind)]
+        mine = [o for o in opps if o["stage"] and self.kind in ("", o["category"])]
+        self.months = [Month(label=m["label"], year=m["year"], now=m["now"], opps=[_make(Opp, o) for o in m["opps"]])
+                       for m in nd.road(mine, today)]
+
+    @rx.event
+    def show(self, view: str):
+        self.view = view
+
+    @rx.event
+    def pick_kind(self, key: str):
+        self.kind = "" if key == self.kind else key
+        today = dt.date.today()
+        self._fill(nd.opportunities(self._bundle(), today), today)
+
+    # ── the windows ────────────────────────────────────────────────────────
+
+    def _show_opp(self, item: str, opps: list[dict], bundle: dict) -> bool:
+        found = next((o for o in opps if o["id"] == item), None)
+        if found is None:
+            self.opp_open = False
+            return False
+        self.o = _make(Opp, found)
+        self.todo = [_make(Todo, t, title=t["title"].removesuffix(": " + found["name"])) for t in nd.tasks(bundle, dt.date.today()) if found["name"] in t["opps"]]
+        return True
+
+    def _show_person(self, item: str, bundle: dict) -> bool:
+        found = next((p for g in self.people_groups for p in g.people if p.id == item), None)
+        if found is None:
+            self.person_open = False
+            return False
+        self.p = found
+        self.p_todo = [_make(Todo, t) for t in nd.tasks(bundle, dt.date.today()) if found.name in t["people"]]
+        return True
+
+    @rx.event
+    def open_opp(self, item: str):
+        bundle = self._bundle()
+        self.new_task = self.new_due = ""
+        if self._show_opp(item, nd.opportunities(bundle), bundle):
+            self.person_open = self.org_open = False
+            self.opp_open = True
+
+    @rx.event
+    def open_opp_named(self, name: str):
+        item = next((o["id"] for o in nd.opportunities(self._bundle()) if o["name"] == name), "")
+        if item:
+            self.open_opp(item)
+
+    @rx.event
+    def open_person(self, item: str):
+        self.new_task = self.new_due = ""
+        if self._show_person(item, self._bundle()):
+            self.opp_open = self.org_open = False
+            self.person_open = True
+
+    @rx.event
+    def open_person_named(self, name: str):
+        item = next((p.id for g in self.people_groups for p in g.people if p.name == name), "")
+        if item:
+            self.open_person(item)
+
+    @rx.event
+    def open_item(self, kind: str, item: str):
+        """A line at the top: the application itself, or what its task is for."""
+        if kind == "send":
+            self.open_opp(item)
+            return
+        task = next((t for t in nd.tasks(self._bundle(), dt.date.today()) if t["id"] == item), None)
+        if task and task["opps"]:
+            self.open_opp_named(task["opps"][0])
+        elif task and task["people"]:
+            self.open_person_named(task["people"][0])
+
+    @rx.event
+    def open_org(self, item: str):
+        found = next((x for g in self.org_groups for x in g.orgs if x.id == item), None)
+        if found:
+            self.g, self.org_open = found, True
+
+    @rx.event
+    def set_opp_open(self, value: bool):
+        self.opp_open = value
+
+    @rx.event
+    def set_person_open(self, value: bool):
+        self.person_open = value
+
+    @rx.event
+    def set_org_open(self, value: bool):
+        self.org_open = value
+
+    @rx.event
+    def set_text(self, name: str, value: str):
+        if name in ("new_task", "new_due", "f_name", "f_org", "f_deadline", "f_apply_by", "f_link", "f_notes", "f_category"):
+            setattr(self, name, value)
+
+    # ── saving: shown at once, put back if the server refuses ──────────────
+
+    async def _save(self, changes: list[dict], reason: str) -> str:
+        """Returns what went wrong, or ""."""
+        before = live.load_cache("network")
+        for c in changes:
+            if c["operation"] == "UPDATE":
+                values = {k: ({"start": v, "end": None} if k in ("Apply By", "Applied On", "Deadline") and v else v)
+                          for k, v in c["properties"].items()}
+                live.patch_row(c["database"], c["item"], values, "network")
+        try:
+            await live.save_changes(changes, reason)
+        except live.ServerError as err:
+            if before:
+                live.save_cache("network", before)
+            return str(err)[:400]
+        try:
+            live.save_cache("network", (await live.fetch_all(["network"]))["network"])
+        except live.ServerError:
+            pass
+        return ""
+
+    def _can_save(self) -> bool:
+        return live.configured() and not self.sample
+
+    @rx.event(background=True)
+    async def tick(self, item: str, done: bool = True):
+        """A task, done (or not after all)."""
+        async with self:
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            self.items = [x for x in self.items if x.id != item]
+            self.todo = [dataclasses.replace(t, done=done) if t.id == item else t for t in self.todo]
+            self.p_todo = [dataclasses.replace(t, done=done) if t.id == item else t for t in self.p_todo]
+        problem = await self._save([{"operation": "UPDATE", "database": "Commitments", "item": item,
+                                     "properties": {"Status": "DONE" if done else "OPEN"}}], "Ticked in the app")
+        if problem:
+            yield toast.error(problem, title="Couldn't save it")
+        yield NetworkState.load
+
+    @rx.event(background=True)
+    async def move(self, stage: str):
+        async with self:
+            if stage in (self.o.stage, self.o.status):
+                return
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            name, change = self.o.name, nd.move(self.o.id, stage, self.o.applied_on, dt.date.today())
+            self.o = dataclasses.replace(self.o, stage=stage if stage in nd.TITLE else "", status=change["properties"]["Status"])
+        problem = await self._save([change], f"Moved in the app: {name}")
+        if problem:
+            yield toast.error(problem, title="Couldn't save it")
+        yield NetworkState.load
+
+    @rx.event(background=True)
+    async def set_field(self, prop: str, value: str):
+        """The day you want to send it, the deadline or the notes: saved when you leave them."""
+        async with self:
+            now = {"Apply By": self.o.apply_by, "Deadline": self.o.deadline, "Notes": self.o.notes}
+            value = value.strip()
+            if prop not in now or value == now[prop].strip():
+                return
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            item, name = self.o.id, self.o.name
+        problem = await self._save([{"operation": "UPDATE", "database": "Opportunities", "item": item, "properties": {prop: value or None}}],
+                                   f"Changed in the app: {name}")
+        if problem:
+            yield toast.error(problem, title="Couldn't save it")
+        yield NetworkState.load
+
+    @rx.event
+    def set_date(self, prop: str, value: str, left: bool):
+        if nd.typed(value, left):
+            return NetworkState.set_field(prop, value)
+
+    @rx.event(background=True)
+    async def add_task(self, who: str = ""):
+        """The task typed in a window, for that application or (`who`) that person."""
+        async with self:
+            title = self.new_task.strip()
+            if self.busy or not title:
+                return
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            self.busy = True
+            change = nd.new_task(title, self.new_due, "" if who else self.o.id, self.p.id if who else "")
+        problem = await self._save([change], "Added in the app")
+        async with self:
+            self.busy = False
+            if not problem:
+                self.new_task = self.new_due = ""
+        if problem:
+            yield toast.error(problem, title="Couldn't add it")
+        yield NetworkState.load
+
+    @rx.event(background=True)
+    async def add_checklist(self):
+        async with self:
+            if self.busy:
+                return
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            changes = nd.checklist({"id": self.o.id, "name": self.o.name, "category": self.o.category}, [t.title for t in self.todo])
+            if not changes:
+                return
+            self.busy = True
+        problem = await self._save(changes, "The usual tasks, added in the app")
+        async with self:
+            self.busy = False
+        if problem:
+            yield toast.error(problem, title="Couldn't add them")
+        yield NetworkState.load
+
+    # ── a new one ──────────────────────────────────────────────────────────
+
+    @rx.event
+    def open_form(self):
+        self.f_name = self.f_org = self.f_deadline = self.f_apply_by = self.f_link = self.f_notes = ""
+        self.f_category, self.form_open = self.kind or "MPHIL", True
+
+    @rx.event
+    def set_form_open(self, value: bool):
+        self.form_open = value
+
+    @rx.event(background=True)
+    async def save_new(self):
+        async with self:
+            name = self.f_name.strip()
+            if self.busy:
+                return
+            if not name or any(name.lower() == o["name"].lower() for o in nd.opportunities(self._bundle())):
+                yield toast.warning(f"You already have {name}" if name else "Give it a name")
+                return
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            self.busy = True
+            changes = nd.add({k: getattr(self, "f_" + k) for k in ("name", "category", "org", "deadline", "apply_by", "link", "notes")},
+                             self.org_names)
+        problem = await self._save(changes, f"Added in the app: {name}")
+        async with self:
+            self.busy, self.form_open = False, bool(problem)
+        yield toast.error(problem, title="Couldn't save it") if problem else toast.success("Added to your applications", title=name)
+        yield NetworkState.load

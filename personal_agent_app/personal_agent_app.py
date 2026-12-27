@@ -2,13 +2,17 @@
 import reflex as rx
 
 from .blueprint import PAGES
+from .direction_state import DirectionState
+from .network_state import NetworkState
 from .pages import about
 from .pages.books import books
 from .pages.connection import connection
+from .pages.direction import direction
 from .pages.habit import habit_page
 from .pages.habits import habits
 from .pages.hobbies import hobbies
 from .pages.movies import movies
+from .pages.network import network
 from .pages.places import places
 from .pages.review import review
 from .pages.simple import home
@@ -32,7 +36,7 @@ HEAD = [
     rx.el.link(rel="apple-touch-icon", href="/icons/apple-touch-icon.png"),
 ]
 app = rx.App(stylesheets=["/theme.css"], head_components=HEAD, api_transformer=lambda api: private_only(with_pictures(api)))
-LOAD = [AppState.load, HabitsState.load, AboutState.load, HobbiesState.load, ReviewState.load]
+LOAD = [AppState.load, HabitsState.load, AboutState.load, HobbiesState.load, ReviewState.load, NetworkState.load, DirectionState.load]
 
 app.add_page(home, route="/", title="Personal Agent", on_load=LOAD)
 app.add_page(habits, route="/habits", title="Tracking · Personal Agent", on_load=[*LOAD, BooksState.load])
@@ -53,6 +57,8 @@ for key in about.DIRECTION_KEYS:
 for name, page in [("priorities", about.priorities), ("limits", about.limits),
                    ("preferences", about.preferences), ("rules", about.rules)]:
     app.add_page(page, route=f"/about/{name}", title=f"{name.title()} · Personal Agent", on_load=LOAD)
+app.add_page(network, route="/network", title="Opportunities · Personal Agent", on_load=LOAD)
+app.add_page(direction, route="/direction", title="Direction · Personal Agent", on_load=LOAD)
 for tab_id in PAGES:            # still to build: their templates (blueprint.py)
     app.add_page(template(tab_id), route=f"/{tab_id}", title=f"{TAB[tab_id].label} · Personal Agent",
                  on_load=LOAD)

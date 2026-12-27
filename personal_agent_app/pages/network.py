@@ -1,0 +1,377 @@
+"""Opportunities (/network): what to do in the next 30 days on top, then three tiles that choose
+what's under it: applications, people, organizations. Each opens in a window."""
+import reflex as rx
+
+from ..layout import card, frame, page_header, sample_badge
+from ..network_data import CATEGORIES, CLOSED, COLOUR, STAGES
+from ..network_state import Ahead, Kind, Month, NetworkState, Opp, OppGroup, Org, OrgGroup, PeopleGroup, Person, Talk, Todo, Way
+from ..theme import C, soft
+
+S = NetworkState
+PEACH = C["peach"]
+
+
+def small(text, **kw) -> rx.Component:
+    return rx.text(text, size="1", **{"color": "var(--gray-10)", **kw})
+
+
+def pill(text, colour, **kw) -> rx.Component:
+    return rx.box(rx.text(text, size="1", weight="medium", color=colour, white_space="nowrap"), padding="1px 8px", border_radius="999px",
+                  border="1px solid", border_color=colour, flex_shrink="0", opacity="0.9", **kw)
+
+
+def line(*children, **kw) -> rx.Component:
+    return rx.hstack(*children, **{"align": "center", "spacing": "3", "width": "100%", "padding": "9px 10px", "border_radius": "8px",
+                                   "cursor": "pointer", "_hover": {"background": "var(--gray-a3)"}, **kw})
+
+
+def date_box(value, item, save, **kw) -> rx.Component:
+    """Saved when it holds a whole date; cleared when you leave it empty."""
+    return rx.input(default_value=value, key=item, type="date", on_change=lambda v: save(v, False), on_blur=lambda v: save(v, True), **kw)
+
+
+def box(done, on_click, colour=PEACH) -> rx.Component:
+    """The square you tick."""
+    return rx.el.button(rx.cond(done, rx.icon("check", size=13, color=C["ink"])), type="button", on_click=on_click, aria_label="Done",
+                        style={"width": "20px", "height": "20px", "borderRadius": "6px", "flexShrink": "0", "display": "flex", "cursor": "pointer",
+                               "alignItems": "center", "justifyContent": "center", "border": f"2px solid {colour}",
+                               "background": rx.cond(done, colour, "transparent")})
+
+
+# ── the next 30 days ──────────────────────────────────────────────────────
+
+def item(x: Ahead) -> rx.Component:
+    return line(
+        rx.cond(x.kind == "task", box(False, S.tick(x.id, True).stop_propagation),
+                rx.icon("send", size=17, color=PEACH, flex_shrink="0", margin_x="1px")),
+        rx.vstack(rx.text(x.title, size="2", weight="medium"), small(x.about), spacing="0", min_width="0", flex="1"),
+        rx.vstack(rx.text(x.when, size="2", weight="medium", color=rx.cond(x.late, C["red"], "var(--gray-12)"), white_space="nowrap"),
+                  small(x.away, white_space="nowrap", color=rx.cond(x.late, C["red"], "var(--gray-10)")), spacing="0", align="end"),
+        on_click=S.open_item(x.kind, x.id))
+
+
+def chip(o: Opp, icon: str, colour) -> rx.Component:
+    return rx.hstack(rx.icon(icon, size=13, color=colour, flex_shrink="0"), rx.text(o.name, size="1", truncate=True), align="center",
+                     spacing="2", padding="5px 11px", border_radius="999px", background="var(--gray-a3)", cursor="pointer", max_width="100%",
+                     _hover={"background": "var(--gray-a4)"}, on_click=S.open_opp(o.id))
+
+
+def aside(title, note: str, found, icon: str, colour) -> rx.Component:
+    return rx.cond(found.length() > 0, rx.vstack(
+        rx.text(title, size="2", weight="bold", color=colour), small(note),
+        rx.hstack(rx.foreach(found, lambda o: chip(o, icon, colour)), spacing="2", wrap="wrap", width="100%"), spacing="2", width="100%"))
+
+
+def top() -> rx.Component:
+    return card(rx.grid(
+        rx.vstack(
+            rx.text("Next 30 days", size="5", weight="bold", padding_x="10px"),
+            rx.cond(S.items.length() > 0, rx.vstack(rx.foreach(S.items, item), spacing="0", width="100%"),
+                    rx.text("Nothing with a date. Give an application your own day and it shows here.", size="2", color="var(--gray-10)",
+                            padding_x="10px")),
+            spacing="2", width="100%", min_width="0"),
+        rx.cond((S.missed.length() > 0) | (S.undated.length() > 0), rx.vstack(
+            aside(S.missed.length().to_string() + rx.cond(S.missed.length() == 1, " deadline passed", " deadlines passed"),
+                  "Still open here: close them, or correct the date", S.missed, "circle-alert", C["red"]),
+            aside(S.undated_count.to_string() + " to apply, without your own day", "When do you want to send them? The nearest ones:", S.undated,
+                  "calendar-plus", C["amber"]),
+            spacing="4", width="100%", min_width="0")),
+        grid_template_columns=rx.breakpoints(initial="1fr", md="3fr 2fr"), gap="var(--space-5)", width="100%"),
+        width="100%", border_top=f"3px solid {PEACH}")
+
+
+# ── the three tiles ───────────────────────────────────────────────────────
+
+def tile(view: str, icon: str, colour: str, label: str, value, note) -> rx.Component:
+    chosen = S.view == view
+    return rx.box(rx.vstack(
+        rx.hstack(rx.box(rx.icon(icon, size=15, color=colour), class_name="pa-wide", flex_shrink="0"),
+                  rx.text(label, size="2", weight="medium", color=rx.cond(chosen, "var(--gray-12)", "var(--gray-11)")),
+                  align="center", spacing="2", width="100%"),
+        rx.hstack(rx.text(value, size="5", weight="bold", line_height="1"), small(note, white_space="nowrap"), align="baseline", spacing="2",
+                  wrap="wrap", row_gap="4px"), spacing="2", min_width="0", width="100%"),
+        class_name="pa-tile", on_click=S.show(view), id=f"pa-view-{view}", role="tab", custom_attrs={"aria-selected": chosen}, cursor="pointer",
+        padding="12px 14px", border_radius="var(--radius-4)", background=rx.cond(chosen, colour + "1c", "transparent"), border="1px solid",
+        border_color=rx.cond(chosen, colour, C["line"]), _hover={"border_color": colour}, transition="border-color 120ms, background 120ms")
+
+
+def tiles() -> rx.Component:
+    return rx.grid(
+        tile("apply", "send", PEACH, "Applications", S.open_count, S.to_apply.to_string() + " to apply"),
+        tile("people", "users", C["azure"], "People", S.people_count, rx.cond(S.to_write > 0, S.to_write.to_string() + " to write to", "")),
+        tile("orgs", "building-2", C["teal"], "Organizations", S.org_count, ""),
+        columns="3", width="100%", role="tablist", class_name="pa-tiles", gap="12px")
+
+
+# ── applications ──────────────────────────────────────────────────────────
+
+def kinds() -> rx.Component:
+    def one(k: Kind) -> rx.Component:
+        on = S.kind == k.key
+        return rx.hstack(rx.box(width="8px", height="8px", border_radius="50%", background=k.colour), rx.text(k.label, size="2"), small(k.count),
+                         align="center", spacing="2", padding="6px 14px", border_radius="999px", cursor="pointer", border="1px solid",
+                         border_color=rx.cond(on, k.colour, C["line"]), background=rx.cond(on, "var(--gray-a3)", "transparent"),
+                         on_click=S.pick_kind(k.key))
+    return rx.hstack(rx.foreach(S.kinds, one), spacing="2", wrap="wrap")
+
+
+def month(m: Month) -> rx.Component:
+    def mark(o: Opp) -> rx.Component:
+        return rx.hstack(rx.box(width="3px", height="22px", border_radius="2px", background=o.kind_colour, flex_shrink="0"),
+                         rx.vstack(rx.text(o.org_short, size="1", line_height="1.2"),
+                                   small(o.kind, line_height="1.2"), spacing="0", min_width="0"),
+                         align="center", spacing="2", padding="5px 7px", border_radius="6px", background="var(--gray-a3)", cursor="pointer", width="100%",
+                         title=o.name + ": " + o.date_label, _hover={"background": "var(--gray-a4)"}, on_click=S.open_opp(o.id))
+    return rx.vstack(
+        rx.hstack(rx.text(m.label, size="1", weight=rx.cond(m.now, "bold", "regular"), color=rx.cond(m.now, PEACH, "var(--gray-11)")),
+                  small(m.year), spacing="1"),
+        rx.box(width="100%", height="2px", background=rx.cond(m.now, PEACH, C["line"])),
+        rx.foreach(m.opps, mark), spacing="2", flex="1 0 112px", min_width="112px")
+
+
+def opp_line(o: Opp) -> rx.Component:
+    return line(
+        rx.box(width="3px", height="34px", border_radius="2px", background=o.kind_colour, flex_shrink="0"),
+        rx.vstack(rx.text(o.name, size="2", weight="medium", line_height="1.3"),
+                  rx.hstack(small(o.kind, color=o.kind_colour), rx.cond(o.place != "", small(rx.cond(o.flag != "", o.flag + " ", "") + o.place)),
+                            rx.cond(o.next != "", small("Next: " + o.next)), column_gap="10px", row_gap="0", wrap="wrap"),
+                  spacing="0", min_width="0", flex="1"),
+        rx.cond(o.tasks > 0, small((o.tasks - o.left).to_string() + "/" + o.tasks.to_string(), title="Tasks done", white_space="nowrap")),
+        rx.cond(o.fit == "High", rx.icon("star", size=13, color=C["amber"], fill=C["amber"], flex_shrink="0", title="A high fit")),
+        rx.vstack(
+            rx.cond(o.missed, rx.text("passed " + o.deadline_label, size="1", color=C["red"], white_space="nowrap"),
+                    rx.cond(o.date != "", rx.text(o.date_label, size="2", white_space="nowrap", color=rx.cond(o.late, C["red"], rx.cond(o.soon, C["amber"], "var(--gray-12)"))),
+                            small(rx.cond(o.applied != "", "sent " + o.applied, "no date"), white_space="nowrap"))),
+            rx.cond((o.date != "") & ~o.missed, small(rx.cond(o.yours, "your day", "deadline"), white_space="nowrap")),
+            spacing="0", align="end", flex_shrink="0"),
+        on_click=S.open_opp(o.id))
+
+
+def stage(g: OppGroup) -> rx.Component:
+    return card(rx.vstack(
+        rx.hstack(rx.box(width="9px", height="9px", border_radius="50%", background=g.colour), rx.text(g.title, size="3", weight="bold"),
+                  small(g.opps.length()), align="center", spacing="2", padding_x="10px"),
+        rx.vstack(rx.foreach(g.opps, opp_line), spacing="0", width="100%"), spacing="2", width="100%"), padding="14px 10px", min_width="0")
+
+
+def sent() -> rx.Component:
+    def way(w: Way) -> rx.Component:
+        return rx.hstack(
+            rx.text(w.label, size="1", width="74px", flex_shrink="0", color="var(--gray-11)"),
+            rx.box(rx.box(width=w.width, height="14px", background="var(--gray-a4)", border_radius="4px", min_width="3px"),
+                   rx.box(width=w.part, height="14px", background=soft(PEACH, "b0"), border_radius="4px", position="absolute", top="0", left="0"),
+                   position="relative", flex="1", min_width="0"),
+            small(w.answers.to_string() + " of " + w.sent.to_string(), width="62px", text_align="right", flex_shrink="0"),
+            align="center", spacing="3", width="100%")
+
+    def number(value, text: str) -> rx.Component:
+        return rx.vstack(rx.text(value, size="6", weight="bold", line_height="1"), small(text), spacing="1")
+    return rx.cond(S.sent > 0, card(rx.vstack(
+        rx.hstack(rx.text("What came of the ones you sent", size="3", weight="bold")),
+        rx.hstack(number(S.sent, "sent"), number(S.answers, "answers"), number(S.offers, "offers"), spacing="6"),
+        rx.vstack(rx.foreach(S.ways, way), spacing="2", width="100%"),
+        small("Orange: the ones that got an answer, also a no"), spacing="4", width="100%"), width="100%"))
+
+
+def applications() -> rx.Component:
+    return rx.vstack(
+        kinds(),
+        card(rx.hstack(rx.foreach(S.months, month), spacing="2", align="start", width="100%", overflow_x="auto"), width="100%", padding="14px 16px"),
+        rx.foreach(S.stages, stage), sent(), spacing="4", width="100%", align="stretch")
+
+
+# ── people and organizations ──────────────────────────────────────────────
+
+def face(p) -> rx.Component:
+    return rx.center(rx.text(p.initials, size="1", weight="bold", color=C["azure"]), width="34px", height="34px", border_radius="50%",
+                     background=soft(C["azure"], "22"), flex_shrink="0")
+
+
+def person(p: Person) -> rx.Component:
+    return line(
+        face(p),
+        rx.vstack(rx.text(p.name, size="2", weight="medium", truncate=True, width="100%"),
+                  rx.cond(p.task != "", small(p.task, color=rx.cond(p.task_late, C["red"], C["amber"])),
+                          rx.cond(p.helps.length() > 0, small("Could help with " + p.helps[0]),
+                                  small(rx.cond(p.org != "", p.org, p.role), truncate=True, width="100%"))),
+                  spacing="0", min_width="0", flex="1"),
+        small(rx.cond(p.task_when != "", p.task_when, p.last), white_space="nowrap", color=rx.cond(p.quiet, C["amber"], "var(--gray-10)")),
+        on_click=S.open_person(p.id))
+
+
+def group_card(title, count, body) -> rx.Component:
+    return card(rx.vstack(rx.hstack(rx.text(title, size="3", weight="bold"), small(count), align="center", spacing="2", padding_x="10px"),
+                          rx.grid(body, grid_template_columns="repeat(auto-fill, minmax(min(100%, 300px), 1fr))", width="100%", column_gap="12px"),
+                          spacing="2", width="100%"), padding="14px 10px", width="100%")
+
+
+def people() -> rx.Component:
+    def one(g: PeopleGroup) -> rx.Component:
+        return group_card(g.title, g.people.length(), rx.foreach(g.people, person))
+    return rx.vstack(rx.foreach(S.people_groups, one), small("Orange date: someone you know, and more than three months without a word"),
+                     spacing="4", width="100%", align="stretch")
+
+
+def org(x: Org) -> rx.Component:
+    return line(
+        rx.cond(x.flag != "", rx.text(x.flag, font_size="22px", line_height="1", flex_shrink="0"),
+                rx.icon("building-2", size=18, color="var(--gray-9)", flex_shrink="0", margin_x="2px")),
+        rx.vstack(rx.text(x.name, size="2", weight="medium", truncate=True, width="100%"),
+                  rx.hstack(
+                      rx.cond(x.open > 0, small(x.open.to_string() + " open", color=PEACH)),
+                      rx.cond(x.sent > 0, small(x.sent.to_string() + " sent, " + x.history, color=rx.cond(x.won, C["green"], "var(--gray-10)"))),
+                      rx.cond(x.people.length() > 0, small("you know " + x.people.length().to_string(), color=C["azure"])),
+                      rx.cond((x.open == 0) & (x.sent == 0) & (x.people.length() == 0), small(x.kind)),
+                      column_gap="10px", row_gap="0", wrap="wrap"), spacing="0", min_width="0", flex="1"),
+        on_click=S.open_org(x.id))
+
+
+def organizations() -> rx.Component:
+    def one(g: OrgGroup) -> rx.Component:
+        return group_card(g.title, g.orgs.length(), rx.foreach(g.orgs, org))
+    return rx.vstack(rx.foreach(S.org_groups, one), spacing="4", width="100%", align="stretch")
+
+
+# ── the windows ───────────────────────────────────────────────────────────
+
+def label(text: str) -> rx.Component:
+    return rx.text(text, size="1", color="var(--gray-11)")
+
+
+def window_head(title, sub, url) -> rx.Component:
+    return rx.hstack(
+        rx.vstack(rx.dialog.title(title, size="5", margin="0", line_height="1.25"), sub, spacing="1", min_width="0", flex="1"),
+        rx.cond(url != "", rx.link(rx.icon("external-link", size=15), href=url, is_external=True, color="var(--gray-11)",
+                                   title="Open in Notion", display="flex", padding_top="4px")),
+        rx.dialog.close(rx.icon_button(rx.icon("x", size=17), variant="ghost", color_scheme="gray", aria_label="Close")),
+        align="start", spacing="4", width="100%")
+
+
+def todo_line(t: Todo) -> rx.Component:
+    return rx.hstack(
+        box(t.done, S.tick(t.id, ~t.done)),
+        rx.text(t.title, size="2", flex="1", min_width="0", color=rx.cond(t.done, "var(--gray-9)", "var(--gray-12)"),
+                text_decoration=rx.cond(t.done, "line-through", "none")),
+        rx.cond(t.waiting, small("waiting")), small(t.when, color=rx.cond(t.late, C["red"], "var(--gray-10)"), white_space="nowrap"),
+        align="center", spacing="3", width="100%")
+
+
+def tasks(found, who: str, extra=None) -> rx.Component:
+    return rx.vstack(
+        rx.hstack(rx.text("Tasks", size="2", weight="bold"), rx.spacer(), extra or rx.fragment(), width="100%", align="center"),
+        rx.foreach(found, todo_line),
+        rx.form(rx.hstack(
+            rx.input(value=S.new_task, on_change=lambda v: S.set_text("new_task", v), placeholder="Add a task", size="2", flex="1", min_width="0"),
+            rx.input(value=S.new_due, on_change=lambda v: S.set_text("new_due", v), type="date", size="2", width="138px", aria_label="By when"),
+            rx.icon_button(rx.icon("plus", size=15), type="submit", variant="soft", color_scheme="gray", loading=S.busy, aria_label="Add"),
+            spacing="2", width="100%"), on_submit=lambda _: S.add_task(who), width="100%"), spacing="2", width="100%")
+
+
+def stage_buttons() -> rx.Component:
+    def one(key: str, title: str, colour: str, on) -> rx.Component:
+        return rx.el.button(title, type="button", on_click=S.move(key), aria_pressed=on, style={
+            "flex": "1 1 auto", "padding": "8px 10px", "borderRadius": "8px", "cursor": "pointer", "fontSize": "13px", "whiteSpace": "nowrap",
+            "fontWeight": rx.cond(on, "600", "400"), "color": rx.cond(on, colour, "var(--gray-11)"),
+            "background": rx.cond(on, soft(colour, "26"), "var(--gray-a2)"),
+            "border": rx.cond(on, f"1px solid {soft(colour, '80')}", "1px solid transparent")})
+    closed = {"ACCEPTED": C["green"], "DECLINED": C["sand"], "REJECTED": C["red"]}
+    return rx.vstack(
+        rx.hstack(*[one(k, t, c, S.o.stage == k) for k, t, _, c in STAGES], spacing="1", wrap="wrap", width="100%"),
+        rx.hstack(small("Closed:"), *[one(k, t, closed[k], S.o.status == k) for k, t in CLOSED], spacing="1", wrap="wrap", width="100%", align="center"),
+        spacing="2", width="100%")
+
+
+def fact(icon: str, text, show) -> rx.Component:
+    return rx.cond(show, rx.hstack(rx.icon(icon, size=14, color="var(--gray-10)", flex_shrink="0"), rx.text(text, size="2"), align="center", spacing="2"))
+
+
+def opp_window() -> rx.Component:
+    o = S.o
+    return rx.dialog.root(rx.dialog.content(rx.vstack(
+        window_head(o.name, rx.hstack(rx.text(o.kind, size="2", color=o.kind_colour, weight="medium"),
+                                      rx.cond(o.org != "", rx.text(o.org, size="2", color="var(--gray-11)")), column_gap="10px", row_gap="0", wrap="wrap"), o.url),
+        stage_buttons(),
+        rx.grid(
+            rx.vstack(label("I want to send it by"), date_box(o.apply_by, o.id, lambda v, left: S.set_date("Apply By", v, left), width="100%"), spacing="1"),
+            rx.vstack(rx.hstack(label("Official deadline"), rx.cond(o.missed, small("passed", color=C["red"])), spacing="2"),
+                      date_box(o.deadline, o.id + "d", lambda v, left: S.set_date("Deadline", v, left), width="100%"), spacing="1"),
+            columns="2", gap="12px", width="100%"),
+        tasks(S.todo, "", rx.button(rx.icon("list-checks", size=13), "Add the usual ones", size="1", variant="ghost", color_scheme="gray",
+                                    on_click=S.add_checklist, loading=S.busy)),
+        rx.vstack(label("Notes"), rx.text_area(default_value=o.notes, key=o.id + o.notes + "n", on_blur=lambda v: S.set_field("Notes", v), size="2", rows="2",
+                                               width="100%", placeholder="Requirements, referees, what to ask…"), spacing="1", width="100%"),
+        rx.hstack(fact("calendar", "Starts " + o.starts_label, o.starts_label != ""), fact("send", "Sent " + o.applied, o.applied != ""),
+                  fact("banknote", o.pay, o.pay != ""), fact("user", o.people, o.people != ""),
+                  rx.cond(o.link != "", rx.link(rx.hstack(rx.icon("link", size=14), rx.text("Its page", size="2"), spacing="2", align="center"),
+                                                href=o.link, is_external=True, color=PEACH)), column_gap="18px", row_gap="6px", wrap="wrap"),
+        spacing="4", width="100%"), max_width="580px", background=C["box"], on_open_auto_focus=rx.prevent_default),
+        open=S.opp_open, on_open_change=S.set_opp_open)
+
+
+def person_window() -> rx.Component:
+    p = S.p
+
+    def talk(t: Talk) -> rx.Component:
+        return rx.hstack(rx.text(t.title, size="2", flex="1", min_width="0"), small(t.when, white_space="nowrap"), width="100%", align="center")
+    return rx.dialog.root(rx.dialog.content(rx.vstack(
+        window_head(p.name, rx.text(p.role + rx.cond((p.role != "") & (p.org != ""), ", ", "") + p.org, size="2", color="var(--gray-11)"), p.url),
+        rx.cond(p.summary != "", rx.text(p.summary, size="2")),
+        rx.hstack(fact("clock", "Last contact " + p.last, p.last != ""), fact("handshake", p.how, p.how != ""),
+                  rx.cond(p.email != "", rx.link(rx.hstack(rx.icon("mail", size=14), rx.text(p.email, size="2"), spacing="2", align="center"),
+                                                 href="mailto:" + p.email, color=C["azure"])), column_gap="18px", row_gap="6px", wrap="wrap"),
+        rx.cond(p.helps.length() > 0, rx.vstack(rx.text("Could help with", size="2", weight="bold"), rx.foreach(p.helps, lambda h: rx.text(
+            h, size="2", color=PEACH, cursor="pointer", _hover={"text_decoration": "underline"}, on_click=S.open_opp_named(h))), spacing="1", width="100%")),
+        tasks(S.p_todo, "person"),
+        rx.cond(p.talks.length() > 0, rx.vstack(rx.text("You and them", size="2", weight="bold"), rx.foreach(p.talks, talk), spacing="2", width="100%")),
+        spacing="4", width="100%"), max_width="520px", background=C["box"], on_open_auto_focus=rx.prevent_default),
+        open=S.person_open, on_open_change=S.set_person_open)
+
+
+def org_window() -> rx.Component:
+    g = S.g
+
+    def one(o: Opp) -> rx.Component:
+        return rx.hstack(rx.text(o.name, size="2", flex="1", min_width="0"), pill(o.stage_label, o.colour), align="center", spacing="3", width="100%",
+                         cursor="pointer", padding="6px 8px", border_radius="8px", _hover={"background": "var(--gray-a3)"}, on_click=S.open_opp(o.id))
+    return rx.dialog.root(rx.dialog.content(rx.vstack(
+        window_head(g.name, rx.text(g.kind + rx.cond(g.place != "", " · " + g.place, ""), size="2", color="var(--gray-11)"), g.url),
+        rx.cond(g.site != "", rx.link(rx.text("Website", size="2"), href=g.site, is_external=True, color=C["teal"])),
+        rx.cond(g.people.length() > 0, rx.vstack(rx.text("Who you know there", size="2", weight="bold"), rx.hstack(rx.foreach(g.people, lambda n: rx.box(
+            rx.text(n, size="2"), padding="5px 12px", border_radius="999px", background="var(--gray-a3)", cursor="pointer",
+            _hover={"background": "var(--gray-a4)"}, on_click=S.open_person_named(n))), spacing="2", wrap="wrap"), spacing="2", width="100%")),
+        rx.cond(g.opps.length() > 0, rx.vstack(rx.text("Your applications", size="2", weight="bold"), rx.vstack(rx.foreach(g.opps, one), spacing="0", width="100%"),
+                                               spacing="2", width="100%"), rx.text("No applications yet", size="2", color="var(--gray-10)")),
+        spacing="4", width="100%"), max_width="540px", background=C["box"], on_open_auto_focus=rx.prevent_default),
+        open=S.org_open, on_open_change=S.set_org_open)
+
+
+def form_window() -> rx.Component:
+    def field(title: str, name: str, value, **kw) -> rx.Component:
+        return rx.vstack(label(title), rx.input(value=value, on_change=lambda v: S.set_text(name, v), width="100%", **kw), spacing="1", width="100%")
+    return rx.dialog.root(rx.dialog.content(
+        rx.dialog.title("New application", size="5"),
+        rx.vstack(
+            field("What", "f_name", S.f_name, size="3", placeholder="MPhil in…, internship at…"),
+            rx.grid(rx.vstack(label("Kind"), rx.select.root(rx.select.trigger(width="100%"), rx.select.content(
+                        *[rx.select.item(t, value=k) for k, t in CATEGORIES.items()]), value=S.f_category,
+                        on_change=lambda v: S.set_text("f_category", v)), spacing="1"),
+                    field("Where", "f_org", S.f_org, placeholder="Organization", list="pa-orgs"),
+                    field("I want to send it by", "f_apply_by", S.f_apply_by, type="date"), field("Official deadline", "f_deadline", S.f_deadline, type="date"),
+                    columns="2", gap="12px", width="100%"),
+            field("Link", "f_link", S.f_link, placeholder="https://"), field("Notes", "f_notes", S.f_notes, placeholder="Requirements, referees…"),
+            spacing="3", width="100%"),
+        rx.hstack(rx.dialog.close(rx.button("Cancel", variant="soft", color_scheme="gray")), rx.spacer(),
+                  rx.button("Save", on_click=S.save_new, loading=S.busy), width="100%", padding_top="16px"),
+        max_width="520px", background=C["box"]), open=S.form_open, on_open_change=S.set_form_open)
+
+
+def network() -> rx.Component:
+    return frame(
+        "network",
+        page_header("network", "What to apply to, and who can help", rx.cond(S.sample, sample_badge()),
+                    rx.button(rx.icon("plus", size=14), "New", size="2", variant="soft", color_scheme="gray", on_click=S.open_form)),
+        rx.cond(S.missing, rx.text("Couldn't find Opportunities in Notion: refresh the app, and share the page with the server", size="2", color=C["amber"])),
+        rx.el.datalist(rx.foreach(S.org_names, lambda x: rx.el.option(value=x)), id="pa-orgs"),
+        top(), tiles(),
+        rx.match(S.view, ("people", people()), ("orgs", organizations()), applications()),
+        opp_window(), person_window(), org_window(), form_window())

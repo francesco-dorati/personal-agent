@@ -208,6 +208,9 @@ class AppState(rx.State):
         needs = {HabitsState: ("habits", "hobbies"), AboutState: ("about",), HobbiesState: ("hobbies", "habits"),
                  ReviewState: ("review",), MoviesState: ("hobbies", "habits"), BooksState: ("hobbies", "habits"),
                  ExperiencesState: ("hobbies",), PlacesState: ("hobbies", "habits")}
+        from .direction_state import DirectionState
+        from .network_state import NetworkState
+        needs |= {NetworkState: ("network",), DirectionState: ("direction", "network")}
         shown = {name: _marks(saved) for name in live.BUNDLES if (saved := live.load_cache(name))}
         missing, done = [], False
         # first what the server already has, which comes at once; then what changed in Notion since

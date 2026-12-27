@@ -1,0 +1,303 @@
+"""Opportunities: what you want to apply to, the people and organizations around it, and the tasks
+it takes. From the Opportunities, People, Organizations, Commitments and Interactions databases.
+Pure functions, tested in tests/."""
+from __future__ import annotations
+
+import datetime as dt
+from collections import Counter
+
+from .countries import flag
+from .hobbies_data import _date, _names, _props, _url
+from .theme import C
+
+DAYS = 30                       # how far the top of the page looks ahead
+QUIET = 90                      # days without contact after which someone you know is worth a message
+# key, title, the statuses it holds (the first is the one the app writes), colour
+STAGES = [("watching", "Watching", ("WATCHING",), C["muted"]), ("to-apply", "To apply", ("TO-APPLY",), C["amber"]),
+          ("applied", "Applied", ("APPLIED", "CONTACTED"), C["azure"]),
+          ("interview", "Interview", ("INTERVIEWING", "IN-CONVERSATION"), C["peach"]),
+          ("offer", "Offer", ("OFFER",), C["green"])]
+CLOSED = [("ACCEPTED", "Accepted"), ("DECLINED", "I said no"), ("REJECTED", "Rejected")]
+STAGE_OF = {status: key for key, _, statuses, _ in STAGES for status in statuses}
+TITLE = {key: title for key, title, _, _ in STAGES}
+COLOUR = {key: colour for key, _, _, colour in STAGES}
+CATEGORIES = {"MPHIL": "MPhil", "PHD": "PhD", "RESEARCH-ASSISTANT": "Research", "INTERNSHIP": "Internship", "JOB": "Job",
+              "PROGRAM": "Program", "COLLABORATION": "Collaboration"}
+CATEGORY_COLOURS = {"MPHIL": C["rose"], "PHD": C["azure"], "RESEARCH-ASSISTANT": C["green"], "INTERNSHIP": C["orange"],
+                    "JOB": C["red"], "PROGRAM": C["amber"], "COLLABORATION": C["sand"]}
+CHANNELS = {"PORTAL": "Website", "COLD-EMAIL": "Cold email", "PLATFORM-MESSAGE": "Message", "REFERRAL": "Referral",
+            "LAB-FORM": "Lab form", "": "Other"}
+ACADEMIC = {"MPHIL", "PHD", "PROGRAM"}
+# what an application usually takes: one tap adds them as tasks
+CHECKLISTS = {True: ["Check the requirements", "Ask the referees", "Get CV and transcripts ready", "Write the statement"],
+              False: ["Adapt the CV", "Look for someone who knows the team", "Write the message"]}
+KNOWN = {"In-Person", "Call", "Collaborated"}
+
+
+def rows(bundle: dict | None, name: str) -> list[dict]:
+    return ((bundle or {}).get("rows", {}) or {}).get(name, []) or []
+
+
+def day(d: dt.date | None, today: dt.date) -> str:
+    """'27 Dec', '15 Jan 2028'."""
+    if d is None:
+        return ""
+    return f"{d.day} {d:%b}" + (f" {d.year}" if abs((d - today).days) > 300 else "")
+
+
+def away(d: dt.date | None, today: dt.date) -> str:
+    """'today', 'in 5 days', '12 days ago', 'in 3 months'."""
+    if d is None:
+        return ""
+    n = (d - today).days
+    if n in (-1, 0, 1):
+        return {-1: "yesterday", 0: "today", 1: "tomorrow"}[n]
+    size = abs(n)
+    text = f"{size} days" if size < 60 else f"{round(size / 30.4)} months" if size < 700 else f"{round(size / 365)} years"
+    return f"in {text}" if n > 0 else f"{text} ago"
+
+
+def _word(value) -> str:
+    return str(value or "").replace("-", " ").capitalize()
+
+
+def short(name: str) -> str:
+    """'HKU (University of Hong Kong)' → 'HKU', but 'HKUST (Guangzhou)' stays."""
+    head, _, rest = name.partition(" (")
+    return head if len(rest) > 14 else name
+
+
+def _key(r: dict) -> str:
+    return r.get("page_id") or r.get("id") or ""
+
+
+def tasks(bundle: dict | None, today: dt.date) -> list[dict]:
+    """Every commitment: open ones first, by date; then the done ones."""
+    out = []
+    for r in rows(bundle, "Commitments"):
+        p = _props(r)
+        due, status = _date(p.get("Due")), str(p.get("Status") or "OPEN").upper()
+        if status == "DROPPED":
+            continue
+        out.append({"id": _key(r), "title": r.get("title") or "Untitled", "url": _url(r), "done": status == "DONE",
+                    "waiting": status == "WAITING", "due": due.isoformat() if due else "", "when": day(due, today),
+                    "late": bool(due and due < today and status != "DONE"), "high": p.get("Importance") == "HIGH",
+                    "opps": _names(p.get("Opportunities")), "people": _names(p.get("People"))})
+    out.sort(key=lambda t: (t["done"], t["due"] or "9999", t["title"].lower()))
+    return out
+
+
+def opportunities(bundle: dict | None, today: dt.date | None = None) -> list[dict]:
+    """All of them, open and closed. An open one's `date` is the day you chose, or else the deadline."""
+    today = today or dt.date.today()
+    todo = tasks(bundle, today)
+    out = []
+    for r in rows(bundle, "Opportunities"):
+        p, title = _props(r), r.get("title") or "Untitled"
+        status = str(p.get("Status") or "WATCHING").upper()
+        stage = STAGE_OF.get(status, "")
+        deadline, mine, starts = _date(p.get("Deadline")), _date(p.get("Apply By")), _date(p.get("Start Date"))
+        to_send = stage in ("watching", "to-apply")
+        date = (mine or deadline) if to_send else None
+        category = str(p.get("Category") or "")
+        its = [t for t in todo if title in t["opps"]]
+        country = _names(p.get("Country"))
+        out.append({
+            "id": _key(r), "name": title, "url": _url(r), "status": status, "stage": stage,
+            "stage_label": TITLE.get(stage) or dict(CLOSED).get(status, _word(status)), "colour": COLOUR.get(stage, C["faint"]),
+            "category": category, "kind": CATEGORIES.get(category, _word(category)),
+            "kind_colour": CATEGORY_COLOURS.get(category, C["muted"]),
+            "orgs": _names(p.get("Organizations")), "org": ", ".join(_names(p.get("Organizations"))), "org_short": short((_names(p.get("Organizations")) or [title])[0]),
+            "place": ", ".join(country), "flag": flag(country[0]) if len(country) == 1 else "",
+            "deadline": deadline.isoformat() if deadline else "", "deadline_label": day(deadline, today),
+            "apply_by": mine.isoformat() if mine else "",
+            "date": date.isoformat() if date else "", "date_label": day(date, today), "away": away(date, today),
+            "yours": bool(mine), "missed": bool(to_send and deadline and deadline < today),
+            "late": bool(to_send and date and date < today), "soon": bool(date and 0 <= (date - today).days <= DAYS),
+            "starts": starts.isoformat() if starts and starts > today else "",
+            "starts_label": f"{starts:%b %Y}" if starts and starts > today else "",
+            "applied": day(_date(p.get("Applied On")), today), "applied_on": str((_date(p.get("Applied On")) or "")),
+            "channel": str(p.get("Channel") or ""), "ended": str(p.get("Ended At") or ""),
+            "fit": _word(p.get("Fit")), "pay": "" if str(p.get("Gross Pay") or "").lower() == "none" else str(p.get("Gross Pay") or ""),
+            "notes": str(p.get("Notes") or ""), "link": str(p.get("Link") or ""),
+            "people": ", ".join(_names(p.get("People"))), "questions": _names(p.get("Open Questions")),
+            "left": sum(not t["done"] for t in its), "tasks": len(its),
+            "next": next((t["title"] for t in its if not t["done"]), "")})
+    out.sort(key=lambda o: (o["date"] or "9999", o["name"].lower()))
+    return out
+
+
+def ahead(bundle: dict | None, today: dt.date | None = None) -> dict:
+    """The top of the page. `items`: what to do in the next 30 days, what's late first: tasks for an open
+    application or for a person, and applications to send. `missed`: deadlines that passed without you
+    applying. `undated`: to apply, with no day of your own."""
+    today = today or dt.date.today()
+    opps = [o for o in opportunities(bundle, today) if o["stage"]]
+    open_ones, limit = {o["name"] for o in opps}, (today + dt.timedelta(days=DAYS)).isoformat()
+    near = {o["name"] for o in opps if o["date"] and o["date"] <= limit}
+    items = []
+    for t in tasks(bundle, today):
+        if t["done"] or (t["due"] and t["due"] > limit) or not (open_ones & set(t["opps"]) or (t["people"] and not t["opps"])):
+            continue
+        if not t["due"] and t["opps"] and not near & set(t["opps"]):
+            continue                                # no date, for something that isn't near: it waits in its window
+        about = ", ".join(o for o in t["opps"] if o in open_ones) or ", ".join(t["people"])
+        items.append({"kind": "task", "id": t["id"], "title": t["title"], "about": about, "date": t["due"],
+                      "when": t["when"] or "no date", "away": away(_date(t["due"]), today) if t["due"] else "", "late": t["late"]})
+    for o in opps:
+        if o["date"] and o["date"] <= limit and not o["missed"]:
+            verb = "Send" if o["stage"] == "to-apply" else "Decide on"
+            items.append({"kind": "send", "id": o["id"], "title": f"{verb} {o['name']}", "date": o["date"], "when": o["date_label"],
+                          "about": "the day you chose" if o["yours"] else "official deadline", "away": o["away"], "late": o["late"]})
+    items.sort(key=lambda x: (x["date"] or "9999", x["kind"]))
+    return {"items": items, "missed": [o for o in opps if o["missed"]],
+            "undated": [o for o in opps if o["stage"] == "to-apply" and not o["apply_by"] and not o["missed"]]}
+
+
+def road(opps: list[dict], today: dt.date | None = None, months: int = 12) -> list[dict]:
+    """The coming months, each with the open applications whose date falls in it."""
+    today = today or dt.date.today()
+    out = []
+    for i in range(months):
+        year, month = divmod(today.year * 12 + today.month - 1 + i, 12)
+        key = f"{year}-{month + 1:02d}"
+        out.append({"label": f"{dt.date(year, month + 1, 1):%b}", "year": str(year) if i == 0 or month == 0 else "", "now": i == 0,
+                    "opps": [o for o in opps if o["date"][:7] == key and not o["missed"]]})
+    while len(out) > 6 and not out[-1]["opps"]:
+        out.pop()
+    return out
+
+
+def groups(opps: list[dict], category: str = "") -> list[dict]:
+    """The open ones by stage, the furthest along first."""
+    out = []
+    for key, title, _, colour in reversed(STAGES):
+        found = [o for o in opps if o["stage"] == key and category in ("", o["category"])]
+        if found:
+            out.append({"key": key, "title": title, "colour": colour, "opps": found})
+    return out
+
+
+def categories(opps: list[dict]) -> list[dict]:
+    n = Counter(o["category"] for o in opps if o["stage"] and o["category"])
+    return [{"key": k, "label": CATEGORIES.get(k, _word(k)), "count": c, "colour": CATEGORY_COLOURS.get(k, C["muted"])}
+            for k, c in n.most_common()]
+
+
+def past(opps: list[dict]) -> dict:
+    """What came of the ones you sent, by the way you sent them."""
+    def answered(o):
+        return o["ended"] != "NO-REPLY" and (o["ended"] != "" or o["status"] in ("OFFER", "ACCEPTED", "DECLINED"))
+
+    def offer(o):
+        return o["status"] in ("OFFER", "ACCEPTED", "DECLINED") or o["ended"] == "AFTER-OFFER"
+    sent = [o for o in opps if o["applied_on"]]
+    by: dict[str, list[dict]] = {}
+    for o in sent:
+        by.setdefault(o["channel"], []).append(o)
+    most = max((len(v) for v in by.values()), default=1)
+    ways = [{"label": CHANNELS.get(k, _word(k)), "sent": len(v), "answers": sum(map(answered, v)), "offers": sum(map(offer, v)),
+             "width": f"{100 * len(v) / most:.0f}%", "part": f"{100 * sum(map(answered, v)) / most:.0f}%"}
+            for k, v in sorted(by.items(), key=lambda kv: -len(kv[1]))]
+    return {"sent": len(sent), "answers": sum(map(answered, sent)), "offers": sum(map(offer, sent)), "ways": ways}
+
+
+# ── people and organizations ──────────────────────────────────────────────
+
+def people(bundle: dict | None, today: dt.date | None = None) -> list[dict]:
+    """In groups: who to write to, who could help with something open, everyone else."""
+    today = today or dt.date.today()
+    opps = [o for o in opportunities(bundle, today) if o["stage"]]
+    todo = [t for t in tasks(bundle, today) if not t["done"]]
+    found: dict[str, list[dict]] = {"write": [], "help": [], "others": []}
+    for r in rows(bundle, "People"):
+        p, name = _props(r), r.get("title") or "Untitled"
+        orgs, linked = _names(p.get("Organization")), _names(p.get("Opportunities"))
+        talks = sorted(((_date(_props(i).get("Date")), i) for i in rows(bundle, "Interactions")
+                        if name in _names(_props(i).get("People"))), key=lambda x: x[0] or dt.date.min, reverse=True)
+        last = max(filter(None, [_date(p.get("Last Contact")), *(d for d, _ in talks if d and d <= today)]), default=None)
+        mine = [t for t in todo if name in t["people"]]
+        direct = [o for o in opps if o["name"] in linked or name in o["people"].split(", ")]
+        near = [o for o in opps if o not in direct and set(o["orgs"]) & set(orgs)]
+        one = {"id": _key(r), "name": name, "url": _url(r), "role": str(p.get("Title") or p.get("Relationship") or ""),
+               "org": ", ".join(orgs), "email": str(p.get("E-Mail") or ""), "summary": str(p.get("Summary") or ""),
+               "initials": "".join(w[0] for w in name.split()[:2]).upper(), "how": str(p.get("Familiarity") or "").replace("-", " "),
+               "last": away(last, today), "last_iso": last.isoformat() if last else "",
+               "quiet": bool(last and (today - last).days > QUIET and p.get("Familiarity") in KNOWN),
+               "task": mine[0]["title"] if mine else "", "task_when": mine[0]["when"] if mine else "",
+               "task_late": bool(mine and mine[0]["late"]),
+               "helps": [o["name"] for o in direct + near], "direct": bool(direct),
+               "talks": [{"title": i.get("title") or "Untitled", "when": day(d, today), "url": _url(i)} for d, i in talks]}
+        found["write" if mine else "help" if direct or near else "others"].append(one)
+    found["write"].sort(key=lambda x: (x["task_when"] == "", x["name"]))
+    found["help"].sort(key=lambda x: (not x["direct"], x["name"]))
+    found["others"].sort(key=lambda x: x["last_iso"], reverse=True)
+    titles = {"write": "To write to", "help": "Could help with an open application", "others": "Everyone else"}
+    return [{"key": k, "title": titles[k], "people": v} for k, v in found.items() if v]
+
+
+def organizations(bundle: dict | None, today: dt.date | None = None) -> list[dict]:
+    """In groups: with something open, where you've worked, targets, and the ones from before."""
+    today = today or dt.date.today()
+    opps, known = opportunities(bundle, today), rows(bundle, "People")
+    found: dict[str, list[dict]] = {"open": [], "yours": [], "target": [], "before": []}
+    for r in rows(bundle, "Organizations"):
+        p, name = _props(r), r.get("title") or "Untitled"
+        its = [o for o in opps if name in o["orgs"]]
+        live = [o for o in its if o["stage"]]
+        sent = [o for o in its if o["applied_on"]]
+        relation, country = str(p.get("Relationship") or "").upper(), _names(p.get("Country"))
+        won = [o for o in its if o["status"] in ("ACCEPTED", "DECLINED") or o["ended"] == "AFTER-OFFER"]
+        said = sum(o["ended"] not in ("", "NO-REPLY") for o in sent)
+        found["open" if live else "yours" if relation in ("CURRENT", "WORKED-WITH") else "target" if relation == "TARGET" and not sent
+              else "before"].append({
+                  "id": _key(r), "name": name, "url": _url(r), "kind": _word(p.get("Category")), "site": str(p.get("Website") or ""),
+                  "flag": flag(country[0]) if len(country) == 1 else "", "place": ", ".join(country), "open": len(live),
+                  "sent": len(sent), "history": ("an offer" if won else "an answer" if said else "no answer") if sent else "",
+                  "won": bool(won), "people": [x.get("title") or "" for x in known if name in _names(_props(x).get("Organization"))],
+                  "opps": live + [o for o in its if not o["stage"]]})
+    for v in found.values():
+        v.sort(key=lambda x: (-x["open"], -x["sent"], x["name"].lower()))
+    titles = {"open": "Something open", "yours": "Where you work or worked", "target": "Where you'd like to be", "before": "From before"}
+    return [{"key": k, "title": titles[k], "orgs": v} for k, v in found.items() if v]
+
+
+# ── changes ───────────────────────────────────────────────────────────────
+
+def move(item: str, stage: str, applied_on: str, today: dt.date) -> dict:
+    """To another stage, or closed (a status). Sending one notes the day."""
+    status = next((s[0] for key, _, s, _ in STAGES if key == stage), stage)
+    return {"operation": "UPDATE", "database": "Opportunities", "item": item,
+            "properties": {"Status": status} | ({"Applied On": today.isoformat()} if status == "APPLIED" and not applied_on else {})}
+
+
+def typed(value: str, left: bool) -> bool:
+    """A date box reports every key: is this one a date to save? Half-typed years are not, and an
+    empty box counts only once you've left it."""
+    return left if not value else value >= "2000"
+
+
+def new_task(title: str, due: str = "", opp: str = "", person: str = "") -> dict:
+    props = {"Name": title.strip(), "Status": "OPEN", "Kind": "FOLLOW-UP" if person else "TASK", "Importance": "NORMAL", "Due": due,
+             "Opportunities": [opp] if opp else "", "People": [person] if person else ""}
+    return {"operation": "CREATE", "database": "Commitments", "properties": {k: v for k, v in props.items() if v}}
+
+
+def checklist(o: dict, have: list[str]) -> list[dict]:
+    """The usual tasks, without the ones it has. The name says for what, as they also show elsewhere."""
+    return [new_task(f"{t}: {o['name']}", opp=o["id"]) for t in CHECKLISTS[o["category"] in ACADEMIC]
+            if not any(h.lower().startswith(t.lower()) for h in have)]
+
+
+def add(form: dict, orgs: list[str]) -> list[dict]:
+    """A new opportunity, with its organization if you don't have it yet."""
+    out: list[dict] = []
+    org = form.get("org", "").strip()
+    link = next((o for o in orgs if o.lower() == org.lower()), "")
+    if org and not link:
+        out.append({"operation": "CREATE", "database": "Organizations", "properties": {"Name": org, "Relationship": "TARGET"}})
+        link = "$1"
+    props = {"Name": form["name"].strip(), "Category": form.get("category", ""), "Status": "TO-APPLY",
+             "Organizations": [link] if link else "", "Deadline": form.get("deadline", ""), "Apply By": form.get("apply_by", ""),
+             "Link": form.get("link", "").strip(), "Notes": form.get("notes", "").strip()}
+    return [*out, {"operation": "CREATE", "database": "Opportunities", "properties": {k: v for k, v in props.items() if v}}]

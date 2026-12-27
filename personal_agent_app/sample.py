@@ -261,6 +261,77 @@ def hobbies_bundle(today: dt.date | None = None) -> dict:
                      "People": [row(62, "Sam Lee")]}}
 
 
+# ── Opportunities and Direction ────────────────────────────────────────────
+
+def _rows(prefix: str, today: dt.date, items: list[tuple]) -> list[dict]:
+    return [{"id": f"{prefix}-{i}", "page_id": f"sample-{prefix.lower()}-{i}", "title": title, "last_edited": "", "icon": None,
+             "properties": props} for i, (title, props) in enumerate(items, 1)]
+
+
+def network_bundle(today: dt.date | None = None) -> dict:
+    """Invented applications, people, organizations and tasks."""
+    today = today or dt.date.today()
+
+    def on(days):
+        return {"start": (today + dt.timedelta(days=days)).isoformat(), "end": None}
+    opps = [
+        ("MPhil Design Engineering - Northbridge", {
+            "Status": "TO-APPLY", "Category": "MPHIL", "Deadline": on(64), "Apply By": on(16), "Start Date": on(250), "Fit": "HIGH",
+            "Organizations": ["Northbridge University"], "Country": ["Norway"], "Notes": "Rolling, two referees",
+            "Open Questions": ["Study more or start working"]}),
+        ("PhD Soft Robotics - Lakeside", {"Status": "TO-APPLY", "Category": "PHD", "Deadline": on(96), "Start Date": on(270),
+                                          "Organizations": ["Lakeside Institute"], "Country": ["Canada"]}),
+        ("MPhil Interaction - Harbour College", {"Status": "WATCHING", "Category": "MPHIL", "Deadline": on(150),
+                                                 "Organizations": ["Harbour College"], "Country": ["Portugal"]}),
+        ("Research assistant - Example Lab", {"Status": "INTERVIEWING", "Category": "RESEARCH-ASSISTANT", "Applied On": on(-20),
+                                              "Organizations": ["Example Lab"], "Country": ["Italy"], "People": ["Sam Lee"]}),
+        ("Graduate programme - Fernway", {"Status": "WATCHING", "Category": "JOB", "Deadline": on(-6), "Organizations": ["Fernway"]}),
+        *[(f"Internship {i}", {"Status": "REJECTED", "Category": "INTERNSHIP", "Applied On": on(-200 - i), "Channel": way, "Ended At": end})
+          for i, (way, end) in enumerate([("PORTAL", "NO-REPLY"), ("PORTAL", "CV"), ("PORTAL", "NO-REPLY"), ("COLD-EMAIL", "NO-REPLY"),
+                                          ("REFERRAL", "HR-INTERVIEW")], 1)]]
+    todo = [("Ask the referees", {"Status": "OPEN", "Due": on(4), "Opportunities": ["MPhil Design Engineering - Northbridge"]}),
+            ("Write the statement", {"Status": "OPEN", "Due": on(12), "Opportunities": ["MPhil Design Engineering - Northbridge"]}),
+            ("Get the transcripts", {"Status": "DONE", "Opportunities": ["MPhil Design Engineering - Northbridge"]}),
+            ("Thank Mia for the introduction", {"Status": "OPEN", "Due": on(-2), "People": ["Mia Novak"]})]
+    people = [("Sam Lee", {"Title": "Researcher", "Organization": ["Example Lab"], "Last Contact": on(-12), "Familiarity": "Call"}),
+              ("Mia Novak", {"Title": "Designer", "Organization": ["Fernway"], "Last Contact": on(-140), "Familiarity": "In-Person"}),
+              ("Prof. Leoni", {"Relationship": "Academic", "Last Contact": on(-30), "Familiarity": "Collaborated"})]
+    orgs = [("Northbridge University", {"Category": "UNIVERSITY", "Relationship": "TARGET", "Country": ["Norway"]}),
+            ("Lakeside Institute", {"Category": "INSTITUTE", "Relationship": "TARGET", "Country": ["Canada"]}),
+            ("Harbour College", {"Category": "UNIVERSITY", "Relationship": "TARGET", "Country": ["Portugal"]}),
+            ("Example Lab", {"Category": "INSTITUTE", "Relationship": "CONTACTED", "Country": ["Italy"]}),
+            ("Fernway", {"Category": "COMPANY", "Relationship": "TARGET"})]
+    talks = [("First interview - Example Lab", {"Date": on(-12), "People": ["Sam Lee"], "Type": "INTERVIEW"})]
+    return {"fetched_at": 0, "sample": True, "missing": [], "problems": [], "rows": {
+        "Opportunities": _rows("OPP", today, opps), "Commitments": _rows("COM", today, todo), "People": _rows("PER", today, people),
+        "Organizations": _rows("ORG", today, orgs), "Interactions": _rows("INT", today, talks)}}
+
+
+def direction_bundle(today: dt.date | None = None) -> dict:
+    """Invented decisions, goals and areas."""
+    today = today or dt.date.today()
+
+    def on(days):
+        return {"start": (today + dt.timedelta(days=days)).isoformat(), "end": None}
+    questions = [
+        ("Study more or start working", {"Kind": "DECISION", "Status": "OPEN", "Decide By": on(9), "Options": "an MPhil abroad, a job, a year off",
+                                         "Summary": "What comes after the internship", "Current Leaning": "An MPhil, if it's funded",
+                                         "Depends On": ["Which city to live in"]}),
+        ("Which city to live in", {"Kind": "EXPLORATION", "Status": "EXPLORING", "Options": "by the sea or a big city",
+                                   "Depends On": ["Study more or start working"]}),
+        ("Which topic for the thesis", {"Kind": "DECISION", "Status": "RESOLVED", "Resolution": "Soft grippers", "Resolved On": on(-60),
+                                        "Revisit if": "The lab closes"})]
+    goals = [("Finish the thesis", {"Status": "ACTIVE", "Progress": "ON-TRACK", "Target Date": on(-8), "Review Frequency": "monthly",
+                                    "Last Reviewed": on(-20), "Success Criteria": "Submitted, with the prototype working"}),
+             ("Spanish B2", {"Status": "ACTIVE", "Progress": "ON-TRACK", "Target Date": on(120), "Review Frequency": "monthly",
+                             "Last Reviewed": on(-5), "Habit": ["Learn Spanish"]}),
+             ("Sailing licence", {"Status": "NOT-STARTED"})]
+    areas = [("Internship", {"Status": "ACTIVE", "Period": {"start": on(-80)["start"], "end": on(95)["start"]}}),
+             ("Master's degree", {"Status": "ACTIVE", "Period": {"start": on(-400)["start"], "end": on(210)["start"]}})]
+    return {"fetched_at": 0, "sample": True, "missing": [], "problems": [], "rows": {
+        "Open Questions": _rows("QUEST", today, questions), "Goals": _rows("GOAL", today, goals), "Areas": _rows("AREA", today, areas)}}
+
+
 # ── To review ──────────────────────────────────────────────────────────────
 
 def review_bundle(today: dt.date | None = None) -> dict:

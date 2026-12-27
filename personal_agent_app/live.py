@@ -37,6 +37,8 @@ BUNDLES: dict[str, dict] = {
     "habits": {"rows": ["Habits", "Habit Categories", "Journaling", "Interactions", "Movies"],
                "dated": {"Habits Log": "Date", "Daily Check-In": "Date"}},
     "hobbies": {"rows": ["Hobbies", "Books", "Movies", "Experiences", "Countries", "Cities", "People"]},
+    "network": {"rows": ["Opportunities", "People", "Organizations", "Commitments", "Interactions"]},
+    "direction": {"rows": ["Open Questions", "Goals", "Areas"]},
     # the Assistant Queue: what's waiting (rows, and the server's own preview of each), and
     # what was applied lately
     "review": {"queries": {"pending": {"database": "Assistant Queue", "where": {"Status": "PENDING"}},
@@ -490,9 +492,10 @@ async def save_book(**fields) -> str:
     return await apply(ids)
 
 
-async def save_changes(changes: list[dict], reason: str) -> str:
+async def save_changes(changes: list[dict], reason: str, confirmed: bool = False) -> str:
     """Your own change from a form of this app: proposed, approved and applied at once, because
-    you pressed Save on exactly what the form showed."""
+    you pressed Save on exactly what the form showed. `confirmed`: it closes or moves a goal or a
+    decision, and the form said so."""
     try:
         return await _write("save", {"changes": changes, "reason": reason, **_id()}, "The server refused it")
     except ServerError as err:
@@ -502,7 +505,7 @@ async def save_changes(changes: list[dict], reason: str) -> str:
     ids = queue_ids(text)
     if not ids:
         raise ServerError(text.strip()[:300] or "The server refused it")
-    await approve(ids)
+    await approve(ids, confirmed)
     done = await apply(ids)
     failed = re.search(r"^#\d+ FAILED: (.+)$", done, re.M)
     if failed:
@@ -526,14 +529,14 @@ async def refresh_places() -> None:
         save_cache("hobbies", saved)
 
 
-def patch_row(database: str, item: str, values: dict) -> None:
-    """A change that was just saved in Notion, into the saved hobbies data."""
-    saved = load_cache("hobbies") or {}
+def patch_row(database: str, item: str, values: dict, bundle: str = "hobbies") -> None:
+    """A change that was just made in the app, into the saved data."""
+    saved = load_cache(bundle) or {}
     for row in (saved.get("rows") or {}).get(database, []):
         if item in (row.get("page_id"), row.get("id")):
             row.setdefault("properties", {}).update(values)
             changed_here(saved, database)
-            save_cache("hobbies", saved)
+            save_cache(bundle, saved)
 
 
 async def fill_books() -> str:

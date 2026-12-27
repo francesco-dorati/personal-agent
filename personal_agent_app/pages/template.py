@@ -166,17 +166,6 @@ def area_cards(colour: str) -> rx.Component:
         grid_template_columns="repeat(auto-fit, minmax(min(45%, 150px), 1fr))", gap="var(--space-3)", width="100%")
 
 
-def profile_link() -> rx.Component:
-    """What was the About me tab, whole, from here."""
-    return rx.link(card(rx.hstack(
-        rx.icon("id-card", size=18, color=C["sand"]),
-        rx.vstack(rx.text("About me", size="3", weight="bold"),
-                  rx.text("Who you are, your four directions, priorities, limits, preferences and rules: this part works",
-                          size="2", color="var(--gray-11)"), spacing="0"),
-        rx.spacer(), rx.icon("chevron-right", size=16, color="var(--gray-9)"), align="center", spacing="3", width="100%"),
-        _hover={"border_color": C["sand"]}), href="/about", underline="none", color="var(--gray-12)", width="100%")
-
-
 def template(tab_id: str):
     p, colour = PAGES[tab_id], TAB[tab_id].color
 
@@ -188,6 +177,6 @@ def template(tab_id: str):
         return frame(tab_id,
                      page_header(tab_id, p.question, rx.badge("Template", color_scheme="gray", variant="soft",
                                                               radius="full", size="2")),
-                     *([profile_link()] if tab_id == "direction" else []), *body, ask_box(tab_id, p.ask))
+                     *body, ask_box(tab_id, p.ask))
     page.__name__ = f"{tab_id}_page"
     return page

@@ -1,6 +1,8 @@
 """The frame every page sits in: sidebar on the left, the page on the right."""
 import reflex as rx
 
+from .direction_state import DirectionState
+from .network_state import NetworkState
 from .state import AppState, HabitsState, HobbiesState, ReviewState
 from .theme import C, CONNECTION, TAB, TABS, soft
 
@@ -8,11 +10,11 @@ from .theme import C, CONNECTION, TAB, TABS, soft
 SUBTITLE = {
     "home": "Your day",
     "review": ReviewState.subtitle,
-    "direction": "Where to go",
+    "direction": DirectionState.subtitle,
     "areas": "What you look after",
     "work": "Your job now",
     "hobbies": HobbiesState.subtitle,
-    "network": "Who you know",
+    "network": NetworkState.subtitle,
     "habits": HabitsState.subtitle,
 }
 

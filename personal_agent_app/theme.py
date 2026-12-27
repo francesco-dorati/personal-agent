@@ -28,7 +28,7 @@ TABS = [
     Tab("direction", "Direction", "signpost", C["sand"]),
     Tab("areas", "Areas", "layers", C["orange"]),
     Tab("work", "Work", "briefcase", C["teal"]),
-    Tab("network", "Network", "users", C["peach"]),
+    Tab("network", "Opportunities", "send", C["peach"]),
     Tab("hobbies", "Activities", "compass", C["rose"]),
     Tab("habits", "Tracking", "calendar-check", C["green"]),
 ]

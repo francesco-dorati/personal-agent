@@ -24,19 +24,6 @@ class Page:
     blocks: tuple[Block, ...] = ()
 
 
-DIRECTION = Page(
-    "Where am I going?",
-    ("Help me think this decision through", "Which goal needs me most this month?"),
-    (Block("Decisions to make", "options", "Each open question with its options side by side, which way you lean, "
-           "and by when. The ones close to their date come first.", "Open Questions", 12),
-     Block("Goals on the road", "roadmap", "Every goal on one line of time, up to its target date: on track, late, or "
-           "past its date and waiting for you to close it.", "Goals", 8),
-     Block("What waits on what", "graph", "Which decision has to come before which.", "Open Questions", 4),
-     Block("Is my time going where I say?", "balance", "Each priority, with how many goals, areas and habits work "
-           "towards it. An empty bar is a priority nothing is working on.", "Priorities + Goals + Areas", 7),
-     Block("Already decided", "list", "Past decisions, why, and what would make you look at them again.",
-           "Open Questions (resolved)", 5)))
-
 WORK = Page(
     "How is my job going?",
     ("Write my weekly log from this week", "What did we decide about the direction, and why?"),
@@ -50,20 +37,6 @@ WORK = Page(
      Block("Turning points", "timeline", "When the direction changed, and why.", "Area Logs + Open Questions", 6),
      Block("Who I work with", "people", "Your team, and when you last met each of them.", "People + Interactions", 6),
      Block("What I'm learning", "tags", "Skills from your logs, ready for a CV.", "Area Logs (Skills)", 6)))
-
-NETWORK = Page(
-    "Who do I know, and where?",
-    ("Who could introduce me to someone in that lab?", "Write a follow-up to the last person I met"),
-    (Block("Keep in touch", "checks", "Who to write to: you owe them something, or it's been a long time.",
-           "People + Interactions + Commitments", 5),
-     Block("The map", "graph", "People around the organizations they belong to. Click one to see how you met and what "
-           "came out of it.", "People + Organizations", 7),
-     Block("Organizations", "columns", "Where you've worked, where you applied, and where you'd like to be.",
-           "Organizations + Opportunities", 7),
-     Block("Where they are", "flags", "Your people and organizations by country, linked to Places.",
-           "Organizations + Countries", 5),
-     Block("Meetings and messages", "timeline", "Calls, interviews and events, and what each one led to.",
-           "Interactions", 12)))
 
 # ── Areas: one frame for all of them, and a slot that changes with the kind of area ──
 
@@ -115,4 +88,4 @@ KINDS = (
         Block("Its habits", "heat", "The habits linked to it, day by day.", "Habits Log", 5))),
 )
 
-PAGES = {"direction": DIRECTION, "areas": AREAS, "work": WORK, "network": NETWORK}
+PAGES = {"areas": AREAS, "work": WORK}

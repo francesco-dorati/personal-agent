@@ -1,0 +1,103 @@
+"""Opportunities and Direction: the invented bundles, read the way the pages do."""
+import datetime as dt
+import unittest
+
+from personal_agent_app import direction_data as dd, network_data as nd, sample
+
+TODAY = dt.date(2026, 12, 27)
+
+
+class Opportunities(unittest.TestCase):
+    def setUp(self):
+        self.b = sample.network_bundle(TODAY)
+        self.opps = nd.opportunities(self.b, TODAY)
+        self.one = {o["name"]: o for o in self.opps}
+
+    def test_your_day_comes_before_the_deadline(self):
+        o = self.one["MPhil Design Engineering - Northbridge"]
+        self.assertEqual((o["date"], o["yours"], o["left"], o["tasks"]), ("2027-01-12", True, 2, 3))
+        self.assertFalse(self.one["PhD Soft Robotics - Lakeside"]["yours"])
+
+    def test_next_30_days(self):
+        top = nd.ahead(self.b, TODAY)
+        self.assertEqual([x["title"] for x in top["items"]], ["Thank Mia for the introduction", "Ask the referees", "Write the statement",
+                                                              "Send MPhil Design Engineering - Northbridge"])
+        self.assertTrue(top["items"][0]["late"])
+        self.assertEqual([o["name"] for o in top["missed"]], ["Graduate programme - Fernway"])
+        self.assertEqual([o["name"] for o in top["undated"]], ["PhD Soft Robotics - Lakeside"])
+
+    def test_a_task_for_something_closed_stays_out(self):
+        self.b["rows"]["Commitments"] = [{"title": "Reply", "properties": {"Status": "OPEN", "Opportunities": ["Internship 1"]}}]
+        self.assertEqual([x["kind"] for x in nd.ahead(self.b, TODAY)["items"]], ["send"])
+
+    def test_a_task_without_a_date_waits_until_its_application_is_near(self):
+        for opp, shown in (("PhD Soft Robotics - Lakeside", False), ("MPhil Design Engineering - Northbridge", True)):
+            self.b["rows"]["Commitments"] = [{"title": "Get the CV ready", "properties": {"Status": "OPEN", "Opportunities": [opp]}}]
+            self.assertEqual("Get the CV ready" in [x["title"] for x in nd.ahead(self.b, TODAY)["items"]], shown)
+
+    def test_stages_and_what_came_back(self):
+        self.assertEqual([g["key"] for g in nd.groups(self.opps)], ["interview", "to-apply", "watching"])
+        past = nd.past(self.opps)
+        self.assertEqual((past["sent"], past["answers"], past["offers"]), (6, 2, 0))
+        self.assertEqual(past["ways"][0]["label"], "Website")
+
+    def test_people_and_organizations(self):
+        groups = {g["key"]: [p["name"] for p in g["people"]] for g in nd.people(self.b, TODAY)}
+        self.assertEqual(groups, {"write": ["Mia Novak"], "help": ["Sam Lee"], "others": ["Prof. Leoni"]})
+        self.assertEqual(nd.organizations(self.b, TODAY)[0]["key"], "open")
+
+    def test_changes(self):
+        self.assertEqual(nd.move("x", "applied", "", TODAY)["properties"], {"Status": "APPLIED", "Applied On": "2026-12-27"})
+        self.assertEqual(nd.move("x", "REJECTED", "", TODAY)["properties"], {"Status": "REJECTED"})
+        o = self.one["PhD Soft Robotics - Lakeside"]
+        self.assertEqual(len(nd.checklist(o, ["Ask the referees by Friday"])), 3)
+        new = nd.add({"name": " A ", "org": "New place", "deadline": ""}, ["Fernway"])
+        self.assertEqual([c["database"] for c in new], ["Organizations", "Opportunities"])
+        self.assertNotIn("Deadline", new[1]["properties"])
+        self.assertEqual(len(nd.add({"name": "A", "org": "fernway"}, ["Fernway"])), 1)
+
+    def test_a_half_typed_date_is_not_saved(self):
+        self.assertEqual([nd.typed(*x) for x in (("0002-01-05", False), ("2027-01-05", False), ("", False), ("", True))],
+                         [False, True, False, True])
+
+    def test_nothing_there(self):
+        for b in (None, {}, {"rows": {}}):
+            self.assertEqual((nd.opportunities(b, TODAY), nd.people(b, TODAY), nd.ahead(b, TODAY)["items"]), ([], [], []))
+            self.assertEqual(dd.decisions(b, [], TODAY), {"open": [], "decided": [], "loops": []})
+            dd.paths(b, [], TODAY)
+
+
+class Direction(unittest.TestCase):
+    def setUp(self):
+        self.b = sample.direction_bundle(TODAY)
+        self.opps = nd.opportunities(sample.network_bundle(TODAY), TODAY)
+
+    def test_decisions(self):
+        q = dd.decisions(self.b, self.opps, TODAY)
+        self.assertEqual([x["name"] for x in q["open"]], ["Study more or start working", "Which city to live in"])
+        self.assertEqual(q["open"][0]["options"], ["An MPhil abroad", "A job", "A year off"])
+        self.assertEqual(q["open"][0]["opps"], ["MPhil Design Engineering - Northbridge"])
+        self.assertEqual(q["loops"], [["Study more or start working", "Which city to live in"]])
+        self.assertEqual(q["decided"][0]["answer"], "Soft grippers")
+
+    def test_only_real_loops(self):
+        self.assertEqual(dd.loops({"a": ["b"], "b": ["c"], "c": []}), [])
+        self.assertEqual(dd.loops({"a": ["b"], "b": ["c"], "c": ["a"], "d": ["a"]}), [["a", "b", "c"]])
+
+    def test_goals_that_need_a_look(self):
+        g = dd.goals(self.b, TODAY)
+        self.assertEqual([[x["name"] for x in g[k]] for k in ("attention", "fine", "later")],
+                         [["Finish the thesis"], ["Spanish B2"], ["Sailing licence"]])
+        self.assertTrue(g["attention"][0]["late"])
+
+    def test_the_line_of_time(self):
+        p = dd.paths(self.b, self.opps, TODAY)
+        self.assertEqual([x["title"] for x in p["now"]], ["Internship", "Master's degree"])
+        self.assertEqual(p["next"][0]["title"], "MPhil")
+        self.assertEqual(p["next"][-1]["width"], "0%")
+        for x in p["now"] + p["next"]:
+            self.assertLessEqual(float(x["left"][:-1]) + float(x["width"][:-1]), 100.01)
+
+
+if __name__ == "__main__":
+    unittest.main()
