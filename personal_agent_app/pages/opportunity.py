@@ -6,7 +6,7 @@ from ..layout import card, frame, sample_badge
 from ..network_data import CATEGORIES, PRIORITIES
 from ..network_state import Line, NetworkState, Opp, Section
 from ..theme import C, soft
-from .network import PEACH, date_box, label, org_window, person, person_window, pill, priority_buttons, progress, small, stage_buttons, tasks
+from .network import PEACH, bars, date_box, label, org_window, person, person_window, pill, priority_buttons, progress, small, stage_buttons, tasks
 
 S = NetworkState
 # (a name that opens here comes as ~~Name~~: a Markdown link can't tell an event where it goes)
@@ -28,8 +28,9 @@ def head() -> rx.Component:
                 color="var(--gray-11)", underline="none", _hover={"color": PEACH}),
         rx.hstack(
             rx.cond(o.flag != "", rx.text(o.flag, font_size="40px", line_height="1", title=o.place)),
-            rx.vstack(rx.heading(o.short, size="7", weight="bold", line_height="1.2"),
-                      rx.hstack(rx.text(o.kind, size="2", weight="medium", color=o.kind_colour), rx.cond(o.org != "", rx.text(o.org, size="2", color="var(--gray-11)")),
+            rx.vstack(rx.heading(rx.cond(o.org != "", o.org_short, o.detail), " ", rx.text.span(o.kind, color=o.kind_colour), size="7", weight="bold", line_height="1.2"),
+                      rx.hstack(rx.cond((o.org != "") & (o.detail != ""), rx.text(o.detail, size="2")),
+                                rx.cond((o.org != "") & (o.org != o.org_short), rx.text(o.org, size="2", color="var(--gray-11)")),
                                 rx.cond(o.place != "", rx.text(o.place, size="2", color="var(--gray-10)")), column_gap="12px", row_gap="0", wrap="wrap"),
                       spacing="1", min_width="0", flex="1"),
             rx.box(class_name="pa-break"), rx.cond(S.sample, sample_badge()),
@@ -60,7 +61,10 @@ def numbers() -> rx.Component:
         big("Ready", o.ready.to_string() + " of " + o.needed.to_string(), rx.cond(o.ready == o.needed, "everything", (o.needed - o.ready).to_string() + " missing"),
             ready, o.needed > 0),
         big("Starts", o.starts_label, "", show=o.starts_label != ""),
-        big("Fit", o.fit, rx.cond(o.hard == "", "", rx.cond(o.hard == "Medium", "Medium difficulty", o.hard + " to get in")), rx.cond(o.fit == "High", C["amber"], "var(--gray-12)"), o.fit != ""),
+        big("Priority", o.rank, "", o.rank_colour, o.rank != ""),
+        rx.cond(o.effort > 0, card(rx.vstack(small("How hard to get in"), rx.hstack(rx.text(o.hard, size="5", weight="bold", line_height="1.2"), bars(o.effort),
+                                                                                  align="center", spacing="3"), spacing="1"), padding="14px 16px", min_width="0")),
+        big("Fit", o.fit, "", rx.cond(o.fit == "High", C["amber"], "var(--gray-12)"), o.fit != ""),
         gap="12px", width="100%", grid_template_columns="repeat(auto-fit, minmax(min(46%, 150px), 1fr))")
 
 

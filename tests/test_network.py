@@ -45,6 +45,18 @@ class Opportunities(unittest.TestCase):
         self.assertEqual((past["sent"], past["answers"], past["offers"]), (6, 2, 0))
         self.assertEqual(past["ways"][0]["label"], "Website")
 
+    def test_the_table_of_priority_and_difficulty(self):
+        t = nd.compare(self.opps)
+        self.assertEqual([c["label"] for c in t["columns"]], ["Medium", "Not said"])
+        self.assertEqual([(r["label"], [len(c) for c in r["cells"]]) for r in t["rows"]], [("First", [1, 0]), ("Second", [0, 1])])
+        self.assertEqual(nd.compare([{**o, "priority": ""} for o in self.opps])["rows"], [])
+
+    def test_a_name_without_its_kind(self):
+        for name, kind, left in (("MPhil CSE", "MPhil", "CSE"), ("PhD (Jan 2028 intake)", "PhD", "Jan 2028 intake"), ("PhD", "PhD", ""),
+                                 ("PhD / research master", "PhD", "Research master"), ("Research assistant", "Research", "Research assistant"),
+                                 ("Big PhD (Jan intake)", "PhD", "Big (Jan intake)")):
+            self.assertEqual(nd.detail(name, kind), left)
+
     def test_people_and_organizations(self):
         groups = {g["key"]: [p["name"] for p in g["people"]] for g in nd.people(self.b, TODAY)}
         self.assertEqual(groups, {"write": ["Mia Novak"], "help": ["Sam Lee"], "others": ["Prof. Leoni"]})

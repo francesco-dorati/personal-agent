@@ -80,6 +80,15 @@ def split_name(title: str, orgs: list[str]) -> str:
     return " - ".join(rest) if rest and len(rest) < len(parts) else title
 
 
+def detail(name: str, kind: str) -> str:
+    """What's left of a name once its kind is said: 'MPhil CSE' → 'CSE', 'PhD (Jan 2028 intake)' → 'Jan 2028 intake'."""
+    rest = re.sub(rf"\b{re.escape(kind)}\b", " ", name, flags=re.I) if kind in ("MPhil", "PhD") else name
+    rest = re.sub(r"\s+", " ", rest).strip(" -–/,:")
+    rest = re.sub(r"^in (?=\S)", "", rest)
+    rest = rest[1:-1] if re.fullmatch(r"\([^()]*\)", rest) else rest
+    return "" if rest.lower() == kind.lower() else rest[:1].upper() + rest[1:]
+
+
 def _key(r: dict) -> str:
     return r.get("page_id") or r.get("id") or ""
 
@@ -149,6 +158,11 @@ def opportunities(bundle: dict | None, today: dt.date | None = None, texts: dict
             "left": sum(not t["done"] for t in its), "tasks": len(its),
             "days": (date - today).days if date else 0, **page, "round": turn["label"] if turn and not mine else "",
             "next": next((t["title"].removesuffix(f": {title}") for t in its if not t["done"]), "")})
+    for o in out:
+        o["detail"] = detail(o["short"] if o["org"] else o["name"], o["kind"])
+        o["effort"] = {"EASY": 1, "MEDIUM": 2, "HARD": 3}.get(o["hard_raw"], 0)
+        o["rank"] = next((t for p, t, *_ in PRIORITIES if p == o["priority"]), "")
+        o["rank_colour"] = next((c for p, _, _, c in PRIORITIES if p == o["priority"]), "")
     folks = [set(_names(_props(r).get("Organization"))) for r in rows(bundle, "People")]
     for o in out:
         its = set(o["orgs"])
@@ -222,6 +236,19 @@ def groups(opps: list[dict], category: str = "") -> list[dict]:
             split = [(key, title, colour, found)]
         out += [{"key": k, "title": t, "colour": c, "opps": its} for k, t, c, its in split if its]
     return out
+
+
+def compare(opps: list[dict], category: str = "") -> dict:
+    """What to apply to as a table: a row for each priority, a column for each difficulty (only the ones in use).
+    {columns: [(label, bars)], rows: [{label, colour, cells: [[application]]}]}; empty until one has a priority."""
+    found = [o for o in opps if o["stage"] == "to-apply" and category in ("", o["category"])]
+    if not any(o["priority"] for o in found):
+        return {"columns": [], "rows": []}
+    columns = [(n, label) for n, label in ((1, "Easy"), (2, "Medium"), (3, "Hard"), (0, "Not said")) if any(o["effort"] == n for o in found)]
+    rows_ = [(p, t, c) for p, t, _, c in PRIORITIES] + [("", "Not said", C["faint"])]
+    return {"columns": [{"label": label, "effort": n} for n, label in columns],
+            "rows": [{"label": t, "colour": c, "cells": [[o for o in found if o["rank"] == (t if p else "") and o["effort"] == n] for n, _ in columns]}
+                     for p, t, c in rows_ if any(o["rank"] == (t if p else "") for o in found)]}
 
 
 def categories(opps: list[dict]) -> list[dict]:

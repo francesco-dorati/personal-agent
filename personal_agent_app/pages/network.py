@@ -4,7 +4,7 @@ import reflex as rx
 
 from ..layout import card, frame, page_header, sample_badge
 from ..network_data import CATEGORIES, CLOSED, COLOUR, PRIORITIES, STAGES
-from ..network_state import Ahead, Kind, Mark, Month, NetworkState, Opp, OppGroup, Org, OrgGroup, PeopleGroup, Person, Talk, Todo, Way
+from ..network_state import Ahead, Cell, Kind, Mark, Month, NetworkState, Opp, OppGroup, Org, OrgGroup, PeopleGroup, Person, Rank, Talk, Todo, Way
 from ..theme import C, soft
 
 S = NetworkState
@@ -118,8 +118,8 @@ def kinds() -> rx.Component:
 def month(m: Month) -> rx.Component:
     def mark(o: Mark) -> rx.Component:
         return rx.hstack(rx.box(width="3px", align_self="stretch", border_radius="2px", background=o.colour, flex_shrink="0"),
-                         rx.vstack(rx.text(o.org, size="1", line_height="1.25", weight="medium"),
-                                   small(o.kind + ", " + o.when, line_height="1.25"),
+                         rx.vstack(rx.text(o.org, " ", rx.text.span(o.kind, color=o.colour), size="1", line_height="1.25", weight="medium"),
+                                   small(o.when, line_height="1.25"),
                                    small(o.label, line_height="1.25", color=rx.cond(o.yours, C["green"], "var(--gray-11)")), spacing="0", min_width="0"),
                          align="center", spacing="2", padding="5px 7px", border_radius="6px", background="var(--gray-a3)", cursor="pointer", width="100%",
                          title=o.name + ", " + o.label + ": " + o.when, _hover={"background": "var(--gray-a4)"}, on_click=S.open_opp(o.id))
@@ -149,17 +149,47 @@ def clamp(lines: int) -> dict:
     return {"display": "-webkit-box", "WebkitLineClamp": str(lines), "WebkitBoxOrient": "vertical", "overflow": "hidden"}
 
 
+def bars(n) -> rx.Component:
+    """How hard to get in: one bar easy, two medium, three hard."""
+    colour = rx.match(n, (1, C["green"]), (2, C["amber"]), (3, C["red"]), "var(--gray-8)")
+    return rx.hstack(*[rx.box(width="4px", height=f"{4 + 3 * i}px", border_radius="1px", background=rx.cond(n >= i, colour, "var(--gray-a5)"))
+                       for i in (1, 2, 3)], spacing="1", align="end", flex_shrink="0")
+
+
+def table() -> rx.Component:
+    """What to go for: priority down, difficulty across."""
+    def chip(o: Opp) -> rx.Component:
+        return rx.box(rx.text(o.org_short, " ", rx.text.span(o.kind, color=o.kind_colour), size="1", weight="medium", line_height="1.3"),
+                      small(rx.cond(o.date != "", o.date_label, "no date"), line_height="1.3", color=rx.cond(o.soon, C["amber"], "var(--gray-10)")),
+                      padding="5px 8px", border_radius="6px", background="var(--gray-a3)", border_left="3px solid " + o.kind_colour,
+                      cursor="pointer", min_width="0", _hover={"background": "var(--gray-a4)"}, on_click=S.open_opp(o.id), title=o.name)
+
+    def cell(c: Cell) -> rx.Component:
+        return rx.flex(rx.foreach(c.opps, chip), wrap="wrap", gap="6px", align="start", align_content="start", min_width="0", padding="8px 0",
+                       border_top=f"1px solid {C['line']}")
+
+    def rank(r: Rank) -> rx.Component:
+        return rx.fragment(rx.box(rx.text(r.label, size="2", weight="bold", color=r.colour), padding="10px 0", border_top=f"1px solid {C['line']}"),
+                           rx.foreach(r.cells, cell))
+    return rx.cond(S.ranks.length() > 0, card(rx.vstack(
+        rx.text("What to go for", size="3", weight="bold"),
+        rx.box(rx.box(), rx.foreach(S.columns, lambda c: rx.hstack(bars(c.effort), small(c.label), align="center", spacing="2", padding_bottom="6px")),
+               rx.foreach(S.ranks, rank), display="grid", column_gap="12px", width="100%",
+               grid_template_columns="minmax(52px, 84px) repeat(" + S.columns.length().to_string() + ", minmax(0, 1fr))"),
+        spacing="3", width="100%"), width="100%", padding="14px 16px"))
+
+
 def square(o: Opp) -> rx.Component:
     """One application: where, what, by when, and what's still missing. The rest is on its page."""
     return card(rx.vstack(
-        rx.hstack(rx.cond(o.flag != "", rx.text(o.flag, font_size="20px", line_height="1", flex_shrink="0", title=o.place)),
-                  rx.text(o.org_short, size="4", weight="bold", line_height="1.2", min_width="0", style=clamp(2)), rx.spacer(),
-                  align="center", spacing="2", width="100%"),
-        rx.cond(o.org != "", rx.text(o.short, size="2", color="var(--gray-11)", line_height="1.35", style=clamp(2))),
+        rx.hstack(rx.cond(o.flag != "", rx.text(o.flag, font_size="20px", line_height="1.2", flex_shrink="0", title=o.place)),
+                  rx.vstack(rx.text(rx.cond(o.org != "", o.org_short, o.detail), size="4", weight="bold", line_height="1.2", style=clamp(2)),
+                            rx.text(o.kind, size="4", weight="bold", line_height="1.2", color=o.kind_colour), spacing="0", min_width="0"), rx.spacer(),
+                  rx.cond(o.effort > 0, rx.box(bars(o.effort), title=o.hard + " to get in", padding_top="4px")),
+                  align="start", spacing="2", width="100%"),
+        rx.cond((o.org != "") & (o.detail != ""), rx.text(o.detail, size="2", color="var(--gray-11)", line_height="1.35", style=clamp(2))),
         by_when(o),
-        rx.cond((o.fit != "") | (o.hard != ""), rx.hstack(
-            rx.cond(o.fit != "", small(o.fit + " fit", color=rx.cond(o.fit == "High", C["amber"], "var(--gray-11)"))),
-            rx.cond(o.hard != "", small(rx.cond(o.hard == "Medium", "Medium difficulty", o.hard + " to get in"))), column_gap="10px", row_gap="0", wrap="wrap")),
+        rx.cond(o.fit != "", small(o.fit + " fit", color=rx.cond(o.fit == "High", C["amber"], "var(--gray-11)"))),
         rx.cond(o.needed > 0, rx.vstack(
             rx.hstack(rx.box(progress(o.ready, o.needed, o.kind_colour), flex="1"), small(o.ready.to_string() + "/" + o.needed.to_string()),
                       align="center", spacing="2", width="100%"),
@@ -175,7 +205,8 @@ def square(o: Opp) -> rx.Component:
 def row(o: Opp) -> rx.Component:
     """One you're only watching: a line is enough."""
     return line(rx.box(width="8px", height="8px", border_radius="50%", background=o.kind_colour, flex_shrink="0"),
-                rx.text(o.short, size="2", truncate=True, min_width="0"), rx.box(small(o.org_short, white_space="nowrap"), class_name="pa-wide"), rx.spacer(),
+                rx.text(rx.cond(o.org != "", o.org_short, o.detail), " ", rx.text.span(o.kind, color=o.kind_colour), size="2", weight="medium", truncate=True, flex_shrink="0", max_width="70%"),
+                rx.cond((o.org != "") & (o.detail != ""), rx.box(small(o.detail, truncate=True), class_name="pa-wide", min_width="0")), rx.spacer(),
                 rx.cond(o.missed, small("closed " + o.deadline_label, color=C["red"], white_space="nowrap"),
                         small(rx.cond(o.date != "", o.date_label, "no date"), white_space="nowrap", color=rx.cond(o.soon, C["amber"], "var(--gray-10)"))),
                 on_click=S.open_opp(o.id), padding="7px 10px")
@@ -219,7 +250,7 @@ def applications() -> rx.Component:
     return rx.vstack(
         kinds(),
         card(rx.hstack(rx.foreach(S.months, month), spacing="2", align="start", width="100%", overflow_x="auto"), width="100%", padding="14px 16px"),
-        rx.foreach(S.stages, stage), sent(), spacing="4", width="100%", align="stretch")
+        table(), rx.foreach(S.stages, stage), sent(), spacing="4", width="100%", align="stretch")
 
 
 # ── people and organizations ──────────────────────────────────────────────
