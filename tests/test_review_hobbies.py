@@ -2,7 +2,7 @@
 import datetime as dt
 import unittest
 
-from personal_agent_app import hobbies_data, review_data, sample
+from personal_agent_app import change_data, hobbies_data, review_data, sample
 
 TODAY = dt.date(2026, 12, 17)
 
@@ -22,6 +22,48 @@ class Review(unittest.TestCase):
                                              "edited": False})
         self.assertTrue(last["one_at_a_time"])
         self.assertEqual(last["warnings"], ["Needs your explicit yes: changes Target Date"])
+
+    def test_what_the_agent_says(self):
+        v = review_data.analyze(sample.review_bundle(TODAY))["batches"][0]
+        self.assertEqual(v["summary"], "Adds the two courses you picked and moves the thesis to July")
+        self.assertNotIn("What changes", v["reason"])
+        old = sample.review_bundle(TODAY)
+        for r in old["rows"]["pending"]:
+            r["properties"]["Reason / Evidence"] = "User: go"
+        self.assertEqual(review_data.analyze(old)["batches"][0]["summary"], "Adds 2 and changes 1 in Goals and University Courses")
+
+    def test_a_page_with_its_changes(self):
+        before = """## Requirements
+- [x] Bachelor's degree, any field
+- [ ] Transcripts
+## Documents
+- [ ] Curriculum Vitae (CV)
+- [ ] Portfolio of your design
+## Old part
+Something long that is gone"""
+        after = """## Requirements
+- [x] Bachelor degree
+- [x] Transcripts
+## Documents
+- [ ] CV
+- [ ] [Form](https://x.org)
+## Money
+- Fee: 50"""
+        got = change_data.compare(before, after)
+        lines = {x["text"]: (x["state"], x["before"]) for s in got["sections"] for x in s["lines"]}
+        self.assertEqual(lines, {"Bachelor degree": ("changed", "Bachelor's degree, any field"), "Transcripts": ("changed", "Not ticked"),
+                                 "CV": ("changed", "Curriculum Vitae (CV)"), "Form": ("added", ""), "Fee: 50": ("added", "")})
+        self.assertEqual([s["state"] for s in got["sections"]], ["same", "same", "added"])
+        self.assertEqual([x["text"] for x in got["sections"][1]["gone"]], ["Portfolio of your design"])
+        self.assertEqual([x["text"] for x in got["gone"]], ["Something long that is gone"])
+        self.assertEqual((got["added"], got["changed"], got["removed"]), (2, 3, 2))
+        same = change_data.compare(before, before)
+        self.assertEqual((same["added"], same["changed"], same["removed"]), (0, 0, 0))
+
+    def test_the_view(self):
+        pages = {k: change_data.view(v["page"]) for k, v in sample.changes().items()}
+        self.assertEqual((pages["41"]["counts"], pages["43"]["counts"]), ("New page", "1 added, 2 changed, 1 removed"))
+        self.assertEqual([p["state"] for p in pages["43"]["props"]], ["same", "changed"])
 
     def test_edits_warnings_and_done(self):
         text = """Assistant Queue: 1 item(s) PENDING

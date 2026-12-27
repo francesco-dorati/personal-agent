@@ -74,10 +74,36 @@ def _batch_when(batch: str) -> str:
     return f"{moment.day} {moment:%b}, {moment:%H:%M}"
 
 
+def _said(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _upper(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _by_itself(items: list[dict]) -> str:
+    """What a batch changes, for the ones whose agent didn't say it."""
+    if len(items) == 1:
+        i = items[0]
+        names = [f["key"].lower() for f in i["fields"] if f["key"]]
+        if i["op"] == "Create":
+            return f"Adds {i['name']} to {i['db'] or 'your workspace'}"
+        what = [f"changes {_said(names[:3])}" + (f" and {len(names) - 3} more" if len(names) > 3 else "")] if names else []
+        what += [("rewrites" if i["rewrites"] else "adds to") + " the page"] if i["body"] else []
+        return _upper(", ".join(what) or i["op"].lower())
+    parts = []
+    for op, verb in (("Create", "adds"), ("Update", "changes"), ("Set inactive", "closes")):
+        n = sum(i["op"] == op for i in items)
+        parts += [f"{verb} {n}"] if n else []
+    where = sorted({i["db"] for i in items if i["db"]})
+    return _upper(_said(parts or [f"{len(items)} changes"]) + (f" in {_said(where)}" if where else ""))
+
+
 def _reason(text: str) -> str:
     """The reason as written when proposed (later notes, like '[time] approved …' or
     '[source: assistant]' or the Letterboxd sync's own bookkeeping, dropped)."""
-    keep = [line for line in (text or "").splitlines() if not re.match(r"^\[(\d{4}-\d\d-\d\d|source:|letterboxd:)", line.strip())]
+    keep = [line for line in (text or "").splitlines() if not re.match(r"^(\[(\d{4}-\d\d-\d\d|source:|letterboxd:)|What changes: )", line.strip())]
     return "\n".join(keep).strip()
 
 
@@ -131,12 +157,16 @@ def analyze(bundle: dict | None) -> dict:
         batch = str(p.get("Batch ID") or (pre.get("batch") if pre else "") or f"single-{n}")
         b = batches.setdefault(batch, {"id": batch, "when": _batch_when(batch),
                                        "by": str(p.get("Proposed By") or pre.get("by") or ""),
-                                       "reason": _reason(str(p.get("Reason / Evidence") or "")), "items": []})
+                                       "reason": _reason(str(p.get("Reason / Evidence") or "")), "items": [],
+                                       "summary": next(iter(re.findall(r"^What changes: (.+)$", str(p.get("Reason / Evidence") or ""), re.M)), "")})
         b["items"].append({"n": n, "op": op, "db": db, "name": name, "fields": _fields(pre["lines"], name),
-                           "body": "\n".join(pre["body"]),
+                           "body": "\n".join(pre["body"]), "row_edited": r.get("last_edited") or "",
+                           "rewrites": bool(pre["body"]) and bool(re.match(r"\W*replaces the (whole )?page\W*$", pre["body"][0], re.I)),
                            "body_count": pre.get("body_count", ""), "warnings": [_warning(w) for w in pre["warnings"]],
                            "edited": pre["edited"], "one_at_a_time": pre.get("level") == "context",
                            "url": _url(r)})
+    for b in batches.values():
+        b["summary"] = b["summary"] or _by_itself(b["items"])
     done = []
     for r in rows.get("done") or []:
         p = r.get("properties", {}) or {}

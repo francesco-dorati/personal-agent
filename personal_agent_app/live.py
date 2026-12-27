@@ -215,7 +215,7 @@ class _Link:
                 await asyncio.sleep(0.4 * attempt)
 
 
-READS = {"data", "snapshot", "queue", "find", "get", "overview", "book_lookup", "book_suggestions", "movie_watchlist",
+READS = {"data", "change", "snapshot", "queue", "find", "get", "overview", "book_lookup", "book_suggestions", "movie_watchlist",
          "letterboxd_status", "habits_status"}
 _links: WeakKeyDictionary = WeakKeyDictionary()
 
@@ -414,6 +414,11 @@ async def log_checkin(day: str, fields: dict) -> str:
     args = {"date": day, "source": "me", "reason": f"Check-in entered in the app for {day}", **_id(),
             **{k: v for k, v in fields.items() if v is not None}}
     return await _write("log_checkin", args, "The server refused the check-in")
+
+
+async def change(n: int) -> dict:
+    """One waiting change as the page it's about, before and after."""
+    return await _read_json("change", {"id": n}, "The server couldn't show it")
 
 
 async def approve(ids: list[int], confirmed: bool = False) -> str:

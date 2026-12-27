@@ -360,7 +360,7 @@ def review_bundle(today: dt.date | None = None) -> dict:
     """An invented Assistant Queue: one batch of three changes waiting."""
     today = today or dt.date.today()
     batch = f"B-{today:%Y%m%d}-0930-a1b2"
-    reason = 'User: "add the two courses I picked and move the thesis deadline" (call this morning)'
+    reason = 'What changes: Adds the two courses you picked and moves the thesis to July\nUser: "add the two courses I picked and move the thesis deadline" (call this morning)'
 
     def row(n, title, op):
         return {"id": f"AQ-{n}", "page_id": f"sample-aq-{n}", "title": title, "last_edited": "",
@@ -392,6 +392,22 @@ def review_bundle(today: dt.date | None = None) -> dict:
 """
     return {"fetched_at": 0, "sample": True, "missing": [], "problems": [],
             "rows": {"pending": pending, "done": []}, "texts": {"queue": text}}
+
+
+def changes() -> dict:
+    """The same changes, each as the page it's about."""
+    def prop(name, value, before="", type_="rich_text"):
+        return {"name": name, "type": type_, "value": value, "before": before, "changed": value != before, "edited": False}
+
+    def new(n, title, credits, text=""):
+        return {"edited": "", "page": {"n": n, "op": "CREATE", "database": "University Courses", "title": title, "properties": [
+            prop("Credits", credits), prop("Semester", "Spring"), prop("Status", "PLANNED")], "text_before": "", "text_after": text, "warnings": []}}
+    return {"41": new(41, "Statistical Learning", "6", "## Why\nFills the statistics gap from the academic direction."), "42": new(42, "Data Visualisation", "5"),
+            "43": {"edited": "", "page": {"n": 43, "op": "UPDATE", "database": "Goals", "title": "Finish the thesis", "properties": [
+                prop("Status", "ACTIVE", "ACTIVE"), prop("Target Date", "2027-07-15", "2027-06-30")],
+                "text_before": "## Steps\n- [x] Choose the topic\n- [ ] First draft by the end of March\n- [ ] Ask Sam for the old data",
+                "text_after": "## Steps\n- [x] Choose the topic\n- [ ] First draft (April)\n- [ ] Book the defence",
+                "warnings": ["needs the user's explicit confirmation: changes Target Date"]}}}
 
 
 # ── Suggestions ────────────────────────────────────────────────────────────

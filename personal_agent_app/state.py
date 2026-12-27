@@ -2108,6 +2108,51 @@ class ReviewItem:
     edited: bool = False
     needs_confirm: bool = False
     url: str = ""
+    row_edited: str = ""
+    rewrites: bool = False
+    counts: str = ""                           # "3 added, 2 changed", once its page was read
+
+
+@dataclasses.dataclass
+class DiffLine:
+    kind: str = ""                             # box | item | sub | text
+    text: str = ""
+    url: str = ""
+    done: bool = False
+    state: str = ""                            # same | added | changed | removed
+    before: str = ""
+
+
+@dataclasses.dataclass
+class DiffProp:
+    name: str = ""
+    value: str = ""
+    before: str = ""
+    state: str = ""
+    edited: bool = False
+    url: str = ""
+
+
+@dataclasses.dataclass
+class DiffSection:
+    title: str = ""
+    state: str = ""
+    lines: list[DiffLine] = dataclasses.field(default_factory=list)
+    gone: list[DiffLine] = dataclasses.field(default_factory=list)
+    many: bool = False                         # too many removed lines to show at once
+
+
+@dataclasses.dataclass
+class DiffPage:
+    n: int = 0
+    title: str = ""
+    is_new: bool = False
+    counts: str = ""
+    props: list[DiffProp] = dataclasses.field(default_factory=list)
+    sections: list[DiffSection] = dataclasses.field(default_factory=list)
+    gone: list[DiffLine] = dataclasses.field(default_factory=list)
+    many: bool = False
+    warnings: list[str] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass
@@ -2116,6 +2161,7 @@ class Batch:
     when: str = ""
     by: str = ""
     reason: str = ""
+    summary: str = ""
     size: int = 0
     ids: list[int] = dataclasses.field(default_factory=list)
     changes: list[ReviewItem] = dataclasses.field(default_factory=list)
@@ -2145,10 +2191,20 @@ class ReviewState(AppState):
     ask_title: str = ""
     ask_text: str = ""
     ask_reason: str = ""
+    # the change that's open, as its page
+    open_n: int = 0
+    page: DiffPage = DiffPage()
+    page_problem: str = ""
+    shown_gone: list[str] = []                 # sections whose removed lines are open
+    shown_why: list[str] = []                  # batches whose request is open
+    _reading: bool = False
+
+    def _changes(self) -> dict:
+        return sample.changes() if self.sample else live.load_cache("review-changes") or {}
 
     @rx.event
     def load(self):
-        from . import review_data
+        from . import change_data, review_data
         saved = live.load_cache("review") if live.configured() else None
         view = review_data.analyze(saved) if saved else {"has_data": False}
         self.sample = not view.get("has_data")
@@ -2156,15 +2212,110 @@ class ReviewState(AppState):
             view = review_data.analyze(sample.review_bundle())
         self.count = view["count"]
         self.subtitle = f"{view['count']} waiting" if view["count"] else "Nothing waiting"
-        self.batches = [Batch(id=b["id"], when=b["when"], by=b["by"], reason=b["reason"], size=len(b["items"]),
+        known = self._changes()
+
+        def counts(i: dict) -> str:
+            got = known.get(str(i["n"])) or {}
+            return change_data.view(got["page"])["counts"] if got.get("edited") == i["row_edited"] else ""
+        self.batches = [Batch(id=b["id"], when=b["when"], by=b["by"], reason=b["reason"], summary=b["summary"], size=len(b["items"]),
                               ids=[i["n"] for i in b["items"]],
                               changes=[ReviewItem(**{k: v for k, v in i.items()
                                                      if k in ReviewItem.__dataclass_fields__ and k != "fields"},
-                                                  fields=[Field(**f) for f in i["fields"]],
+                                                  fields=[Field(**f) for f in i["fields"]], counts=counts(i),
                                                 needs_confirm=any("explicit yes" in w for w in i["warnings"]))
                                      for i in b["items"]])
                         for b in view["batches"]]
         self.done = [DoneItem(**d) for d in view["done"]]
+        waiting = [i.n for b in self.batches for i in b.changes]
+        if self.open_n not in waiting:
+            self.open_n = waiting[0] if len(waiting) == 1 else 0
+        if self.open_n:
+            self._show_change(self.open_n)
+        if not self.sample and "review" in str(self.router.page.path) and any(not i.counts for b in self.batches for i in b.changes):
+            return ReviewState.read_changes
+
+    # ── a change, as its page ─────────────────────────────────────────────
+
+    def _show_change(self, n: int) -> bool:
+        from . import change_data
+        got = self._changes().get(str(n))
+        if not got:
+            self.page = DiffPage()
+            return False
+        v = change_data.view(got["page"])
+
+        def lines(found: list[dict]) -> list[DiffLine]:
+            return [DiffLine(**{k: x[k] for k in ("kind", "text", "url", "done", "state", "before")}) for x in found]
+        from .review_data import _warning
+        self.page = DiffPage(n=n, title=v["title"], is_new=v["create"], counts=v["counts"], props=[DiffProp(**p) for p in v["props"]],
+                             sections=[DiffSection(title=s["title"], state=s["state"], lines=lines(s["lines"]), gone=lines(s["gone"]),
+                                                   many=change_data.many(s["gone"])) for s in v["sections"]],
+                             gone=lines(v["gone"]), many=change_data.many(v["gone"]), warnings=[_warning(w) for w in v["warnings"]])
+        return True
+
+    @rx.event
+    def open_change(self, n: int):
+        self.shown_gone, self.page_problem = [], ""
+        self.open_n = 0 if n == self.open_n else n
+        if self.open_n and (not self._show_change(n) or not self.sample):
+            return ReviewState.read_change(n)
+
+    async def _read_change(self, n: int) -> str:
+        """Returns what went wrong, or ""."""
+        try:
+            got = await live.change(n)
+        except live.ServerError as err:
+            text = str(err)
+            return "Update the server on the Jetson to see the whole page" if "`change`" in text or "nknown tool" in text else text[:300]
+        edited = next((i.row_edited for b in self.batches for i in b.changes if i.n == n), "")
+        waiting = {str(i.n) for b in self.batches for i in b.changes}
+        live.save_cache("review-changes", {**{k: v for k, v in (live.load_cache("review-changes") or {}).items() if k in waiting},
+                                           str(n): {"edited": edited, "page": got}})
+        return ""
+
+    @rx.event(background=True)
+    async def read_change(self, n: int):
+        """The one you opened, as it is now."""
+        problem = await self._read_change(n)
+        async with self:
+            if self.open_n == n:
+                self.page_problem = problem
+                self._show_change(n)
+
+    @rx.event(background=True)
+    async def read_changes(self):
+        """The others, one after the other, to say how much each changes."""
+        async with self:
+            if self._reading:
+                return
+            self._reading = True
+            todo = [i.n for b in self.batches for i in b.changes if not i.counts]
+        problem = ""
+        for n in todo:
+            problem = await self._read_change(n)
+            if problem:
+                break
+            yield ReviewState.fill_counts
+        async with self:
+            self._reading = False
+
+    @rx.event
+    def fill_counts(self):
+        from . import change_data
+        known = self._changes()
+        self.batches = [dataclasses.replace(b, changes=[dataclasses.replace(
+            i, counts=change_data.view(known[str(i.n)]["page"])["counts"] if (known.get(str(i.n)) or {}).get("edited") == i.row_edited else i.counts)
+            for i in b.changes]) for b in self.batches]
+        if self.open_n and self.page.n != self.open_n:
+            self._show_change(self.open_n)
+
+    @rx.event
+    def toggle_gone(self, title: str):
+        self.shown_gone = [x for x in self.shown_gone if x != title] if title in self.shown_gone else [*self.shown_gone, title]
+
+    @rx.event
+    def toggle_why(self, batch: str):
+        self.shown_why = [x for x in self.shown_why if x != batch] if batch in self.shown_why else [*self.shown_why, batch]
 
     # ── deciding ──────────────────────────────────────────────────────────
 
@@ -2183,7 +2334,7 @@ class ReviewState(AppState):
     def approve_batch(self, ids: list[int]):
         self.ask_action, self.ask_ids = "approve", list(ids)
         self.ask_title = f"Approve all {len(ids)}?"
-        self.ask_text = "Each change is written to Notion as its preview shows."
+        self.ask_text = "Each change is written to Notion as its page shows."
         self.ask_open = True
 
     @rx.event
@@ -2234,7 +2385,7 @@ class ReviewState(AppState):
             return
         yield toast.success(message, title=title)
         # what was just written shows at once: films, books, habits and their numbers too
-        names = ["review"] if action == "reject" else ["review", "hobbies", "habits"]
+        names = ["review"] if action == "reject" else ["review", "hobbies", "habits", "network", "direction"]
         try:
             for name, bundle in (await live.fetch_all(names)).items():
                 live.save_cache(name, bundle)
@@ -2242,7 +2393,11 @@ class ReviewState(AppState):
             pass
         async with self:
             self.busy = [n for n in self.busy if n not in ids]
+            order = [i.n for b in self.batches for i in b.changes]
+            onward = next((n for n in order[order.index(self.open_n) + 1:] if n not in ids), 0) if self.open_n in ids and self.open_n in order else 0
         yield ReviewState.load
+        if onward:                                  # the next one opens by itself
+            yield ReviewState.open_change(onward)
         if action != "reject":
             yield HabitsState.load
             yield HobbiesState.load

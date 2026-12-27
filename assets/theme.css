@@ -105,3 +105,12 @@ html.pa-mod .pa-key { opacity: 1; }
 @media (max-width: 768px) { .pa-add { font-size: 16px; } }
 .pa-name { color: #7fb2d9; font-weight: 500; cursor: pointer; }
 .pa-name:hover { text-decoration: underline; }
+
+/* To review: a page as it would be, with what changes */
+.pa-diff { position: relative; padding: 2px 8px; border-left: 3px solid transparent; border-radius: 4px; outline: none; }
+.pa-added { background: rgba(126, 200, 120, .13); border-left-color: #7ec878; }
+.pa-changed { background: rgba(229, 184, 92, .14); border-left-color: #e5b85c; cursor: help; }
+.pa-removed { background: rgba(226, 110, 100, .12); border-left-color: #e26e64; color: var(--gray-10); }
+.pa-was { display: none; position: absolute; left: 8px; top: calc(100% + 4px); z-index: 20; width: max-content; max-width: min(460px, 78vw); padding: 8px 12px;
+  border-radius: 8px; background: #1d1c1a; border: 1px solid #e5b85c; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); pointer-events: none; }
+.pa-diff:hover > .pa-was, .pa-diff:focus > .pa-was { display: block; }

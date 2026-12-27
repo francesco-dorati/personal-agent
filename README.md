@@ -117,6 +117,9 @@ terminal version is on `tui`.
   first rows, with Show all. The server needs `LETTERBOXD_USER` in its .env; with `TMDB_API_KEY` too, the
   films come with year, director, country, runtime, genres, language and poster, and the
   Movies list shows the poster and "year · director · runtime".
+- **To review**: what the assistant proposed, each batch under what it says it changed. A change opens
+  as its whole page: new lines in green, changed ones in yellow (point at them, or tap, to see what they
+  said), removed ones in red. Approving one opens the next.
 - **Opportunities**: what to do in the next 30 days, then your applications by month and stage, the
   people who could help, and the organizations. Each application is a card with its date and what's
   still missing, and has a page of its own: its Notion page in the same sections for every
