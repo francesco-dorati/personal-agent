@@ -43,8 +43,8 @@ mcp = MCPServer(
         "Assistant Queue. Show the user the preview and wait for their OK; then `approve` and "
         "`apply`. Exception: habit logs and check-ins the user reported (`log_habit`, "
         "`log_checkin`) are written at once. `review` gives the weekly review. "
-        "Nothing is ever deleted, except a habit log the user un-ticks or a place they remove in an app "
-        "(`unlog_habit`, `remove_place`), and text they take out of a page there (`write_page`): all moved to Notion's "
+        "Nothing is ever deleted, except a habit log the user un-ticks or a place or an opportunity they remove in an app "
+        "(`unlog_habit`, `remove_place`, `remove_opportunity`), and text they take out of a page there (`write_page`): all moved to Notion's "
         "trash; never on your own initiative."
     ),
 )
@@ -618,6 +618,20 @@ def remove_place(
     (restorable there for 30 days). Only on the user's own request (source "me"); never on
     your own initiative. Trips and other items linked to it stay."""
     return once(request_id, lambda: places.remove_place(_workspace(), place, database, source))
+
+
+@mcp.tool(annotations=WRITES)
+@_safe
+@_logged
+def remove_opportunity(
+    item: Annotated[str, Field(description="The opportunity: its name, ID like OPP-3, or page ID.")],
+    source: Annotated[str, Field(description='Must be "me": only the user deletes opportunities.')] = "me",
+    request_id: Annotated[str | None, Field(description="For apps: the same value on a retry, so it's done once.")] = None,
+) -> str:
+    """For apps, when the user deletes an opportunity: move it to Notion's trash (restorable
+    there for 30 days). Only on the user's own request (source "me"); never on your own
+    initiative: to close one, propose a Status. Tasks and people linked to it stay."""
+    return once(request_id, lambda: places.remove_opportunity(_workspace(), item, source))
 
 
 @mcp.tool(annotations=WRITES)

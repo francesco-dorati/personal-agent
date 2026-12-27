@@ -8,9 +8,9 @@ misspelled names and returns compact text.
 
 Every write is a row in the **Assistant Queue** database first.
 `propose` → the user approves (Approve button in Notion, or `approve` after their
-OK in the chat) → `apply`. Nothing is deleted: removing means `SET-INACTIVE`. The two
-exceptions are the user's own actions in an app: `unlog_habit` (un-ticking a day) and
-`remove_place` (removing a city or a country). They move the item to Notion's trash, where it
+OK in the chat) → `apply`. Nothing is deleted: removing means `SET-INACTIVE`. The
+exceptions are the user's own actions in an app: `unlog_habit` (un-ticking a day),
+`remove_place` (removing a city or a country) and `remove_opportunity`. They move the item to Notion's trash, where it
 can be restored for 30 days.
 
 - `propose` checks the change against the schema: unknown properties and select
@@ -85,6 +85,7 @@ Tests: `uv run python -m unittest discover -s tests -v` (offline, fake Notion).
 | `write_page` | For apps: the user edits the text of an item's page. Only the lines that differ are written; what is taken away goes to Notion's trash; refused if the page changed since `was`, or if it would remove an image, a file or a sub-page. Only with source "me" | `write_page("OPP-3", "Opportunities", "## Why…", "…")` |
 | `tick_todo` | For apps: the user ticks a to-do inside an item's page. Only that box changes. Only with source "me" | `tick_todo("OPP-3", "Opportunities", "Two referees")` |
 | `remove_place` | For apps: the user removes a city or a country. It moves to Notion's trash, restorable for 30 days; linked trips stay. Only with source "me" | `remove_place("Oslo")` |
+| `remove_opportunity` | For apps: the user deletes an opportunity. It moves to Notion's trash, restorable for 30 days; its tasks and people stay. Only with source "me" | `remove_opportunity("OPP-3")` |
 | `set_logged` | Marks one or many days as logged, or not (Log Complete): what isn't there wasn't done. Logging a habit ticks its day by itself. Written at once, without a queue row; many days may need the same call again | `set_logged("2026-12-13..2026-12-16")` |
 | `log_checkin` | Writes the day's Daily Check-In at once (creates, or updates that day's row). `city` only when it changes: today's goes on until the next change, a past day's is that day only (or up to `city_until`, or `still_there=true`) | `log_checkin(sleep_hours=7.5, satisfaction=80, work_satisfaction=40)` |
 | `sync_letterboxd` | Brings your public Letterboxd diary into Movies, with a habit log for each first watch. Your own diary is written at once (with history, undone with `revert`); uncertain matches are proposed. `LETTERBOXD_AUTO=0`: propose everything | `sync_letterboxd()` |
