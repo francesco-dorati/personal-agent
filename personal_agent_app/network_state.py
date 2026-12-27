@@ -281,6 +281,7 @@ class NetworkState(AppState):
     _undo: list[str] = []
     can_undo: bool = False
     editing: bool = False                # the Modify form
+    deleting: bool = False               # "Delete it?"
     e: dict[str, str] = {}
     countries: list[str] = []
     open_parts: list[str] = []
@@ -418,6 +419,7 @@ class NetworkState(AppState):
         if item != self.o.id:
             self.open_parts, self.new_task, self.new_due = [], "", ""
             self.editing, self.line, self.part, self._undo, self.can_undo = False, "", -1, [], False
+            self.deleting = False
         self.person_open = self.org_open = False
         self.opp_open = self._show_opp(item, nd.opportunities(bundle, texts=self._texts()), bundle)
         return NetworkState.read_pages if self.opp_open else rx.redirect("/network")
@@ -531,6 +533,36 @@ class NetworkState(AppState):
         except live.ServerError:
             pass
         return ""
+
+    @rx.event
+    def set_deleting(self, value: bool):
+        self.deleting = value
+
+    @rx.event(background=True)
+    async def delete(self):
+        """To Notion's trash, and back to the list."""
+        async with self:
+            if self.busy:
+                return
+            self.deleting = False
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            self.busy = True
+            item, name = self.o.id, self.o.name
+        problem = ""
+        try:
+            await live.remove_opportunity(item)
+            live.drop_row("Opportunities", item, "network")
+        except live.ServerError as err:
+            problem = str(err)[:400]
+        async with self:
+            self.busy = False
+        if problem:
+            yield toast.error(problem, title="Couldn't delete it", duration=12000)
+            return
+        yield toast.success("Restore it from Notion's trash within 30 days", title=f"{name} deleted")
+        yield rx.redirect("/network")
 
     @rx.event
     def start_edit(self):

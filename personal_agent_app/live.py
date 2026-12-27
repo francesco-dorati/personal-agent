@@ -531,6 +531,21 @@ async def remove_place(item: str, is_country: bool) -> str:
                                          "source": "me", **_id()}, "The server refused to remove it")
 
 
+async def remove_opportunity(item: str) -> str:
+    """Your own removal: the server moves it to Notion's trash (restorable for 30 days)."""
+    return await _write("remove_opportunity", {"item": item, "source": "me", **_id()}, "The server refused to delete it")
+
+
+def drop_row(database: str, item: str, bundle: str) -> None:
+    """Something that was just deleted in the app, out of the saved data."""
+    saved = load_cache(bundle) or {}
+    found = (saved.get("rows") or {}).get(database)
+    if found:
+        saved["rows"][database] = [r for r in found if item not in (r.get("page_id"), r.get("id"))]
+        changed_here(saved, database)
+        save_cache(bundle, saved)
+
+
 async def refresh_places() -> None:
     """Only what a change to a place touches, into the saved hobbies data (quicker than all of it)."""
     got = (await fetch_all(specs={"places": {"rows": ["Countries", "Cities", "Experiences"]}}))["places"]

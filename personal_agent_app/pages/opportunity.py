@@ -37,6 +37,8 @@ def head() -> rx.Component:
             rx.cond(o.link != "", rx.link(rx.button(rx.icon("external-link", size=14), "Its website", variant="soft", color_scheme="orange", size="2"),
                                           href=o.link, is_external=True)),
             rx.cond(o.url != "", rx.link(rx.button("Notion", variant="soft", color_scheme="gray", size="2"), href=o.url, is_external=True)),
+            rx.icon_button(rx.icon("trash-2", size=15), variant="soft", color_scheme="gray", size="2", loading=S.busy, title="Delete", aria_label="Delete",
+                           on_click=S.set_deleting(True)),
             align="center", spacing="4", width="100%", class_name="pa-head"),
         spacing="3", width="100%")
 
@@ -193,6 +195,17 @@ def page_text() -> rx.Component:
         spacing="3", width="100%", min_width="0")
 
 
+def delete_window() -> rx.Component:
+    return rx.alert_dialog.root(rx.alert_dialog.content(
+        rx.alert_dialog.title("Delete " + S.o.name + "?", size="4"),
+        rx.alert_dialog.description("It goes to Notion's trash, where you can restore it for 30 days. Its tasks and people stay.",
+                                    size="2", color="var(--gray-11)"),
+        rx.hstack(rx.alert_dialog.cancel(rx.button("Cancel", variant="soft", color_scheme="gray")),
+                  rx.alert_dialog.action(rx.button("Delete", color_scheme="red", on_click=S.delete)),
+                  justify="end", spacing="3", padding_top="16px", width="100%"),
+        max_width="420px", background=C["box"]), open=S.deleting, on_open_change=S.set_deleting)
+
+
 def edit_window() -> rx.Component:
     """Everything about it, in one form."""
     def text(title: str, name: str, **kw) -> rx.Component:
@@ -279,4 +292,4 @@ def opportunity() -> rx.Component:
     return frame("network", head(), numbers(),
                  rx.grid(left, right, gap="var(--space-4)", width="100%", align_items="start",
                          grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", md="minmax(0, 3fr) minmax(0, 2fr)")),
-                 person_window(), org_window(), edit_window())
+                 person_window(), org_window(), edit_window(), delete_window())
