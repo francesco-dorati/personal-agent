@@ -185,7 +185,8 @@ class _Link:
         again = tool in READS or bool(args.get("request_id"))
         # A read that got no answer for this long is on a dead connection more often than still being
         # worked out, and asking again is cheap: the server goes on from what it had already read.
-        patience = 45 if args.get("request_id") else 25 if again else 300       # (an import takes minutes)
+        # Applying a proposal that rewrites a long page takes a minute or two: Notion removes one line at a time.
+        patience = 120 if tool == "apply" else 45 if args.get("request_id") else 25 if again else 300       # (an import takes minutes)
         for attempt in range(1, self.TRIES + 1):
             owner = None
             try:
@@ -673,6 +674,8 @@ def _short(err: BaseException) -> str:
         return "The server refused the token (401): check the token in .env"
     if "404" in text:
         return "Nothing at that address (404): the address in .env should end in /mcp"
+    if text == "timed out":
+        return "The server didn't answer in time"
     for hint in ("ConnectError", "ReadError", "WriteError", "RemoteProtocol", "Name or service", "nodename", "timed out", "Timeout",
                  "connection was lost", "Connection closed"):
         if hint in text or hint in type(err).__name__:

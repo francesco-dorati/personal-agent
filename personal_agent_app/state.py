@@ -2367,20 +2367,38 @@ class ReviewState(AppState):
                 yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             self.busy = self.busy + list(ids)
+            order = [i.n for b in self.batches for i in b.changes]
+            onward = next((n for n in order[order.index(self.open_n) + 1:] if n not in ids), 0) if self.open_n in ids and self.open_n in order else 0
         label = f"#{ids[0]}" if len(ids) == 1 else f"{len(ids)} changes"
+        written: list[int] = []
         try:
             if action == "reject":
                 await live.reject(ids, reason.strip())
                 title, message = f"Declined {label}", "Nothing was written"
             else:
-                await live.approve(ids, confirmed=action == "approve-confirmed")
-                result = await live.apply(ids)
+                said = []
+                for n in ids:                       # one at a time: each shows as done when it is, and if one fails the rest still wait
+                    await live.approve([n], confirmed=action == "approve-confirmed")
+                    said.append(await live.apply([n]))
+                    written.append(n)
+                    async with self:
+                        self.busy = [x for x in self.busy if x != n]
+                        self.batches = [dataclasses.replace(b, size=len(left), ids=[i.n for i in left], changes=left) for b in self.batches
+                                        if (left := [i for i in b.changes if i.n != n])]
+                        self.count = sum(b.size for b in self.batches)
+                failed = [line for text in said for line in text.splitlines() if "FAILED" in line or "NOT applied" in line]
+                if failed:
+                    raise live.ServerError(" ".join(failed))
                 title = f"Applied {label}"
-                message = " ".join(line.strip() for line in result.splitlines()[:3] if line.strip())[:300]
+                message = " ".join(line.strip() for line in said[0].splitlines()[:3] if line.strip())[:300] if len(said) == 1 else "All written to Notion"
         except live.ServerError as err:
             async with self:
                 self.busy = [n for n in self.busy if n not in ids]
-            yield toast.error(str(err)[:400], title=f"Couldn't finish {label}", duration=12000)
+            if action != "reject" and ("answer in time" in str(err) or "still being saved" in str(err)):
+                yield toast.warning("The server is still writing it. Look again in a minute, no need to approve it again.", title="Taking long", duration=12000)
+            else:
+                done = f" ({len(written)} of {len(ids)} were written)" if written and len(ids) > 1 else ""
+                yield toast.error(str(err)[:400], title=f"Couldn't finish {label}{done}", duration=12000)
             yield ReviewState.reload
             return
         yield toast.success(message, title=title)
@@ -2393,8 +2411,6 @@ class ReviewState(AppState):
             pass
         async with self:
             self.busy = [n for n in self.busy if n not in ids]
-            order = [i.n for b in self.batches for i in b.changes]
-            onward = next((n for n in order[order.index(self.open_n) + 1:] if n not in ids), 0) if self.open_n in ids and self.open_n in order else 0
         yield ReviewState.load
         if onward:                                  # the next one opens by itself
             yield ReviewState.open_change(onward)
