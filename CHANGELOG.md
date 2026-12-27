@@ -4,6 +4,10 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- `habits_status`: a day not marked as logged is unknown, not missed. Percentages, averages and how long a
+  habit has been quiet count only logged days (or days with a log of it); a streak goes over up to 3 such
+  days in a row. Without any day marked, nothing changes.
+
 - Sleep from an Apple Watch: an iPhone Shortcut sends it each morning to `POST /health/sleep`
   (docs/apple-watch.md; `PERSONAL_AGENT_HEALTH_TOKEN`, off without it). Sleep hours and Wake-up time
   fill by themselves in Daily Check-In; what the user typed is never overwritten. Optional structure:

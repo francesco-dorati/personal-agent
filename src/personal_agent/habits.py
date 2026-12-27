@@ -296,36 +296,54 @@ def _num(value: float | None) -> str:
     return str(int(value)) if float(value).is_integer() else f"{value:.1f}"
 
 
+def _sure(logs: list[tuple[dt.date, float]], start: dt.date, end: dt.date, known: set | None) -> int:
+    """How many of these days say something about the habit: those marked as logged, and those with a log
+    of it. The others are unknown, not missed. known=None (no day is ever marked): all of them."""
+    days = [start + dt.timedelta(days=i) for i in range((end - start).days + 1)]
+    done = {d for d, _ in logs}
+    return len(days) if known is None else sum(d in known or d in done for d in days)
+
+
 def _streak(logs: list[tuple[dt.date, float]], per: str, target: float, today: dt.date, measure: str,
-            floor: dt.date) -> str:
+            floor: dt.date, known: set | None = None) -> str:
+    """A day not logged doesn't break it (and doesn't count), nor does a week that such days could have saved;
+    more than 3 days in a row, or a whole week, without logging does: nobody knows what happened then."""
+    done = {d for d, _ in logs}
+    first = max(floor, min(done, default=today))
     if per == "DAY":
-        done = {d for d, _ in logs}
         day = today if today in done else today - dt.timedelta(days=1)
-        n = 0
-        while day in done and day >= floor:
-            n, day = n + 1, day - dt.timedelta(days=1)
+        n = blind = 0
+        while day >= first and blind <= 3 and (day in done or (known is not None and day not in known)):
+            blind = 0 if day in done else blind + 1
+            n, day = n + (day in done), day - dt.timedelta(days=1)
         return f"streak {n}d{'+' if day < floor else ''}" if n else ""
     if per == "WEEK":
         start = today - dt.timedelta(days=6)
         n = 1 if _count(logs, start, today, measure) >= target else 0
         week = start - dt.timedelta(days=7)               # back in blocks of 7 days
-        while week >= floor - dt.timedelta(days=7) and _count(logs, week, week + dt.timedelta(days=6), measure) >= target:
-            n, week = n + 1, week - dt.timedelta(days=7)
+        while (end := week + dt.timedelta(days=6)) >= first:
+            count, sure = _count(logs, week, end, measure), _sure(logs, week, end, known)
+            if not sure or count + 7 - sure < target:
+                break
+            n, week = n + (count >= target), week - dt.timedelta(days=7)
         return f"streak {n} week{'s' if n != 1 else ''}" if n else ""
     return ""
 
 
-def _adherence(logs, per: str, target: float, measure: str, today: dt.date, days: int, age: int | None) -> float | None:
-    """Share of the expected amount actually done in the last `days` days (0..1); a young habit is judged on its age."""
+def _adherence(logs, per: str, target: float, measure: str, today: dt.date, days: int, age: int | None,
+               known: set | None = None) -> float | None:
+    """Share of the expected amount actually done in the last `days` days (0..1), counting only the days that say
+    something; a young habit is judged on its age."""
     days = min(days, age) if age is not None else days
     if days < 1:
         return None
     start = today - dt.timedelta(days=days - 1)
-    expected = target / PERIOD_DAYS[per] * days
+    expected = target / PERIOD_DAYS[per] * _sure(logs, start, today, known)
     return min(1.0, _count(logs, start, today, measure) / expected) if expected > 0 else None
 
 
-def _assess(logs, per: str, target: float, measure: str, today: dt.date, met: bool, started: dt.date | None):
+def _assess(logs, per: str, target: float, measure: str, today: dt.date, met: bool, started: dt.date | None,
+            known: set | None = None):
     """(level, gap, since, a28, a84): level 0 lapsed, 1 slipping, 2 due, 3 fine.
 
     A lapse is judged against the habit's own rhythm: a daily habit missed once is a blip, a
@@ -334,9 +352,10 @@ def _assess(logs, per: str, target: float, measure: str, today: dt.date, met: bo
     gap = max(PERIOD_DAYS[per] / target, 1.0)
     last = max((d for d, v in logs if v > 0), default=None)
     since = (today - last).days if last else None
-    a28 = _adherence(logs, per, target, measure, today, 28, age)
-    a84 = _adherence(logs, per, target, measure, today, 84, age)
-    dark = since if since is not None else (age if age is not None else HISTORY_DAYS + 1)
+    a28 = _adherence(logs, per, target, measure, today, 28, age, known)
+    a84 = _adherence(logs, per, target, measure, today, 84, age, known)
+    begin = last + dt.timedelta(days=1) if last else started if age else None
+    dark = _sure(logs, begin, today, known) if begin else HISTORY_DAYS + 1          # days known to be without it
     if met:
         return 3, gap, since, a28, a84
     if dark > max(14, 3 * gap):
@@ -344,6 +363,20 @@ def _assess(logs, per: str, target: float, measure: str, today: dt.date, met: bo
     if (a28 is not None and a28 < 0.5 and dark >= 3) or dark >= 2 * gap + 2:
         return 1, gap, since, a28, a84
     return 2, gap, since, a28, a84
+
+
+def _marked(ws: Workspace, reg) -> set[dt.date] | None:
+    """The days marked as logged in the Daily Check-In; None if none ever is."""
+    db = reg.find_database("Daily Check-In")
+    date_prop, box = (_prop(db, "Date"), _prop(db, "Log Complete")) if db else (None, None)
+    if not (date_prop and box):
+        return None
+    out = set()
+    for row in rows_of(ws, db):
+        start = (decode(row["properties"][date_prop]) or {}).get("start") if decode(row["properties"][box]) else None
+        if start:
+            out.add(dt.date.fromisoformat(start[:10]))
+    return out or None
 
 
 def _pct(value: float | None) -> str:
@@ -374,6 +407,7 @@ def habits_status(ws: Workspace, date: str = "today", include_inactive: bool = F
         for pid in decode(row["properties"][l_habit]) or []:
             by_habit.setdefault(pid, []).append((day, 1.0 if value is None else float(value)))
 
+    known = _marked(ws, reg)
     # Before a habit has a Started date, tracking is assumed to begin with the first log anywhere.
     first_log = min((d for entries in by_habit.values() for d, _ in entries), default=None)
     ranked, fine, limits, loose, skipped = [], [], [], [], 0
@@ -401,7 +435,8 @@ def habits_status(ws: Workspace, date: str = "today", include_inactive: bool = F
             if window and target is not None:
                 count = _count(logs, *window, measure)
                 verdict = "OVER the limit" if count > target else "within the limit"
-                avg = _count(logs, today - dt.timedelta(days=27), today, measure) / 28 * PERIOD_DAYS[per]
+                avg = _count(logs, today - dt.timedelta(days=27), today, measure) / max(
+                    7, _sure(logs, today - dt.timedelta(days=27), today, known)) * PERIOD_DAYS[per]
                 limits.append(f"- {head}: {_num(count)}/{_num(target)} {PER_LABEL[per]} (limit) · {verdict} · "
                               f"28d average {avg:.1f} per {PERIOD_DAYS[per]}d · {since}")
             else:
@@ -411,8 +446,8 @@ def habits_status(ws: Workspace, date: str = "today", include_inactive: bool = F
         else:
             count = _count(logs, *window, measure)
             met = count >= target
-            level, gap, days_since, a28, a84 = _assess(logs, per, target, measure, today, met, started)
-            streak = _streak(logs, per, target, today, measure, floor)
+            level, gap, days_since, a28, a84 = _assess(logs, per, target, measure, today, met, started, known)
+            streak = _streak(logs, per, target, today, measure, floor, known)
             rhythm = f"usually every {_num(round(gap, 1))}d" if gap > 1 else "daily"
             quiet = ("" if days_since is None else f"quiet for {days_since}d") if level < 3 else ""
             trend = f"28d {_pct(a28)} · 84d {_pct(a84)}"
@@ -427,7 +462,8 @@ def habits_status(ws: Workspace, date: str = "today", include_inactive: bool = F
     ranked.sort()
     names = {0: "Lapsed: dark far longer than usual", 1: "Slipping", 2: "Due: a short miss, otherwise on rhythm"}
     sections = [(names[lv], [ln for l, _, ln in ranked if l == lv]) for lv in (0, 1, 2)]
-    out = [f"Habits on {today} ({today:%a}); weekly targets count the 7 days {today - dt.timedelta(days=6)} → {today}"]
+    out = [f"Habits on {today} ({today:%a}); weekly targets count the 7 days {today - dt.timedelta(days=6)} → {today}"
+           + ("; days not marked as logged are unknown, not missed" if known else "")]
     for title, lines in (*sections, ("Done / on track", fine), ("Limits", limits), ("No target", loose)):
         if lines:
             out += ["", title, *lines]

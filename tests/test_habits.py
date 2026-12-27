@@ -101,6 +101,19 @@ class HabitTests(unittest.TestCase):
         out = habits.habits_status(self.ws, TODAY)
         self.assertIn("Read papers: 2/2 in the last 7 days ✓", out)
 
+    def test_a_day_not_logged_is_unknown_not_missed(self):
+        """Nothing on 25 and 26 October: unknown until they're marked as logged, missed after."""
+        for d in (23, 24, 27, 28):
+            self.log(self.mandarin, f"2026-10-{d}")
+            self.ws.seed(CHECKIN, Name=f"2026-10-{d}", Date={"start": f"2026-10-{d}"}, **{"Log Complete": True})
+        line = lambda: habits.habits_status(self.ws, TODAY).split("Learn Mandarin")[1].splitlines()[0]          # noqa: E731
+        self.assertIn("streak 4d", line())
+        self.assertIn("28d 100%", line())
+        for d in (25, 26):
+            self.ws.seed(CHECKIN, Name=f"2026-10-{d}", Date={"start": f"2026-10-{d}"}, **{"Log Complete": True})
+        self.assertIn("streak 2d", line())
+        self.assertIn("28d 67%", line())
+
     def test_a_long_gap_outranks_a_single_miss(self):
         s = self.ws.seed
         gym = s(HABITS, Name="Exercise", Status="ACTIVE", Target=3, Measure="CHECK", **{"Target per": "WEEK", "Type": "POSITIVE"})
