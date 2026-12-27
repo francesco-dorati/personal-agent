@@ -156,6 +156,18 @@ def _samples(text: str, zone: ZoneInfo) -> dict[str, list[tuple[dt.datetime, flo
     return out
 
 
+def _received(found: dict, waiting: list, zone: ZoneInfo) -> str:
+    """What the phone sent, against the newest workout still waiting: which search falls short, and how."""
+    start, end, row = waiting[0]
+    said = []
+    for key, pairs in found.items():
+        times = sorted(when.astimezone(zone) for when, _ in pairs)
+        said.append(f"{key} {len(times)} samples" + (
+            f" from {times[0]:%d/%m %H:%M} to {times[-1]:%d/%m %H:%M}, "
+            f"{sum(start <= when < end for when in times)} in the workout" if times else ""))
+    return f"{name_of(row)} {start:%d/%m %H:%M}-{end:%H:%M}. Received: {'; '.join(said)}."
+
+
 def details(ws: Workspace, text: str, now: dt.datetime) -> str:
     """The last days' distance, heart rate and calories, as Health has them: each recent workout without
     details gets those between its start and its end. What the user typed stays. A workout the samples
@@ -164,12 +176,12 @@ def details(ws: Workspace, text: str, now: dt.datetime) -> str:
     every = [when for pairs in found.values() for when, _ in pairs]
     if not every:
         raise QueryError("Health sent no samples: check the three searches of the Shortcut.")
-    first, last, done, waiting = min(every), max(every), [], 0
+    first, last, done, waiting = min(every), max(every), [], []
     for start, end, row in _workout_rows(ws, now):
         if not _empty(ws, row):
             continue
         if start < first - dt.timedelta(minutes=10) or last < end - dt.timedelta(minutes=5):
-            waiting += 1
+            waiting.append((start, end, row))
             continue
         props, cut = {}, False
         for key, (name, low, high) in DETAILS.items():
@@ -184,7 +196,7 @@ def details(ws: Workspace, text: str, now: dt.datetime) -> str:
             if low <= total <= high:
                 props[name] = round(total, 2) if key == "distance" else round(total)
         if cut or not props:
-            waiting += 1
+            waiting.append((start, end, row))
             continue
         said = f"{name_of(row)}, {start:%a} {start.day} {start:%b} {start:%H:%M}: " + ", ".join(
             f"{v:g} {UNITS[k]}" for k, v in props.items())
@@ -194,7 +206,8 @@ def details(ws: Workspace, text: str, now: dt.datetime) -> str:
     if done:
         return f"Saved: {'; '.join(done)}."
     return ("Nothing saved yet: the samples don't cover the whole workout. If it just ended, try again in a few "
-            "minutes; if it was a while ago, raise the Limit of the three searches.") if waiting \
+            "minutes; if it was a while ago, raise the Limit of the three searches. "
+            + _received(found, waiting, ZoneInfo(ws.settings.timezone))) if waiting \
         else "Nothing to fill: no recent workout is missing its details."
 
 

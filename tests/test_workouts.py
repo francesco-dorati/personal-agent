@@ -108,8 +108,13 @@ class Workouts(unittest.TestCase):
 
     def test_a_workout_not_synced_yet_waits(self):
         self.send(line("15:04"), line("16:20"))
+        late = self.health(first="15:40", minutes=60)
         self.assertIn("Nothing saved yet", self.send(self.health(minutes=330)))              # until 15:30
         self.assertIn("Nothing saved yet", self.send(self.health(first="15:40", minutes=60)))  # its beginning is missing
+        said = self.send(self.health(first="15:40", minutes=60))                             # and it says what came
+        self.assertIn("Hike 27/12 15:04-16:20. Received: distance 60 samples from 27/12 15:40 to 27/12 16:39, "
+                      "40 in the workout; heart 60", said)
+        self.assertIn("calories 0 samples.", self.send(late[:late.index("#calories date")]))
         self.assertIn("Saved", self.send(self.health(distance="70 m")))
         self.assertEqual(self.logs()[0]["Distance"], 5.32)                                   # metres are understood
 
