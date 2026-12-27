@@ -102,7 +102,7 @@ def _pages(saved: dict) -> dict:
     page = page_text.summary(saved.get("text") or "")
     left = [re.sub(r"\s*\([^)]*\)", "", x) for x in page["missing"]]
     left = [x for i, x in enumerate(left) if not any(x != y and y.startswith(x) or x == y and j < i for j, y in enumerate(left))]
-    return {"ready": page["ready"], "needed": page["needed"], "missing_items": left, "gist": page["gist"]}
+    return {"rounds": page_text.rounds(saved.get("text") or ""), "ready": page["ready"], "needed": page["needed"], "missing_items": left, "gist": page["gist"]}
 
 
 def opportunities(bundle: dict | None, today: dt.date | None = None, texts: dict | None = None) -> list[dict]:
@@ -116,7 +116,9 @@ def opportunities(bundle: dict | None, today: dt.date | None = None, texts: dict
         stage = STAGE_OF.get(status, "")
         deadline, mine, starts = _date(p.get("Deadline")), _date(p.get("Apply By")), _date(p.get("Start Date"))
         to_send = stage in ("watching", "to-apply")
-        date = (mine or deadline) if to_send else None
+        page = _pages((texts or {}).get(_key(r)) or {})
+        turn = next((x for x in page["rounds"] if x["date"] >= today.isoformat()), None) if to_send else None      # the round that's open
+        date = (mine or (turn and dt.date.fromisoformat(turn["date"])) or deadline) if to_send else None
         category = str(p.get("Category") or "")
         its = [t for t in todo if title in t["opps"]]
         country = _names(p.get("Country"))
@@ -142,7 +144,7 @@ def opportunities(bundle: dict | None, today: dt.date | None = None, texts: dict
             "notes": str(p.get("Notes") or ""), "link": str(p.get("Link") or ""),
             "people": ", ".join(_names(p.get("People"))), "questions": _names(p.get("Open Questions")),
             "left": sum(not t["done"] for t in its), "tasks": len(its),
-            "days": (date - today).days if date else 0, **_pages((texts or {}).get(_key(r)) or {}),
+            "days": (date - today).days if date else 0, **page, "round": turn["label"] if turn and not mine else "",
             "next": next((t["title"].removesuffix(f": {title}") for t in its if not t["done"]), "")})
     folks = [set(_names(_props(r).get("Organization"))) for r in rows(bundle, "People")]
     for o in out:
@@ -153,12 +155,12 @@ def opportunities(bundle: dict | None, today: dt.date | None = None, texts: dict
     return out
 
 
-def ahead(bundle: dict | None, today: dt.date | None = None) -> dict:
+def ahead(bundle: dict | None, today: dt.date | None = None, texts: dict | None = None) -> dict:
     """The top of the page. `items`: what to do in the next 30 days, what's late first: tasks for an open
     application or for a person, and applications to send. `missed`: deadlines that passed without you
     applying. `undated`: to apply, with no day of your own."""
     today = today or dt.date.today()
-    opps = [o for o in opportunities(bundle, today) if o["stage"]]
+    opps = [o for o in opportunities(bundle, today, texts) if o["stage"]]
     open_ones, limit = {o["name"] for o in opps}, (today + dt.timedelta(days=DAYS)).isoformat()
     near = {o["name"] for o in opps if o["date"] and o["date"] <= limit}
     items = []
@@ -174,22 +176,32 @@ def ahead(bundle: dict | None, today: dt.date | None = None) -> dict:
         if o["date"] and o["date"] <= limit and not o["missed"]:
             verb = "Send" if o["stage"] == "to-apply" else "Decide on"
             items.append({"kind": "send", "id": o["id"], "title": f"{verb} {o['name']}", "date": o["date"], "when": o["date_label"],
-                          "about": "the day you chose" if o["yours"] else "official deadline", "away": o["away"], "late": o["late"]})
+                          "about": "the day you chose" if o["yours"] else f"{o['round']} closes" if o["round"] else "official deadline", "away": o["away"], "late": o["late"]})
     items.sort(key=lambda x: (x["date"] or "9999", x["kind"]))
     return {"items": items, "missed": [o for o in opps if o["missed"]],
             "undated": [o for o in opps if o["stage"] == "to-apply" and not o["apply_by"] and not o["missed"]]}
 
 
 def road(opps: list[dict], today: dt.date | None = None, months: int = 12) -> list[dict]:
-    """The coming months, each with the open applications whose date falls in it."""
+    """The coming months, each with its `marks`: the day you chose for an application, each of its
+    rounds, or its deadline if it has none: {id, org, kind, label, date, when, colour, name, yours}."""
     today = today or dt.date.today()
+    marks = []
+    for o in opps:
+        days = [("Your day", o["apply_by"])] if o["apply_by"] else []
+        days += [(x["label"], x["date"]) for x in o["rounds"]] or [("Deadline", o["deadline"])]
+        if o["stage"] not in ("watching", "to-apply"):
+            days = []
+        marks += [{"id": o["id"], "org": o["org_short"], "kind": o["kind"], "label": label, "date": day_, "when": day(_date({"start": day_}), today),
+                   "colour": o["kind_colour"], "name": o["name"], "yours": label == "Your day"} for label, day_ in days if day_ >= today.isoformat()]
+    marks.sort(key=lambda x: (x["date"], x["org"]))
     out = []
     for i in range(months):
         year, month = divmod(today.year * 12 + today.month - 1 + i, 12)
         key = f"{year}-{month + 1:02d}"
         out.append({"label": f"{dt.date(year, month + 1, 1):%b}", "year": str(year) if i == 0 or month == 0 else "", "now": i == 0,
-                    "opps": [o for o in opps if o["date"][:7] == key and not o["missed"]]})
-    while len(out) > 6 and not out[-1]["opps"]:
+                    "marks": [x for x in marks if x["date"][:7] == key]})
+    while len(out) > 6 and not out[-1]["marks"]:
         out.pop()
     return out
 

@@ -51,6 +51,7 @@ def numbers() -> rx.Component:
     ready = rx.cond(o.ready == o.needed, C["green"], "var(--gray-12)")
     return rx.grid(
         big("Your day", o.date_label, o.away, rx.cond(o.late, C["red"], rx.cond(o.soon, C["amber"], C["green"])), o.yours & (o.date != "")),
+        big(o.round, o.date_label, o.away, rx.cond(o.soon, C["amber"], "var(--gray-12)"), o.round != ""),
         big("Official deadline", o.deadline_label, rx.cond(o.missed, "passed", rx.cond(~o.yours, o.away, "")), rx.cond(o.missed, C["red"], "var(--gray-12)"),
             o.deadline != ""),
         big("Sent", o.applied, "", C["azure"], o.applied != ""),

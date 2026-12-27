@@ -311,6 +311,9 @@ def network_texts() -> dict:
     """What the first application's page in Notion could say."""
     return {"sample-opp-1": {"edited": "", "text": """Topic: Soft materials and grippers
 Tuition Fees: none
+Dates:
+- Round 1: 14 Feb 2030
+- Round 2: 20 May 2030
 Requirements [here](https://example.org/admission):
 - [x] A bachelor's degree
 - [ ] English certificate

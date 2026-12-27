@@ -4,7 +4,7 @@ import reflex as rx
 
 from ..layout import card, frame, page_header, sample_badge
 from ..network_data import CATEGORIES, CLOSED, COLOUR, STAGES
-from ..network_state import Ahead, Kind, Month, NetworkState, Opp, OppGroup, Org, OrgGroup, PeopleGroup, Person, Talk, Todo, Way
+from ..network_state import Ahead, Kind, Mark, Month, NetworkState, Opp, OppGroup, Org, OrgGroup, PeopleGroup, Person, Talk, Todo, Way
 from ..theme import C, soft
 
 S = NetworkState
@@ -116,24 +116,25 @@ def kinds() -> rx.Component:
 
 
 def month(m: Month) -> rx.Component:
-    def mark(o: Opp) -> rx.Component:
-        return rx.hstack(rx.box(width="3px", height="22px", border_radius="2px", background=o.kind_colour, flex_shrink="0"),
-                         rx.vstack(rx.text(o.org_short, size="1", line_height="1.2"),
-                                   small(o.kind, line_height="1.2"), spacing="0", min_width="0"),
+    def mark(o: Mark) -> rx.Component:
+        return rx.hstack(rx.box(width="3px", align_self="stretch", border_radius="2px", background=o.colour, flex_shrink="0"),
+                         rx.vstack(rx.text(o.org, size="1", line_height="1.25", weight="medium"),
+                                   small(o.kind + ", " + o.when, line_height="1.25"),
+                                   small(o.label, line_height="1.25", color=rx.cond(o.yours, C["green"], "var(--gray-11)")), spacing="0", min_width="0"),
                          align="center", spacing="2", padding="5px 7px", border_radius="6px", background="var(--gray-a3)", cursor="pointer", width="100%",
-                         title=o.name + ": " + o.date_label, _hover={"background": "var(--gray-a4)"}, on_click=S.open_opp(o.id))
+                         title=o.name + ", " + o.label + ": " + o.when, _hover={"background": "var(--gray-a4)"}, on_click=S.open_opp(o.id))
     return rx.vstack(
         rx.hstack(rx.text(m.label, size="1", weight=rx.cond(m.now, "bold", "regular"), color=rx.cond(m.now, PEACH, "var(--gray-11)")),
                   small(m.year), spacing="1"),
         rx.box(width="100%", height="2px", background=rx.cond(m.now, PEACH, C["line"])),
-        rx.foreach(m.opps, mark), spacing="2", flex="1 0 112px", min_width="112px")
+        rx.foreach(m.marks, mark), spacing="2", flex="1 0 112px", min_width="112px")
 
 
 def by_when(o: Opp) -> rx.Component:
     """The date in one short line, in the colour of how near it is."""
     colour = rx.cond(o.late | o.missed, C["red"], rx.cond(o.soon, C["amber"], "var(--gray-11)"))
     text = rx.cond(o.missed, "Closed " + o.deadline_label,
-                   rx.cond(o.date != "", o.date_label + ", " + o.away, rx.cond(o.applied != "", "Sent " + o.applied, "No date yet")))
+                   rx.cond(o.date != "", rx.cond(o.round != "", o.round + ": ", "") + o.date_label + ", " + o.away, rx.cond(o.applied != "", "Sent " + o.applied, "No date yet")))
     return rx.hstack(rx.icon(rx.cond(o.yours, "calendar-check", "calendar"), size=13, color=colour, flex_shrink="0"),
                      rx.text(text, size="1", weight="medium", color=colour), align="center", spacing="2",
                      title=rx.cond(o.yours, "The day you chose", "Official deadline"))

@@ -59,6 +59,7 @@ class Opp:
     date_label: str = ""
     away: str = ""
     yours: bool = False
+    round: str = ""
     missed: bool = False
     late: bool = False
     soon: bool = False
@@ -93,11 +94,25 @@ class OppGroup:
 
 
 @dataclasses.dataclass
+class Mark:
+    """A date in the calendar: a round, a deadline, or the day you chose."""
+    id: str = ""
+    org: str = ""
+    kind: str = ""
+    label: str = ""
+    date: str = ""
+    when: str = ""
+    colour: str = ""
+    name: str = ""
+    yours: bool = False
+
+
+@dataclasses.dataclass
 class Month:
     label: str = ""
     year: str = ""
     now: bool = False
-    opps: list[Opp] = dataclasses.field(default_factory=list)
+    marks: list[Mark] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass
@@ -312,7 +327,7 @@ class NetworkState(AppState):
         texts = self._texts()
         opps = nd.opportunities(bundle, today, texts)
         live_ones = [o for o in opps if o["stage"]]
-        top = nd.ahead(bundle, today)
+        top = nd.ahead(bundle, today, texts)
         self.items = [Ahead(**x) for x in top["items"]]
         self.missed = [_make(Opp, o) for o in top["missed"]]
         self.undated = [_make(Opp, o) for o in top["undated"][:4]]
@@ -347,7 +362,7 @@ class NetworkState(AppState):
         self.stages = [OppGroup(key=g["key"], title=g["title"], colour=g["colour"], opps=[_make(Opp, o) for o in g["opps"]])
                        for g in nd.groups(opps, self.kind)]
         mine = [o for o in opps if o["stage"] and self.kind in ("", o["category"])]
-        self.months = [Month(label=m["label"], year=m["year"], now=m["now"], opps=[_make(Opp, o) for o in m["opps"]])
+        self.months = [Month(label=m["label"], year=m["year"], now=m["now"], marks=[Mark(**x) for x in m["marks"]])
                        for m in nd.road(mine, today)]
 
     @rx.event

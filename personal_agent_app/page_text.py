@@ -7,6 +7,7 @@ small functions from a text to a text, which the server then writes to Notion li
 Pure functions, tested in tests/."""
 from __future__ import annotations
 
+import datetime as dt
 import re
 from urllib.parse import urlsplit
 
@@ -15,7 +16,7 @@ LONG = 700                  # characters after which a text starts closed
 SECTIONS = [
     ("about", "What it is", "text", "In two lines: what, where, how long"),
     ("why", "Why", "text", "Why you want it, and what worries you"),
-    ("dates", "Dates", "list", "Round 2: 1 Oct to 10 Jan"),
+    ("dates", "Dates", "list", "Round 2: 10 Jan 2027"),
     ("requirements", "Requirements", "todo", "Something you need to be or have"),
     ("documents", "Documents", "todo", "Something you have to send"),
     ("admission", "Admission", "list", "How you apply, then how they choose"),
@@ -279,6 +280,31 @@ def sections(text: str) -> list[dict]:
                     "body": body, "show": _plain(re.sub(r"\n{3,}", "\n\n", shown).strip()), "long": len(flat) > LONG or key == "original",
                     "start": flat[:180].rsplit(" ", 1)[0] + "…" if len(flat) > 180 else flat})
     return out
+
+
+_DAY = re.compile(r"\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*,? (20\d\d)\b", re.I)
+_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+
+
+def rounds(text: str) -> list[dict]:
+    """The rounds you can apply in, from the Dates section: "Round 2: 12 Jan 2027 (interview…)" → {label, date},
+    in order. Of a range, the last day counts. The other dates (interviews, the start) aren't rounds."""
+    out = []
+    for x in split(organize(text))[1]:
+        if _BY_TITLE.get(x["title"].lower()) != "dates":
+            continue
+        for y in x["lines"]:
+            label, colon, rest = _words(_BULLET.sub("", y)).partition(":")
+            if not colon or len(label) > 40 or not re.search(r"round|intake|deadline|entry", label, re.I) or re.search(r"interview|result|start", label, re.I):
+                continue
+            found = _DAY.findall(rest.split("(")[0])
+            if found:
+                day, month, year = found[-1]
+                try:
+                    out.append({"label": label.strip(), "date": dt.date(int(year), _MONTHS.index(month.lower()[:3]) + 1, int(day)).isoformat()})
+                except ValueError:
+                    pass
+    return sorted(out, key=lambda r: r["date"])
 
 
 def missing(text: str) -> list[dict]:

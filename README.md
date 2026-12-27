@@ -125,7 +125,8 @@ terminal version is on `tui`.
   Click a line to change it, tick it, add one at the end of its list, or edit a section as text;
   it's written to Notion as you go, with Undo. `@Name` links a person, an organization or another
   application: it opens in the app, and in Notion it's a link to their page. A name you don't have
-  yet can be added to People from there. A page written another way is shown sorted into the same
+  yet can be added to People from there. In Dates, a line like `Round 2: 12 Jan 2027` puts
+  that round in the calendar, each on its own. A page written another way is shown sorted into the same
   sections, and sorted in Notion at your first change (`page_text.py` holds the structure). Modify
   changes the details. Move one along, give it your own day (the Apply By
   property), add its tasks, or add a new one.

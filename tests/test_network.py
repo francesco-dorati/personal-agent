@@ -78,7 +78,7 @@ class Pages(unittest.TestCase):
         self.assertFalse(page_text.tidy(self.TEXT))
         self.assertTrue(page_text.tidy(text) and page_text.tidy(""))
         self.assertEqual(page_text.organize(text), text)
-        self.assertEqual(list(self.by(text)), ["What it is", "Why", "Requirements", "Documents", "People to contact", "Money", "Links"])
+        self.assertEqual(list(self.by(text)), ["What it is", "Why", "Dates", "Requirements", "Documents", "People to contact", "Money", "Links"])
         self.assertEqual([r["text"] for r in self.by(text)["Links"]["rows"]], ["Requirements", "Research plan: tips"])
         self.assertEqual((page_text.summary(text)["ready"], page_text.summary(text)["needed"]), (2, 5))       # people don't count
 
@@ -116,6 +116,25 @@ class Pages(unittest.TestCase):
         self.assertIn("Dates", self.by(page_text.add_section(text, "dates")))
         self.assertEqual(page_text.add_section(text, "why"), text)
         self.assertTrue(page_text.tidy(page_text.empty()))
+
+    def test_rounds(self):
+        text = """## Dates
+- Round 2: 12 Jan 2027 (interview 18 Feb 2027)
+- Round 1: 1 Sep 2026 – 6 Oct 2026
+- Last round: 31 Mar 2027
+- Interview: 1 May 2027
+- Start: 1 Sep 2027
+- Spring 2028 intake: opens Jul 2027"""
+        self.assertEqual([(r["label"], r["date"]) for r in page_text.rounds(text)],
+                         [("Round 1", "2026-10-06"), ("Round 2", "2027-01-12"), ("Last round", "2027-03-31")])
+        bundle, today = sample.network_bundle(TODAY), TODAY
+        near, far = today + dt.timedelta(days=9), today + dt.timedelta(days=70)
+        texts = {"sample-opp-2": {"text": f"## Dates\n- Round 2: {near:%d %b %Y}\n- Round 3: {far:%d %b %Y}"}}
+        o = next(x for x in nd.opportunities(bundle, today, texts) if x["id"] == "sample-opp-2")
+        self.assertEqual((o["round"], o["date"]), ("Round 2", near.isoformat()))
+        marks = [m["label"] for x in nd.road(nd.opportunities(bundle, today, texts), today) for m in x["marks"] if m["id"] == o["id"]]
+        self.assertEqual(marks, ["Round 2", "Round 3"])
+        self.assertIn("Round 2 closes", [x["about"] for x in nd.ahead(bundle, today, texts)["items"]])
 
     def test_people_in_the_text(self):
         known = [{"name": "Sam", "url": "https://www.notion.so/" + "a" * 32}, {"name": "Sam Lee", "url": "https://www.notion.so/" + "b" * 32}]
