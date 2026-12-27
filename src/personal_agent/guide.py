@@ -29,6 +29,17 @@ for this year's intake.
 ```
 {SHAPE}
 ```
+
+## The to-do list for applications
+
+The app shows it at the top of Opportunities. It isn't a database of its own: it's the open **commitments**
+linked to an open opportunity, or to a person and no opportunity, that are due in the next 30 days or late.
+- Read it: `find("Commitments", {{"Status": "OPEN"}})`, then keep those with Opportunities or People.
+- Add to it: `add_commitment(name, due, opportunities=[…])`, or `people=[…]` for writing to someone. One for
+  every application (an English test) links all those with Status TO-APPLY. Without a link it doesn't show there.
+- Close it: `complete_commitment`.
+What to do goes there; what a course asks for (documents, requirements) stays in the page of the opportunity.
+The lines "Send …" in the app come from the dates of the applications: never create commitments for them.
 """
 
 

@@ -102,6 +102,7 @@ class Door(unittest.TestCase):
             self.propose(operation="UPDATE", item=self.pid, properties={"Apply By": "2027-01-05"})
 
     def test_the_guide_shows_it(self):
+        self.assertIn('find("Commitments", {"Status": "OPEN"})', guide.guide_text(types.SimpleNamespace(user_name="Sam", timezone="Europe/Rome")))
         self.assertIn(page_shape.DATES, guide.guide_text(types.SimpleNamespace(user_name="Sam", timezone="Europe/Rome")))
         self.assertIn(page_shape.SHAPE, guide.guide_text(types.SimpleNamespace(user_name="Sam", timezone="Europe/Rome")))
 
