@@ -1,0 +1,89 @@
+"""write_page: the text of an item's page, edited by the user in an app."""
+import unittest
+
+import test_proposals as tp
+from personal_agent import blocks, bodies, page_edit
+
+PLACES = "c7" * 16
+TEXT = """## Documents
+- [ ] CV
+- [x] Transcripts
+- group
+  - inside
+## Notes
+First thing
+Second thing
+1. one
+2. two"""
+
+
+class WritePage(unittest.TestCase):
+    def setUp(self):
+        tp.TYPES[PLACES] = {"Name": "title"}
+        self.db = tp.database("Opportunities", ["Collections"], PLACES, [tp.prop("Name", "title")])
+        tp.REGISTRY.databases.append(self.db)
+        self.addCleanup(tp.REGISTRY.databases.remove, self.db)
+        self.ws = tp.FakeWS()
+        self.pid = self.ws.seed(PLACES, Name="A course")
+        self.ws.api.append_blocks(self.pid, bodies.markdown_to_blocks(TEXT.replace("First thing\n", "First thing\n\n")))
+
+    def text(self):
+        return blocks.render_text(self.ws.api, self.pid)
+
+    def ids(self):
+        return [b["id"] for b in self.ws.api.block_children(self.pid)]
+
+    def write(self, new, was=None):
+        return page_edit.write_page(self.ws, self.pid, "Opportunities", new, self.text() if was is None else was)
+
+    def check(self, new):
+        self.write(new)
+        self.assertEqual(self.text().split("\n"), new.split("\n"))
+
+    def test_the_same_text_touches_nothing(self):
+        ids = self.ids()
+        self.assertIn("nothing to change", self.write(TEXT))
+        self.assertEqual(self.ids(), ids)
+
+    def test_words_and_boxes_change_in_place(self):
+        ids = self.ids()
+        self.check(TEXT.replace("[ ] CV", "[x] CV, two pages").replace("Second thing", "Second [thing](https://x.org/a)"))
+        self.assertEqual(self.ids(), ids)
+
+    def test_add_remove_move(self):
+        ids = self.ids()
+        self.check(TEXT.replace("- [x] Transcripts\n", "").replace("First thing", "- [ ] Letter\nFirst thing") + "\n## Links\n- [Site](https://x.org)")
+        self.assertEqual(len(set(ids) - set(self.ids())), 1)
+        self.check("## Notes\nFirst thing\n## Documents\n- [ ] CV")
+        self.check("# Top\n" + self.text())
+
+    def test_a_nested_line(self):
+        self.check(TEXT.replace("  - inside", "  - inside it\n  - and more"))
+
+    def test_from_nothing_to_nothing(self):
+        self.check("One\nTwo")
+        self.write("")
+        self.assertEqual(self.text(), "")
+        self.check("- a\n- b")
+
+    def test_not_over_a_change_made_in_notion(self):
+        was = self.text()
+        self.ws.api.append_blocks(self.pid, bodies.markdown_to_blocks("New in Notion"))
+        with self.assertRaisesRegex(Exception, "in the meantime"):
+            self.write("Gone", was)
+        self.assertIn("CV", self.text())
+
+    def test_an_image_is_never_removed(self):
+        self.ws.api.blocks[self.pid].insert(1, {"id": "img", "type": "image", "image": {}, "has_children": False})
+        new = self.text().replace("- [ ] CV\n", "")
+        self.check(new)
+        with self.assertRaisesRegex(Exception, "image"):
+            self.write(new.replace("[image]\n", ""))
+
+    def test_only_the_user(self):
+        with self.assertRaises(Exception):
+            page_edit.write_page(self.ws, self.pid, "Opportunities", "x", self.text(), source="assistant")
+
+
+if __name__ == "__main__":
+    unittest.main()

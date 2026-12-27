@@ -109,13 +109,17 @@ class FakeAPI:
         self.clock += 1
         return f"2026-10-26T20:{self.clock // 60:02d}:{self.clock % 60:02d}.000Z"
 
+    @staticmethod
+    def _read_text(parts):
+        return [{**part, "plain_text": part["text"]["content"], "href": (part["text"].get("link") or {}).get("url")} for part in parts]
+
     def _store(self, children):
         out = []
         for child in children:
             kind = child["type"]
             data = {k: v for k, v in (child.get(kind) or {}).items() if k != "children"}
             if "rich_text" in data:
-                data["rich_text"] = [{**part, "plain_text": part["text"]["content"]} for part in data["rich_text"]]
+                data["rich_text"] = self._read_text(data["rich_text"])
             read = {"id": uuid.uuid4().hex, "type": kind, kind: data, "has_children": bool((child.get(kind) or {}).get("children"))}
             if read["has_children"]:
                 self.blocks[read["id"]] = self._store(child[kind]["children"])
@@ -149,9 +153,21 @@ class FakeAPI:
             self.hidden.add(pid)
         return self._tell(self.pages[pid])
 
+    def insert_blocks(self, page_id, children, after=""):
+        kids, new = self.blocks.setdefault(page_id, []), self._store(children)
+        at = next(i for i, b in enumerate(kids) if b["id"] == after) + 1 if after else 0
+        kids[at:at] = new
+        return [b["id"] for b in new]
+
+    def delete_block(self, block_id):
+        for kids in self.blocks.values():
+            kids[:] = [b for b in kids if b["id"] != block_id]
+
     def update_block(self, block_id, content):
         for found in (b for kids in self.blocks.values() for b in kids if b["id"] == block_id):
             for kind, values in content.items():
+                if "rich_text" in values:
+                    values = {**values, "rich_text": self._read_text(values["rich_text"])}
                 found[kind].update(values)
             return found
         raise NotionError(404, "object_not_found", "no such block", block_id)

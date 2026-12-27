@@ -23,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import books, calllog, domain, films, habits, letterboxd, places, proposals, review as review_mod, sleep, todos, tools, workouts
+from . import books, calllog, domain, films, habits, letterboxd, page_edit, places, proposals, review as review_mod, sleep, todos, tools, workouts
 from .config import load_settings
 from .guide import guide_text
 from .once import once
@@ -44,7 +44,8 @@ mcp = MCPServer(
         "`apply`. Exception: habit logs and check-ins the user reported (`log_habit`, "
         "`log_checkin`) are written at once. `review` gives the weekly review. "
         "Nothing is ever deleted, except a habit log the user un-ticks or a place they remove in an app "
-        "(`unlog_habit`, `remove_place`: moved to Notion's trash; never on your own initiative)."
+        "(`unlog_habit`, `remove_place`), and text they take out of a page there (`write_page`): all moved to Notion's "
+        "trash; never on your own initiative."
     ),
 )
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -601,6 +602,24 @@ def remove_place(
     (restorable there for 30 days). Only on the user's own request (source "me"); never on
     your own initiative. Trips and other items linked to it stay."""
     return once(request_id, lambda: places.remove_place(_workspace(), place, database, source))
+
+
+@mcp.tool(annotations=WRITES)
+@_safe
+@_logged
+def write_page(
+    item: Annotated[str, Field(description="The item: name, ID like OPP-3, or page ID.")],
+    database: Annotated[str, Field(description='Its database, e.g. "Opportunities".')],
+    content: Annotated[str, Field(description="The whole text its page should have, as Markdown.")],
+    was: Annotated[str, Field(description="The text the user started from, as `data` gave it.")],
+    source: Annotated[str, Field(description='Must be "me": only the user\'s own edits.')] = "me",
+    request_id: Annotated[str | None, Field(description="For apps: the same value on a retry, so it's done once.")] = None,
+) -> str:
+    """For apps, when the user edits the text of an item's page. Only the lines that differ are
+    written; what's taken away goes to Notion's trash. Refused if the page changed in the meantime.
+    Only on the user's own request (source "me"); never on your own initiative: to suggest a text,
+    use `propose` with a `body`."""
+    return once(request_id, lambda: page_edit.write_page(_workspace(), item, database, content, was, source))
 
 
 @mcp.tool(annotations=WRITES)

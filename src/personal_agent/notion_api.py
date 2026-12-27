@@ -170,6 +170,23 @@ class NotionAPI:
             self.request("PATCH", f"/blocks/{block_id}/children", json={"children": children[i:i + 100]},
                          retry_server_errors=False)
 
+    def insert_blocks(self, page_id: str, children: list[dict], after: str = "") -> list[str]:
+        """Add blocks after one of the page's blocks, or at its start. Returns their IDs. Not retried on a
+        5xx (could duplicate)."""
+        ids: list[str] = []
+        for i in range(0, len(children), 100):
+            where = {"type": "after_block", "after_block": {"id": after}} if after else {"type": "start"}
+            made = self.request("PATCH", f"/blocks/{page_id}/children", json={"children": children[i:i + 100], "position": where},
+                                retry_server_errors=False)
+            new = [b["id"] for b in (made or {}).get("results", [])][:len(children[i:i + 100])]
+            ids += new
+            after = new[-1] if new else after
+        return ids
+
+    def delete_block(self, block_id: str) -> None:
+        """To Notion's trash."""
+        self.request("DELETE", f"/blocks/{block_id}")
+
     def update_block(self, block_id: str, content: dict) -> dict:
         return self.request("PATCH", f"/blocks/{block_id}", json=content)
 
