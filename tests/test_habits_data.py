@@ -295,7 +295,4 @@ class DayView(unittest.TestCase):
         self.assertEqual((c["logged"], c["work"], c["satisfaction"]), (True, 40, None))
         _, _, checkins = habits_data._parse({"rows": rows}, TODAY)
         self.assertEqual([d for d, c in checkins.items() if c["_logged"]], [mine])
-        still = [d["iso"] for d in habits_data.open_days({"rows": rows}, TODAY)]
-        self.assertEqual((len(still), still[-1]), (13, days_back(1)[0].isoformat()))       # 14 days, less the logged one
-        self.assertIn(day.isoformat(), still)
         habits_data.analyze({"rows": rows}, TODAY)

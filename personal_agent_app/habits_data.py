@@ -919,17 +919,6 @@ def logged_days(bundle: dict | None) -> set[dt.date]:
     return out
 
 
-OPEN_DAYS = 14
-
-
-def open_days(bundle: dict | None, today: dt.date | None = None) -> list[dict]:
-    """The days of the last two weeks that aren't marked as logged, today aside: oldest first."""
-    today = today or dt.date.today()
-    done = logged_days(bundle)
-    days = [today - dt.timedelta(days=n) for n in range(OPEN_DAYS, 0, -1)]
-    return [{"iso": d.isoformat(), "text": f"{d:%a} {d.day}"} for d in days if d not in done]
-
-
 def day_view(bundle: dict | None, iso: str, today: dt.date | None = None) -> dict:
     """Everything known about one day, for the day panel: the habits logged, the check-in,
     and what Notion holds for that date (journal entries, interactions, films watched)."""

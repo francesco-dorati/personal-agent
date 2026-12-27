@@ -683,12 +683,6 @@ class LogEntry:
 
 
 @dataclasses.dataclass
-class OpenDay:
-    iso: str = ""
-    text: str = ""
-
-
-@dataclasses.dataclass
 class SleepStage:
     label: str = ""
     colour: str = ""
@@ -762,7 +756,6 @@ class HabitsState(AppState):
     groups: list[HabitGroup] = []
     today_done: int = 0
     today_items: list[Mini] = []
-    on_track: list[Mini] = []
     slipping: list[Mini] = []
     quiet: list[Mini] = []
     _icons_tried: bool = False
@@ -802,7 +795,6 @@ class HabitsState(AppState):
     log_entries: list[LogEntry] = []
     log_saving: bool = False
     _log_start: list[LogEntry] = []
-    open_days: list[OpenDay] = []         # the last two weeks' days that aren't
     ci_note: str = ""
     ci_url: str = ""
     # sleep (sleep_data.py): the chosen day's night, and the two weeks around it
@@ -852,7 +844,7 @@ class HabitsState(AppState):
     f_by_hand: bool = False               # the sleep fields are open
     f_note: str = ""
     _f_start: dict[str, Any] = {}
-    # where each habit stands (the slim line under the day)
+    # the habits slipping or gone quiet (counted on the Habits tile)
     behind: list[Mini] = []
     # "Log Gym on Tue 8 Dec?" / "Remove…?"
     confirm_open: bool = False
@@ -903,7 +895,6 @@ class HabitsState(AppState):
         self.fortnight_heads = view["fortnight_heads"]
         self.today_done = view["today"]["done"]
         self.today_items = [_mini(i) for i in view["today"]["items"]]
-        self.on_track = [_mini(i) for i in view["status"]["track"]]
         self.slipping = [_mini(i) for i in view["status"]["slipping"]]
         self.quiet = [_mini(i) for i in view["status"]["quiet"]]
         self.behind = self.slipping + self.quiet
@@ -1159,7 +1150,6 @@ class HabitsState(AppState):
         self.ci_work = num(c.get("work"))
         self.life_level, self.work_level = self._level(self.ci_satisfaction), self._level(self.ci_work)
         self.day_logged, self.ci_url = bool(c.get("logged")), c.get("url", "")
-        self.open_days = [OpenDay(**x) for x in habits_data.open_days(_habits_bundle())]
         self._fill_sleep()
         self._fill_where()
 

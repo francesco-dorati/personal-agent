@@ -5,7 +5,7 @@ import reflex as rx
 
 from ..layout import card, card_title, frame, page_header, sample_badge
 from ..icons import FALLBACKS
-from ..state import (CategoryChip, Cell, DayHabit, DayItem, DayNote, Dot, HabitRow, HabitsState, Mini,
+from ..state import (CategoryChip, Cell, DayHabit, DayItem, DayNote, Dot, HabitRow, HabitsState,
                      SleepStage, Stat, Week)
 from ..theme import C
 
@@ -369,18 +369,6 @@ def logged_box() -> rx.Component:
         custom_attrs={"aria-checked": s.day_logged}, title="This day is logged: what isn't here wasn't done")
 
 
-def open_line() -> rx.Component:
-    """The days of the last two weeks still to log: click one to open it."""
-    s = HabitsState
-    def one(d):
-        return rx.text(d.text, size="1", color="var(--gray-11)", cursor="pointer", padding="2px 8px", border_radius="999px",
-                       border=f"1px dashed {C['faint']}", _hover={"border_color": "var(--gray-11)"}, white_space="nowrap",
-                       on_click=s.open_day(d.iso))
-    return rx.cond(s.open_days.length() > 0, rx.hstack(
-        rx.text("Not logged", size="1", weight="medium", color=C["amber"], white_space="nowrap"), rx.foreach(s.open_days, one),
-        align="center", spacing="2", wrap="wrap", width="100%"))
-
-
 NOTE_ICONS = {"journal": "notebook-pen", "people": "users", "movie": "clapperboard"}
 
 
@@ -478,7 +466,6 @@ def day_panel() -> rx.Component:
                 rx.cond(~s.day_future, the_day()),
                 grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", md="3fr 2fr"),
                 gap="var(--space-4) var(--space-6)", width="100%", align_items="start"),
-        open_line(),
         spacing="4", width="100%"), width="100%", border_top="3px solid", border_top_color=C["green"])
 
 
@@ -524,22 +511,6 @@ def tiles() -> rx.Component:
         tile("analysis", "chart-line", C["amber"], "Analysis", rx.cond(s.met_now != "", s.met_now, "–"), "targets met",
              rx.fragment(), rx.foreach(s.met_bars, lambda x, i: bar(x, C["amber"], i == s.met_bars.length() - 1))),
         columns="3", width="100%", role="tablist", class_name="pa-tiles", gap="12px")
-
-
-def behind_line() -> rx.Component:
-    """Under the day: the habits slipping or gone quiet, with how long since each; click one to open it."""
-    s = HabitsState
-    def one(m: Mini):
-        return rx.hstack(habit_icon(m, 13), rx.text(m.name, size="1", color="var(--gray-11)"),
-                         rx.text(m.big, size="1", color="var(--gray-9)"),
-                         align="center", spacing="1", cursor="pointer", padding="2px 8px", border_radius="999px",
-                         _hover={"background": "var(--gray-a3)"}, on_click=s.select(m.slug))
-    return rx.cond(s.behind.length() > 0, rx.hstack(
-        rx.text("Behind", size="1", weight="medium", color=C["amber"]),
-        rx.foreach(s.behind, one),
-        rx.cond(s.on_track.length() > 0,
-                rx.text("· " + s.on_track.length().to_string() + " on track", size="1", color="var(--gray-9)")),
-        align="center", spacing="1", wrap="wrap", width="100%"))
 
 
 def checkin_dialog() -> rx.Component:
@@ -765,7 +736,7 @@ def detail() -> rx.Component:
 def habits_view() -> rx.Component:
     s = HabitsState
     return rx.vstack(
-        behind_line(), filters(), calendar(),
+        filters(), calendar(),
         rx.grid(rx.foreach(s.rows, habit_card), columns=rx.breakpoints(initial="2", md="3", lg="4"), spacing="4",
                 width="100%"),
         rx.cond(s.selected != "", detail()),

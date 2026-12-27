@@ -20,9 +20,7 @@ terminal version is on `tui`.
   server's `set_logged`), how work and life went (one tap each, Bad to Great, both optional, saved at once as
   Work Satisfaction and Satisfaction, 20 to 100), a note if you want one, and the night's sleep (from an Apple Watch, see the server's
   docs/apple-watch.md, or added by hand), and what Notion holds for that date: journal
-  entries, interactions and who was there, films watched. Under it, one line lists the
-  habits behind (slipping or gone quiet) with how long since each. Above it, another line lists the days of
-  the last two weeks not marked as logged. In the calendar the
+  entries, interactions and who was there, films watched. In the calendar the
   logged days carry a small dot: a dark square with a dot is a logged day with nothing on it.
   The history begins on 1 December 2025 (`START` in `habits_data.py`): older logs stay in Notion, unread. The calendar's squares keep
   one size: a long history scrolls sideways and opens on the newest weeks. Each
@@ -64,7 +62,7 @@ terminal version is on `tui`.
   and marks the place as lived in.
   Covers and posters load from the app's own copies (`pics.py`, in
   `~/.cache/personal-agent-app/pics/`), fetched once from Open Library, Google Books and TMDB.
-- **Three tiles on Tracking** choose what's under the day: **Habits** (what's behind, the calendar, every habit),
+- **Three tiles on Tracking** choose what's under the day: **Habits** (the calendar, every habit; the tile counts those behind),
   **Sleep** (only what was recorded: the night's length, times, stages and the body's numbers, two weeks of
   nights, every night as a calendar) and **Analysis** (what the numbers say: how much later or longer you sleep
   after each habit, the day after a longer night, your habits' trends, sleep by weekday, week and city). The tiles
