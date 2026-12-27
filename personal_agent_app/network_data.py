@@ -238,19 +238,6 @@ def groups(opps: list[dict], category: str = "") -> list[dict]:
     return out
 
 
-def compare(opps: list[dict], category: str = "") -> dict:
-    """What to apply to as a table: a row for each priority, a column for each difficulty (only the ones in use).
-    {columns: [(label, bars)], rows: [{label, colour, cells: [[application]]}]}; empty until one has a priority."""
-    found = [o for o in opps if o["stage"] == "to-apply" and category in ("", o["category"])]
-    if not any(o["priority"] for o in found):
-        return {"columns": [], "rows": []}
-    columns = [(n, label) for n, label in ((1, "Easy"), (2, "Medium"), (3, "Hard"), (0, "Not said")) if any(o["effort"] == n for o in found)]
-    rows_ = [(p, t, c) for p, t, _, c in PRIORITIES] + [("", "Not said", C["faint"])]
-    return {"columns": [{"label": label, "effort": n} for n, label in columns],
-            "rows": [{"label": t, "colour": c, "cells": [[o for o in found if o["rank"] == (t if p else "") and o["effort"] == n] for n, _ in columns]}
-                     for p, t, c in rows_ if any(o["rank"] == (t if p else "") for o in found)]}
-
-
 def categories(opps: list[dict]) -> list[dict]:
     n = Counter(o["category"] for o in opps if o["stage"] and o["category"])
     return [{"key": k, "label": CATEGORIES.get(k, _word(k)), "count": c, "colour": CATEGORY_COLOURS.get(k, C["muted"])}

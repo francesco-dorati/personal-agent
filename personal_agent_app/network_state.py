@@ -99,25 +99,6 @@ class OppGroup:
 
 
 @dataclasses.dataclass
-class Column:
-    label: str = ""
-    effort: int = 0
-
-
-@dataclasses.dataclass
-class Cell:
-    opps: list[Opp] = dataclasses.field(default_factory=list)
-
-
-@dataclasses.dataclass
-class Rank:
-    """A priority in the table: its applications, by difficulty."""
-    label: str = ""
-    colour: str = ""
-    cells: list[Cell] = dataclasses.field(default_factory=list)
-
-
-@dataclasses.dataclass
 class Mark:
     """A date in the calendar: a round, a deadline, or the day you chose."""
     id: str = ""
@@ -273,8 +254,6 @@ class NetworkState(AppState):
     kinds: list[Kind] = []
     kind: str = ""
     stages: list[OppGroup] = []
-    columns: list[Column] = []           # the table of priority and difficulty
-    ranks: list[Rank] = []
     months: list[Month] = []
     sent: int = 0
     answers: int = 0
@@ -388,9 +367,6 @@ class NetworkState(AppState):
     def _fill(self, opps: list[dict], today: dt.date):
         self.stages = [OppGroup(key=g["key"], title=g["title"], colour=g["colour"], opps=[_make(Opp, o) for o in g["opps"]])
                        for g in nd.groups(opps, self.kind)]
-        table = nd.compare(opps, self.kind)
-        self.columns = [Column(**c) for c in table["columns"]]
-        self.ranks = [Rank(label=r["label"], colour=r["colour"], cells=[Cell(opps=[_make(Opp, o) for o in c]) for c in r["cells"]]) for r in table["rows"]]
         mine = [o for o in opps if o["stage"] and self.kind in ("", o["category"])]
         self.months = [Month(label=m["label"], year=m["year"], now=m["now"], marks=[Mark(**x) for x in m["marks"]])
                        for m in nd.road(mine, today)]

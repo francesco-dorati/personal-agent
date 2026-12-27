@@ -4,7 +4,7 @@ import reflex as rx
 
 from ..layout import card, frame, page_header, sample_badge
 from ..network_data import CATEGORIES, CLOSED, COLOUR, PRIORITIES, STAGES
-from ..network_state import Ahead, Cell, Kind, Mark, Month, NetworkState, Opp, OppGroup, Org, OrgGroup, PeopleGroup, Person, Rank, Talk, Todo, Way
+from ..network_state import Ahead, Kind, Mark, Month, NetworkState, Opp, OppGroup, Org, OrgGroup, PeopleGroup, Person, Talk, Todo, Way
 from ..theme import C, soft
 
 S = NetworkState
@@ -156,29 +156,6 @@ def bars(n) -> rx.Component:
                        for i in (1, 2, 3)], spacing="1", align="end", flex_shrink="0")
 
 
-def table() -> rx.Component:
-    """What to go for: priority down, difficulty across."""
-    def chip(o: Opp) -> rx.Component:
-        return rx.box(rx.text(o.org_short, " ", rx.text.span(o.kind, color=o.kind_colour), size="1", weight="medium", line_height="1.3"),
-                      small(rx.cond(o.date != "", o.date_label, "no date"), line_height="1.3", color=rx.cond(o.soon, C["amber"], "var(--gray-10)")),
-                      padding="5px 8px", border_radius="6px", background="var(--gray-a3)", border_left="3px solid " + o.kind_colour,
-                      cursor="pointer", min_width="0", _hover={"background": "var(--gray-a4)"}, on_click=S.open_opp(o.id), title=o.name)
-
-    def cell(c: Cell) -> rx.Component:
-        return rx.flex(rx.foreach(c.opps, chip), wrap="wrap", gap="6px", align="start", align_content="start", min_width="0", padding="8px 0",
-                       border_top=f"1px solid {C['line']}")
-
-    def rank(r: Rank) -> rx.Component:
-        return rx.fragment(rx.box(rx.text(r.label, size="2", weight="bold", color=r.colour), padding="10px 0", border_top=f"1px solid {C['line']}"),
-                           rx.foreach(r.cells, cell))
-    return rx.cond(S.ranks.length() > 0, card(rx.vstack(
-        rx.text("What to go for", size="3", weight="bold"),
-        rx.box(rx.box(), rx.foreach(S.columns, lambda c: rx.hstack(bars(c.effort), small(c.label), align="center", spacing="2", padding_bottom="6px")),
-               rx.foreach(S.ranks, rank), display="grid", column_gap="12px", width="100%",
-               grid_template_columns="minmax(52px, 84px) repeat(" + S.columns.length().to_string() + ", minmax(0, 1fr))"),
-        spacing="3", width="100%"), width="100%", padding="14px 16px"))
-
-
 def square(o: Opp) -> rx.Component:
     """One application: where, what, by when, and what's still missing. The rest is on its page."""
     return card(rx.vstack(
@@ -250,7 +227,7 @@ def applications() -> rx.Component:
     return rx.vstack(
         kinds(),
         card(rx.hstack(rx.foreach(S.months, month), spacing="2", align="start", width="100%", overflow_x="auto"), width="100%", padding="14px 16px"),
-        table(), rx.foreach(S.stages, stage), sent(), spacing="4", width="100%", align="stretch")
+        rx.foreach(S.stages, stage), sent(), spacing="4", width="100%", align="stretch")
 
 
 # ── people and organizations ──────────────────────────────────────────────
