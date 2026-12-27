@@ -1,5 +1,5 @@
 """Tracking: one day at the top, then three tiles that choose what's below: your habits (a calendar and
-every habit; click one and the page turns to it), your sleep, or the analysis of both (sleep.py).
+every habit; click one and the page turns to it), your sleep, their analysis together (analysis.py).
 Everything shown comes from HabitsState (your data once fetched, invented samples until then)."""
 import reflex as rx
 
@@ -376,9 +376,9 @@ def note_line(n: DayNote) -> rx.Component:
     icon = rx.match(n.kind, *[(k, rx.icon(v, size=15, color="var(--gray-10)")) for k, v in NOTE_ICONS.items()],
                     rx.icon("file-text", size=15, color="var(--gray-10)"))
     return rx.link(
-        rx.hstack(icon, rx.text(n.title, size="2", color="var(--gray-12)", flex="1", min_width="0",
+        rx.hstack(icon, rx.text(n.title, size="2", color="var(--gray-12)", min_width="0",
                                 white_space="nowrap", overflow="hidden", text_overflow="ellipsis"),
-                  rx.text(n.meta, size="1", color="var(--gray-10)", white_space="nowrap", max_width="45%",
+                  rx.text(n.meta, size="1", color="var(--gray-10)", white_space="nowrap", max_width="60%", flex_shrink="0",
                           overflow="hidden", text_overflow="ellipsis"),
                   align="center", spacing="2", width="100%"),
         href=n.url, is_external=True, underline="none", width="100%", padding="5px 6px", border_radius="6px",
@@ -508,8 +508,8 @@ def tiles() -> rx.Component:
              rx.cond(s.sleep_stages.length() > 0, rx.hstack(rx.foreach(s.sleep_stages, part), spacing="0", gap="2px",
                                                             width="100%", max_width="220px")),
              rx.foreach(s.sleep_nights, lambda n: bar(n.level, SLEEP, n.chosen))),
-        tile("analysis", "chart-line", C["amber"], "Analysis", rx.cond(s.met_now != "", s.met_now, "–"), "targets met",
-             rx.fragment(), rx.foreach(s.met_bars, lambda x, i: bar(x, C["amber"], i == s.met_bars.length() - 1))),
+        tile("analysis", "chart-line", C["amber"], "Analysis", s.link_count.to_string() + " links", "found", rx.fragment(),
+             rx.foreach(s.link_bars, lambda x: bar(x, C["amber"], True))),
         columns="3", width="100%", role="tablist", class_name="pa-tiles", gap="12px")
 
 
@@ -618,7 +618,7 @@ def hours_chart() -> rx.Component:
 
 
 def overview() -> rx.Component:
-    """The charts of all your habits, in Analysis."""
+    """Under the cards, with no habit selected."""
     two = rx.breakpoints(initial="1fr", md="3fr 2fr")
     return rx.vstack(
         rx.grid(week_by_week(), targets_met(), grid_template_columns=two, gap="var(--space-4)", width="100%"),
@@ -638,29 +638,6 @@ def weekday_chart() -> rx.Component:
                                tick=TICK),
             rx.recharts.graphing_tooltip(cursor=False),
             data=HabitsState.weekdays, layout="vertical", width="100%", height=230, bar_category_gap="22%"),
-        spacing="2", width="100%"), height="100%")
-
-
-def compare_chart() -> rx.Component:
-    return card(rx.vstack(
-        card_title(HabitsState.compare_title),
-        rx.cond(
-            HabitsState.compare_ok,
-            rx.recharts.bar_chart(
-                rx.recharts.bar(data_key="with", name=HabitsState.compare_with, fill=C["green"], radius=4),
-                rx.recharts.bar(data_key="without", name="Other days", fill=C["faint"], radius=4),
-                rx.recharts.x_axis(type_="number", domain=[0, 100], hide=True),
-                rx.recharts.y_axis(data_key="label", type_="category", width=110, axis_line=False,
-                                   tick_line=False, tick=TICK),
-                rx.recharts.legend(wrapper_style={"fontSize": 12}),
-                rx.recharts.graphing_tooltip(cursor=False),
-                data=HabitsState.compare_data, layout="vertical", width="100%", height=230),
-            rx.center(rx.vstack(rx.icon("clipboard-list", size=24, color="var(--gray-9)"),
-                                rx.text(HabitsState.compare_empty, size="2", color="var(--gray-10)",
-                                        text_align="center", max_width="300px"),
-                                align="center", spacing="2"),
-                      height="230px", width="100%"),
-        ),
         spacing="2", width="100%"), height="100%")
 
 
@@ -739,13 +716,14 @@ def habits_view() -> rx.Component:
         filters(), calendar(),
         rx.grid(rx.foreach(s.rows, habit_card), columns=rx.breakpoints(initial="2", md="3", lg="4"), spacing="4",
                 width="100%"),
-        rx.cond(s.selected != "", detail()),
+        rx.cond(s.selected != "", detail(), overview()),
         spacing="4", width="100%")
 
 
 def habits() -> rx.Component:
+    from .analysis import analysis_view
     from .books import page_window              # which page? after ticking the reading habit
-    from .sleep import analysis_view, sleep_view
+    from .sleep import sleep_view
     return frame(
         "habits",
         page_header("habits", "Since " + HabitsState.since, rx.cond(HabitsState.sample, sample_badge())),

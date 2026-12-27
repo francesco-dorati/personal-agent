@@ -733,6 +733,60 @@ class SleepEffect:
     slept: SleepShift = dataclasses.field(default_factory=SleepShift)
 
 
+@dataclasses.dataclass
+class CrossLink:
+    """a and b, and how often b comes with a and without it."""
+    a: Mini = dataclasses.field(default_factory=Mini)
+    b: Mini = dataclasses.field(default_factory=Mini)
+    label: str = ""
+    times: str = ""
+    more: bool = True
+    on: str = "0%"
+    off: str = "0%"
+    days: int = 0
+
+
+@dataclasses.dataclass
+class Highlight:
+    value: str = ""
+    head: str = ""
+    text: str = ""
+    colour: str = ""
+
+
+@dataclasses.dataclass
+class PlaceValue:
+    text: str = ""
+    width: str = "0%"
+    best: bool = False
+
+
+@dataclasses.dataclass
+class PlaceRow:
+    what: Mini = dataclasses.field(default_factory=Mini)
+    cells: list[PlaceValue] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class YearStay:
+    name: str = ""
+    colour: str = ""
+    weeks: int = 1
+
+
+@dataclasses.dataclass
+class YearCell:
+    iso: str = ""
+    colour: str = ""
+
+
+@dataclasses.dataclass
+class YearLane:
+    label: str = ""
+    colour: str = ""
+    cells: list[YearCell] = dataclasses.field(default_factory=list)
+
+
 class HabitsState(AppState):
     sample: bool = True
     category: str = ""
@@ -744,12 +798,6 @@ class HabitsState(AppState):
     rows: list[HabitRow] = []
     weeks: list[Week] = []
     weekdays: list[dict[str, Any]] = []
-    compare_ok: bool = False
-    compare_title: str = ""
-    compare_note: str = ""
-    compare_empty: str = ""
-    compare_with: str = ""
-    compare_data: list[dict[str, Any]] = []
     ticking: str = ""          # kept for the page; ticks show at once now
     _saving: list[str] = []    # habits being written right now: other ticks go ahead meanwhile
     fortnight_heads: list[str] = []
@@ -763,8 +811,8 @@ class HabitsState(AppState):
     view: str = "habits"                  # what the page shows under the day: "habits", "sleep" or "analysis"
     habit_bars: list[SleepNight] = []     # the tiles: good habits done on each of the last two weeks' days
     done_count: int = 0
-    met_now: str = ""                     # targets met in the last 7 days, and week by week
-    met_bars: list[str] = []
+    link_count: int = 0                   # what goes together, and how surely
+    link_bars: list[str] = []
     _done_on: dict[str, int] = {}
     day_iso: str = ""
     day_title: str = ""
@@ -818,8 +866,26 @@ class HabitsState(AppState):
     sleep_weekdays: list[dict[str, Any]] = []
     sleep_weeks: list[dict[str, Any]] = []
     sleep_trend: list[dict[str, Any]] = []
-    sleep_places: list[Stat] = []
     _sleep: dict[str, Any] = {}
+    # Analysis (cross_data.py): different sides of your life together
+    links_same: list[CrossLink] = []
+    links_after: list[CrossLink] = []
+    links_feel: list[CrossLink] = []
+    rated_days: int = 0
+    highlights: list[Highlight] = []
+    place_heads: list[Stat] = []
+    place_rows: list[PlaceRow] = []
+    year_weeks: list[Stat] = []
+    year_places: list[YearStay] = []
+    year_lanes: list[YearLane] = []
+    week_iso: str = ""
+    week_title: str = ""
+    week_place: str = ""
+    week_known: str = ""
+    week_did: list[Mini] = []
+    week_films: list[str] = []
+    week_numbers: str = ""
+    _faces: list[dict[str, Any]] = []
     # where you were that day (where_data.py), and the window that changes it
     where: str = ""
     where_flag: str = ""
@@ -905,22 +971,8 @@ class HabitsState(AppState):
                            cells=[Cell(**{**c, "habits": [DayHabit(**x) for x in c["habits"]]}) for c in w["cells"]])
                       for w in view["calendar"]]
         self.weekdays = view["weekdays"]
-        cmp = view["compare"]
-        self.compare_ok = cmp["ok"]
-        self.compare_title = cmp["title"]
-        self.compare_note = cmp["note"]
-        self.compare_empty = cmp["empty"]
-        if cmp["ok"]:
-            with_key, without_key = cmp["keys"]
-            self.compare_with = with_key
-            self.compare_data = [{"label": d["label"], "with": d[with_key], "without": d[without_key]}
-                                 for d in cmp["data"]]
-        else:
-            self.compare_with, self.compare_data = "", []
         t = view["trends"]
         self.trend_series, self.trend_stacked, self.trend_met = t["series"], t["stacked"], t["met"]
-        self.met_bars = [f"{x['met']}%" for x in t["met"][-14:]]
-        self.met_now = f"{t['met'][-1]['met']}%" if t["met"] else ""
         self.momentum, self.hours, self.has_hours = t["momentum"], t["hours"], t["has_hours"]
         if self.selected and not self._fill_detail(self.selected):
             self.selected = ""
@@ -961,6 +1013,15 @@ class HabitsState(AppState):
     @rx.event
     def show(self, view: str):
         self.view = view
+        if view == "analysis":
+            self._fill_cross()
+
+    @rx.event
+    def select_if(self, key: str):
+        """A habit's name in Analysis: open it (films and meetings have no page here)."""
+        if key:
+            self.selected = ""
+            self.select(key)
 
     @rx.event
     def unselect(self):
@@ -1167,9 +1228,9 @@ class HabitsState(AppState):
         self.done_count = self._done_on.get(self.day_iso, 0)
 
     def _fill_insights(self, faces: list[dict]):
-        from . import sleep_data, where_data
-        habits, hobbies = _habits_bundle(), _movies_bundle()
-        x = sleep_data.insights(habits, faces, lambda day: where_data.where(habits, hobbies, day)["city"])
+        from . import sleep_data
+        habits = _habits_bundle()
+        x = sleep_data.insights(habits, faces)
         self._sleep = {"effects": x["effects"]}
         self.sleep_weeks_all = [Week(label=w["label"], cells=[Cell(**c) for c in w["cells"]])
                                 for w in sleep_data.calendar(habits)]
@@ -1180,7 +1241,43 @@ class HabitsState(AppState):
         self.sleep_after = x["after"]["data"]
         self.sleep_longer, self.sleep_shorter = x["after"]["longer"], x["after"]["shorter"]
         self.sleep_weekdays, self.sleep_weeks, self.sleep_trend = x["weekdays"], x["weeks"], x["stages"]
-        self.sleep_places = [Stat(**i) for i in x["places"]]
+        self._faces = faces
+        self._fill_cross()
+
+    def _fill_cross(self):
+        """Analysis: the tile always, the page itself only while it's open."""
+        from . import cross_data, where_data
+        habits = _habits_bundle()
+        x = cross_data.analyze(habits, self._faces, where_data.finder(habits, _movies_bundle()), self._sleep["effects"])
+        found = sorted(x["same"] + x["after"], key=lambda i: -i["_far"])
+        self.link_count = len(found)
+        self.link_bars = [f"{max(15, round(100 * i['_far'] / found[0]['_far']))}%" for i in found[:14]]
+        if self.view != "analysis":
+            return
+        def link(i: dict) -> CrossLink:
+            return CrossLink(a=_mini(i["a"]), b=_mini(i.get("b")), label=i.get("label", ""), times=i["times"], more=i["more"],
+                             on=f"{i['on']}%", off=f"{i['off']}%", days=i["days"])
+        self.links_same, self.links_after = [link(i) for i in x["same"][:6]], [link(i) for i in x["after"][:6]]
+        self.links_feel, self.rated_days = [link(i) for i in x["feel"][:6]], x["rated"]
+        self.highlights = [Highlight(**i) for i in x["highlights"]]
+        self.place_heads = [Stat(label=f"{c['days']} days", value=c["name"]) for c in x["places"]["cities"]]
+        self.place_rows = [PlaceRow(what=_mini(r), cells=[PlaceValue(**v) for v in r["values"]]) for r in x["places"]["rows"]]
+        self.year_weeks = [Stat(value=w["iso"], label=w["label"]) for w in x["year"]["weeks"]]
+        self.year_places = [YearStay(**p) for p in x["year"]["places"]]
+        self.year_lanes = [YearLane(label=n["label"], colour=n["colour"], cells=[YearCell(**c) for c in n["cells"]])
+                           for n in x["year"]["lanes"]]
+        if self.year_weeks and self.week_iso not in {w.value for w in self.year_weeks}:
+            self.week_iso = self.year_weeks[-1].value
+        if self.week_iso:
+            w = x["week"](self.week_iso)
+            self.week_title, self.week_place, self.week_known = w["title"], w["place"], w["known"]
+            self.week_did = [Mini(**{**dataclasses.asdict(_mini(e)), "big": f"{e['n']}×"}) for e in w["did"]]
+            self.week_films, self.week_numbers = w["films"], w["numbers"]
+
+    @rx.event
+    def pick_week(self, iso: str):
+        self.week_iso = iso
+        self._fill_cross()
 
     # ── where you were ─────────────────────────────────────────────────────
 
@@ -1709,7 +1806,8 @@ class HabitPage(HabitsState):
     def open(self):
         key = str(self.router.page.params.get("habit", "") or "")
         if key in ("sleep", "analysis"):
-            self.view, self.selected = key, ""
+            self.selected = ""
+            self.show(key)
             return rx.redirect("/habits")
         self.view = "habits"
         self.selected = key if key and self._fill_detail(key) else ""

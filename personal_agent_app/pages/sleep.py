@@ -1,12 +1,11 @@
-"""Two of Tracking's views: Sleep, with only what was recorded, and Analysis, with what habits and nights say
-together (your energy, the day of the week, where you were) and apart."""
+"""Tracking's Sleep view: the chosen night, every night, and what the nights say on their own."""
 import reflex as rx
 
 from ..layout import card, card_title
 from ..sleep_data import BLUES, STAGES
 from ..state import Cell, HabitsState, SleepEffect, SleepNight, SleepShift, SleepStage, SleepTick, Stat
 from ..theme import C
-from .habits import SLEEP, SQ, TICK, compare_chart, filters, habit_icon, overview, quiet_button, year_grid
+from .habits import SLEEP, SQ, TICK, habit_icon, quiet_button, year_grid
 
 
 # ── one night ──────────────────────────────────────────────────────────────
@@ -135,18 +134,17 @@ def goes_with() -> rx.Component:
             shift(e.bed), shift(e.slept))
     top = lambda text: rx.text(text, size="1", color="var(--gray-10)", text_align="center")            # noqa: E731
     return card(rx.vstack(
-        head("After a day with…", "vs other nights"),
+        head("The night after", "against other nights"),
         rx.grid(rx.box(), top("Asleep"), top("Slept"), rx.foreach(HabitsState.sleep_effects, row),
                 grid_template_columns="minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr)", gap="14px 16px", width="100%",
                 align_items="center"),
-        rx.text("They happen together; one doesn't have to cause the other.", size="1", color="var(--gray-9)"),
         spacing="4", width="100%"), height="100%")
 
 
 def day_after() -> rx.Component:
     s = HabitsState
     return card(rx.vstack(
-        head("The day after", "average, 0 to 100"),
+        head("After a longer night", "average, 0 to 100"),
         rx.recharts.bar_chart(
             rx.recharts.bar(rx.recharts.label_list(data_key="long", position="right", fill=C["text"], custom_attrs={"fontSize": 12}),
                             data_key="long", name=s.sleep_longer, fill=SLEEP, radius=4),
@@ -187,41 +185,22 @@ def stage_trend() -> rx.Component:
         spacing="2", width="100%"), height="100%")
 
 
-def by_place() -> rx.Component:
-    return card(rx.vstack(head("Where you slept"),
-                          rx.hstack(rx.foreach(HabitsState.sleep_places, small_number), wrap="wrap", spacing="6", row_gap="12px"),
-                          spacing="4", width="100%"), height="100%")
-
-
 FIT = "repeat(auto-fit, minmax(min(100%, 400px), 1fr))"
 
 
 def sleep_view() -> rx.Component:
-    """Only what was recorded: the night, the two weeks around it, every night, the stages."""
+    """The night, the two weeks around it, every night; then what all the nights say. How sleep goes with the rest is
+    in Analysis."""
     s = HabitsState
     return rx.cond(
         s.sleep_any,
-        rx.vstack(night_card(), every_night(), rx.cond(s.sleep_trend.length() > 0, stage_trend()), spacing="4", width="100%"),
+        rx.vstack(
+            night_card(), every_night(), numbers(),
+            rx.grid(rx.cond(s.sleep_weeks.length() > 0, hours_bars("Week by week", "average hours", s.sleep_weeks, "week")),
+                    rx.cond(s.sleep_weekdays.length() > 0,
+                            hours_bars("By weekday", "the day you woke up", s.sleep_weekdays, "day")),
+                    rx.cond(s.sleep_trend.length() > 0, stage_trend()),
+                    grid_template_columns=FIT, gap="var(--space-4)", width="100%"),
+            spacing="4", width="100%"),
         rx.vstack(rx.text("No sleep yet. Let an Apple Watch send it, or:", size="2", color="var(--gray-10)"),
                   quiet_button("plus", "Add last night by hand", s.open_checkin(True)), spacing="3"))
-
-
-def analysis_view() -> rx.Component:
-    """What the numbers say: habits and sleep together, then each on its own."""
-    s = HabitsState
-    def part(title: str, *children):
-        return rx.vstack(rx.text(title, size="4", weight="bold"), *children, spacing="3", width="100%", padding_top="6px")
-    return rx.vstack(
-        rx.cond((s.sleep_effects.length() > 0) | (s.sleep_after.length() > 0) | s.compare_ok, part(
-            "Together",
-            rx.grid(rx.cond(s.sleep_effects.length() > 0, goes_with()), rx.cond(s.sleep_after.length() > 0, day_after()),
-                    rx.cond(s.compare_ok, compare_chart()), grid_template_columns=FIT, gap="var(--space-4)", width="100%"))),
-        part("Habits", filters(), overview()),
-        rx.cond(s.sleep_any, part(
-            "Sleep", numbers(),
-            rx.grid(rx.cond(s.sleep_weekdays.length() > 0,
-                            hours_bars("By weekday", "the day you woke up", s.sleep_weekdays, "day")),
-                    rx.cond(s.sleep_weeks.length() > 0, hours_bars("Week by week", "average hours", s.sleep_weeks, "week")),
-                    rx.cond(s.sleep_places.length() > 0, by_place()),
-                    grid_template_columns=FIT, gap="var(--space-4)", width="100%"))),
-        spacing="5", width="100%")

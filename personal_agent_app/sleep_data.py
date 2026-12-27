@@ -134,7 +134,7 @@ def calendar(bundle: dict | None, today: dt.date | None = None) -> list[dict]:
     return weeks
 
 
-# ── what sleep goes with (Analysis) ──────────────────────────────────
+# ── all the nights together ──────────────────────────────────
 
 ENOUGH = 5                # nights needed on each side before two groups are compared
 MATTERS = 20              # minutes: smaller differences aren't shown
@@ -215,13 +215,12 @@ def _day_after(bundle: dict, nights: dict) -> dict:
     return out
 
 
-def insights(bundle: dict | None, faces: list[dict], city_of=None, today: dt.date | None = None) -> dict:
-    """Everything about sleep that isn't one night: the Analysis view's numbers and charts. faces: your habits (habits_data.face);
-    city_of: a day → the city you were in ("" if unknown)."""
+def insights(bundle: dict | None, faces: list[dict], today: dt.date | None = None) -> dict:
+    """Everything about sleep that isn't one night. faces: your habits (habits_data.face)."""
     today = today or dt.date.today()
     nights = {d: n for d, n in _nights(bundle).items() if d <= today}
     out = {"subtitle": "", "numbers": [], "effects": [], "after": {"longer": "", "shorter": "", "data": []},
-           "weekdays": [], "weeks": [], "stages": [], "places": []}
+           "weekdays": [], "weeks": [], "stages": []}
     if not nights:
         return out
     hours = [n["hours"] for n in nights.values()]
@@ -252,15 +251,6 @@ def insights(bundle: dict | None, faces: list[dict], city_of=None, today: dt.dat
     staged = [(d, n) for d, n in sorted(nights.items()) if n["stages"]][-NIGHTS:]
     if len(staged) >= USUAL:
         out["stages"] = [{"day": _short(d), **{x["label"]: x["hours"] for x in n["stages"]}} for d, n in staged]
-
-    if city_of:
-        by_city: dict[str, list[float]] = defaultdict(list)
-        for d, n in nights.items():
-            if city := city_of(d.isoformat()):
-                by_city[city].append(n["hours"])
-        rows = sorted(((c, v) for c, v in by_city.items() if len(v) >= USUAL), key=lambda x: -mean(x[1]))
-        if len(rows) >= 2:
-            out["places"] = [{"value": length(mean(v)), "label": f"{c} · {len(v)} nights"} for c, v in rows[:6]]
     return out
 
 

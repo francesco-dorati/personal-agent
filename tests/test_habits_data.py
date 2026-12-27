@@ -282,6 +282,19 @@ class DayView(unittest.TestCase):
         own = [c for w in habits_data.detail({"rows": rows}, "run", TODAY)["calendar"] for c in w["cells"] if not c["blank"]]
         self.assertEqual([c["iso"] for c in own if c["checked"]], ["2025-12-01"])          # a habit's own calendar too
 
+    def test_a_day_not_logged_is_unknown_not_missed(self):
+        done = [TODAY - dt.timedelta(days=n) for n in (1, 2, 5, 6)]                 # 3 and 4 days ago: nothing, and not logged
+        check = lambda *ago: [{"title": "x", "properties": {"Date": {"start": (TODAY - dt.timedelta(days=n)).isoformat()},      # noqa: E731
+                                                            "Log Complete": True}} for n in ago]
+        rows = {"Habits": [habit("Run", per="DAY")], "Habits Log": [log("Run", d) for d in done], "Daily Check-In": check(1, 2, 5, 6)}
+        run = habits_data.analyze({"rows": rows}, TODAY)["habits"][0]
+        self.assertEqual((run["big"], run["note"]), ("100%", "4 days in a row"))
+        rows["Daily Check-In"] = check(1, 2, 3, 4, 5, 6)                             # logged without it: really missed
+        run = habits_data.analyze({"rows": rows}, TODAY)["habits"][0]
+        self.assertEqual((run["big"], run["note"]), ("67%", "2 days in a row"))
+        week = habits_data._streak([(d, 1.0) for d in days_back(1, 2, 8, 15, 16)], "WEEK", 2, TODAY, "CHECK", {TODAY - dt.timedelta(days=1)})
+        self.assertEqual(week, (2, "week"))                                          # the week between can't be judged
+
     def test_only_the_box_says_a_day_is_logged(self):
         day, mine = days_back(3)[0], days_back(5)[0]
         watch = {"Sleep hours": 7.33, "Wake-up time": 7.0, "Fell asleep": 23.5, "Sleep quality": 82, "Deep sleep": 65,

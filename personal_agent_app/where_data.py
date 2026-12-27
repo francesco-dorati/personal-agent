@@ -44,7 +44,17 @@ def _stays(hobbies_bundle: dict | None) -> tuple[list[dict], list[dict]]:
 def where(habits_bundle: dict | None, hobbies_bundle: dict | None, day: str) -> dict:
     """{city, label, why, own, until, still}: city is one of your cities ("" if it isn't just
     one), own when this day's check-in says it (then until and still are that check-in's)."""
-    mine = [m for m in set_by_you(habits_bundle) if m["day"] <= day]
+    return finder(habits_bundle, hobbies_bundle)(day)
+
+
+def finder(habits_bundle: dict | None, hobbies_bundle: dict | None):
+    """`where` for many days: the rows are read once."""
+    said, (trips, living) = set_by_you(habits_bundle), _stays(hobbies_bundle)
+    return lambda day: _where(said, trips, living, day)
+
+
+def _where(said: list[dict], trips: list[dict], living: list[dict], day: str) -> dict:
+    mine = [m for m in said if m["day"] <= day]
     if mine and mine[-1]["day"] == day:
         m = mine[-1]
         return {**NOTHING, "city": m["city"], "label": m["city"], "own": True, "still": m["still"],
@@ -54,7 +64,6 @@ def where(habits_bundle: dict | None, hobbies_bundle: dict | None, day: str) -> 
         return {**NOTHING, "city": stretch["city"], "label": stretch["city"],
                 "why": f"{_short(stretch['day'])} to {_short(stretch['until'])}"}
     going = [m for m in mine if m["still"]]
-    trips, living = _stays(hobbies_bundle)
     trip = max((t for t in trips if t["start"] <= day <= t["end"]), key=lambda t: t["start"], default=None)
     if trip:
         inside = [m for m in going if m["day"] >= trip["start"]]

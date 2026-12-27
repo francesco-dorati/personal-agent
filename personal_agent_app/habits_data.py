@@ -136,23 +136,32 @@ def _window(per: str, today: dt.date):
     return None
 
 
-def _adherence(logs, per, target, measure, today, days, age):
+def _sure(logs, start: dt.date, end: dt.date, known: set | None) -> int:
+    """How many of these days say something about the habit: those marked as logged, and those with a log
+    of it. The others are unknown, not missed. known=None (no day is ever marked): all of them."""
+    days = [start + dt.timedelta(days=i) for i in range((end - start).days + 1)]
+    done = {d for d, _ in logs}
+    return len(days) if known is None else sum(d in known or d in done for d in days)
+
+
+def _adherence(logs, per, target, measure, today, days, age, known=None):
     days = min(days, age) if age is not None else days
     if days < 1:
         return None
     start = today - dt.timedelta(days=days - 1)
-    expected = target / PERIOD_DAYS[per] * days
+    expected = target / PERIOD_DAYS[per] * _sure(logs, start, today, known)
     return min(1.0, _count(logs, start, today, measure) / expected) if expected > 0 else None
 
 
-def _assess(logs, per, target, measure, today, met, started):
+def _assess(logs, per, target, measure, today, met, started, known=None):
     age = (today - started).days + 1 if started and started <= today else None
     gap = max(PERIOD_DAYS[per] / target, 1.0)
     last = max((d for d, v in logs if v > 0), default=None)
     since = (today - last).days if last else None
-    a28 = _adherence(logs, per, target, measure, today, 28, age)
-    a84 = _adherence(logs, per, target, measure, today, 84, age)
-    dark = since if since is not None else (age if age is not None else 999)
+    a28 = _adherence(logs, per, target, measure, today, 28, age, known)
+    a84 = _adherence(logs, per, target, measure, today, 84, age, known)
+    begin = last + dt.timedelta(days=1) if last else started if age else None
+    dark = _sure(logs, begin, today, known) if begin else 999           # days known to be without it
     if met:
         level = 3
     elif dark > max(14, 3 * gap):
@@ -164,22 +173,27 @@ def _assess(logs, per, target, measure, today, met, started):
     return level, gap, since, a28, a84
 
 
-def _streak(logs, per, target, today, measure) -> tuple[int, str]:
+def _streak(logs, per, target, today, measure, known=None) -> tuple[int, str]:
+    """A day not logged doesn't break it (and doesn't count), nor does a week that such days could have saved;
+    more than 3 days in a row, or a whole week, without logging does: nobody knows what happened then."""
+    done = {d for d, _ in logs}
+    first = min(done, default=today)
     if per == "DAY":
-        done = {d for d, _ in logs}
         day = today if today in done else today - dt.timedelta(days=1)
-        n = 0
-        while day in done:
-            n, day = n + 1, day - dt.timedelta(days=1)
+        n = blind = 0
+        while day >= first and blind <= 3 and (day in done or (known is not None and day not in known)):
+            blind = 0 if day in done else blind + 1
+            n, day = n + (day in done), day - dt.timedelta(days=1)
         return n, "day"
     if per == "WEEK":
         start = today - dt.timedelta(days=6)
         n = 1 if _count(logs, start, today, measure) >= target else 0
         week = start - dt.timedelta(days=7)
-        while _count(logs, week, week + dt.timedelta(days=6), measure) >= target:
-            n, week = n + 1, week - dt.timedelta(days=7)
-            if n > 520:
+        while (end := week + dt.timedelta(days=6)) >= first:
+            count, sure = _count(logs, week, end, measure), _sure(logs, week, end, known)
+            if not sure or count + 7 - sure < target:
                 break
+            n, week = n + (count >= target), week - dt.timedelta(days=7)
         return n, "week"
     return 0, ""
 
@@ -281,6 +295,7 @@ def analyze(bundle: dict | None, today: dt.date | None = None, category: str | N
     colour = _colours(active)
     all_days = [d for entries in logs.values() for d, _ in entries]
     first = min(all_days, default=today)
+    known = {d for d, c in checkins.items() if c["_logged"]} or None      # None: you don't mark days
 
     # judge every active habit
     for h in active:
@@ -297,13 +312,14 @@ def analyze(bundle: dict | None, today: dt.date | None = None, category: str | N
         count = _count(L, *_window(per, today), measure)
         h["count"] = count
         if h["kind"] == "NEGATIVE":
-            avg = _count(L, today - dt.timedelta(days=27), today, measure) / 28 * PERIOD_DAYS[per]
+            avg = _count(L, today - dt.timedelta(days=27), today, measure) / max(
+                7, _sure(L, max(started, today - dt.timedelta(days=27)), today, known)) * PERIOD_DAYS[per]
             h.update(level=None, over=count > target, avg=avg, since=(today - h["last"]).days if h["last"] else None,
                      gap=None, a28=None, a84=None, streak=(0, ""))
             continue
-        level, gap, since, a28, a84 = _assess(L, per, target, measure, today, count >= target, started)
+        level, gap, since, a28, a84 = _assess(L, per, target, measure, today, count >= target, started, known)
         h.update(level=level, gap=gap, since=since, a28=a28, a84=a84,
-                 streak=_streak(L, per, target, today, measure))
+                 streak=_streak(L, per, target, today, measure, known))
 
     positives = [h for h in active if h["kind"] != "NEGATIVE"]
     good_names = {h["name"] for h in habits if h["kind"] != "NEGATIVE"}
@@ -345,7 +361,7 @@ def analyze(bundle: dict | None, today: dt.date | None = None, category: str | N
         "calendar_limits": limits_only,
         "done_on": {d.isoformat(): len(names) for d, names in done_on.items() if d <= today},
         "fortnight_heads": [(today - dt.timedelta(days=13 - i)).strftime("%a")[:2] for i in range(7)],
-        "weekdays": _weekdays(count_on, first, today),
+        "weekdays": _weekdays(count_on, first, today, known),
     }
     anchor = _anchor(positives, done_on, first, today)
     view["compare"] = _compare(anchor, checkins, today)
@@ -357,9 +373,9 @@ def analyze(bundle: dict | None, today: dt.date | None = None, category: str | N
                         else f"{on_track} of {len(tracked)} on track")
     view["counts"] = {"habits": len(habits), "logs": sum(len(v) for v in logs.values()), "checkins": len(checkins)}
     view["today"], view["status"] = _blocks(active, today)
-    view["trends"] = _trends(chosen, bundle, today)
+    view["trends"] = _trends(chosen, bundle, today, known)
     view["_judged"] = active                    # for detail(); not shown
-    view["_logs"] = logs
+    view["_logs"], view["_known"] = logs, known
     return view
 
 
@@ -509,7 +525,7 @@ def _calendar(count_on, logged_on, shown, first: dt.date, today: dt.date, limits
 TREND_WEEKS = 16
 
 
-def _trends(chosen: list[dict], bundle: dict, today: dt.date) -> dict:
+def _trends(chosen: list[dict], bundle: dict, today: dt.date, known: set | None = None) -> dict:
     """The charts under the cards (for the habits shown): days logged each week by category,
     the share of weekly targets met, each habit's last 4 weeks against the 4 before, and the
     hours of the day you log at."""
@@ -531,9 +547,12 @@ def _trends(chosen: list[dict], bundle: dict, today: dt.date) -> dict:
             begun = max(begun, START) if begun else None
             if not h["ok"] or begun is None or begun > end:
                 continue
-            expected = h["target"] * 7 / PERIOD_DAYS[h["per"]]
+            sure = _sure(h["logs"], start, end, known)
+            if sure < 3:                        # hardly anything logged that week: it can't be judged
+                continue
+            expected = h["target"] * sure / PERIOD_DAYS[h["per"]]
             shares.append(min(1.0, _count(h["logs"], start, end, h["measure"]) / expected))
-        met.append({"week": _short(start), "met": round(100 * mean(shares)) if shares else 0})
+        met.append({"week": _short(start), "met": round(100 * mean(shares)) if shares else None})
 
     # start at the first week with anything logged
     lead = next((i for i, row in enumerate(stacked) if any(row[c] for c in cats)), len(stacked))
@@ -565,11 +584,12 @@ def _trends(chosen: list[dict], bundle: dict, today: dt.date) -> dict:
             "momentum": momentum, "hours": by_hour, "has_hours": sum(hours) > 0}
 
 
-def _weekdays(done_on, first: dt.date, today: dt.date) -> list[dict]:
+def _weekdays(done_on, first: dt.date, today: dt.date, known: set | None = None) -> list[dict]:
     out = []
     span = (today - first).days + 1
     for wd, label in enumerate("Mon Tue Wed Thu Fri Sat Sun".split()):
         days = [first + dt.timedelta(days=i) for i in range(span) if (first + dt.timedelta(days=i)).weekday() == wd]
+        days = [d for d in days if known is None or d in known or d in done_on]
         avg = mean(len(done_on.get(d, ())) for d in days) if days else 0.0
         out.append({"day": label, "habits": round(avg, 1)})
     return out
@@ -794,10 +814,11 @@ def detail(bundle: dict | None, key: str, today: dt.date | None = None) -> dict:
         n = _count(logs.get(h["name"], []), end - dt.timedelta(days=6), end, h["measure"])
         weekly.append({"week": _short(end - dt.timedelta(days=6)), "count": n, "target": round(per_week, 1)})
 
-    span = (today - first).days + 1
+    span, known = (today - first).days + 1, view["_known"]
     weekdays = []
     for wd, label in enumerate("Mon Tue Wed Thu Fri Sat Sun".split()):
-        n_days = sum(1 for i in range(span) if (first + dt.timedelta(days=i)).weekday() == wd) or 1
+        n_days = sum(_sure(logs.get(h["name"], []), d, d, known) for i in range(span)
+                     if (d := first + dt.timedelta(days=i)).weekday() == wd) or 1
         done = sum(1 for x in days if x.weekday() == wd)
         weekdays.append({"day": label, "share": round(100 * done / n_days)})
     parts = [("Morning", 5, 12), ("Afternoon", 12, 17), ("Evening", 17, 22), ("Night", 22, 29)]

@@ -62,13 +62,17 @@ terminal version is on `tui`.
   and marks the place as lived in.
   Covers and posters load from the app's own copies (`pics.py`, in
   `~/.cache/personal-agent-app/pics/`), fetched once from Open Library, Google Books and TMDB.
-- **Three tiles on Tracking** choose what's under the day: **Habits** (the calendar, every habit; the tile counts those behind),
-  **Sleep** (only what was recorded: the night's length, times, stages and the body's numbers, two weeks of
-  nights, every night as a calendar) and **Analysis** (what the numbers say: how much later or longer you sleep
-  after each habit, the day after a longer night, your habits' trends, sleep by weekday, week and city). The tiles
-  show the chosen day too. A comparison appears only with at least 5 nights on each side (3 on every weekday).
-  A habit logged before 6:00 counts for the evening that was ending. `/habits/sleep` and `/habits/analysis` open
-  those two directly.
+- **Three tiles on Tracking** choose what's under the day, and show the chosen day too: **Habits** (the calendar,
+  every habit, the habits' own charts; the tile counts those behind), **Sleep** (the night, two weeks of nights, every
+  night as a calendar, and what the nights say on their own) and **Analysis** (`cross_data.py`): different sides of your
+  life together. The year side by side, a column a week (where you were, each kind of habit, films, meetings, sleep,
+  energy, life; tap a week to read it); what comes together or never does on the same day and the day after; days a week
+  of everything in each place you logged for two weeks; the night after each habit; the day after a longer night; what
+  good days have in common, once enough are rated. A link is shown only if days compared within the same month make chance
+  unlikely (about 1 in 100), with at least 8 logged days on each side; nights need 5 on each side. A habit logged before
+  6:00 counts for the evening that was ending. `/habits/sleep` and `/habits/analysis` open those two directly.
+- **A day not marked as logged is unknown, not missed**: percentages, targets, "quiet" and averages count only the days
+  marked as logged (or with a log of that habit), and a streak goes over up to 3 such days in a row.
 - **Where you were**: the pill next to the day on Tracking. You only say it when it changes, and it's
   saved in that day's check-in (City). Said for today, the days after keep it until the next
   change (Still There); said for a past day, it's that day only, unless you pick a last day (City
