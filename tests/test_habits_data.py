@@ -282,6 +282,12 @@ class DayView(unittest.TestCase):
         own = [c for w in habits_data.detail({"rows": rows}, "run", TODAY)["calendar"] for c in w["cells"] if not c["blank"]]
         self.assertEqual([c["iso"] for c in own if c["checked"]], ["2025-12-01"])          # a habit's own calendar too
 
+    def test_on_track_slipping_or_quiet(self):
+        """A weekly habit is in time for 11 days after the last one; nothing is ever "due"."""
+        for ago, state in ((3, "On track"), (11, "On track"), (12, "Slipping"), (30, "Quiet 30d")):
+            rows = {"Habits": [habit("Run")], "Habits Log": [log("Run", d) for d in days_back(*range(ago, 100, 7))]}
+            self.assertEqual(habits_data.analyze({"rows": rows}, TODAY)["habits"][0]["state"], state, ago)
+
     def test_a_day_not_logged_is_unknown_not_missed(self):
         done = [TODAY - dt.timedelta(days=n) for n in (1, 2, 5, 6)]                 # 3 and 4 days ago: nothing, and not logged
         check = lambda *ago: [{"title": "x", "properties": {"Date": {"start": (TODAY - dt.timedelta(days=n)).isoformat()},      # noqa: E731

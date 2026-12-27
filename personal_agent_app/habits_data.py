@@ -26,7 +26,7 @@ REDS = [C["line"], "#5a3330", "#8a4b45", "#b9605a", C["red"]]
 START = dt.date(2025, 12, 1)            # the history begins here: what's older stays in Notion, unread
 METRICS = [("Life", ("Satisfaction",)), ("Work", ("Work Satisfaction",)), ("Evening energy", ("Evening Energy",)),
            ("Morning energy", ("Morning Energy",))]
-LEVEL = {0: ("Quiet", "red"), 1: ("Slipping", "amber"), 2: ("Due", "blue"), 3: ("On track", "grass")}
+LEVEL = {0: ("Quiet", "red"), 1: ("Slipping", "amber"), 2: ("On track", "grass"), 3: ("On track", "grass")}      # 2: not done yet, still in time
 
 # Category name → colour; anything else takes the next free colour.
 CATEGORY_COLOURS = [
@@ -166,7 +166,7 @@ def _assess(logs, per, target, measure, today, met, started, known=None):
         level = 3
     elif dark > max(14, 3 * gap):
         level = 0
-    elif (a28 is not None and a28 < 0.5 and dark >= 3) or dark >= 2 * gap + 2:
+    elif (a28 is not None and a28 < 0.5 and dark >= 3) or dark > 1.5 * gap + 1:
         level = 1
     else:
         level = 2
@@ -367,7 +367,7 @@ def analyze(bundle: dict | None, today: dt.date | None = None, category: str | N
     view["compare"] = _compare(anchor, checkins, today)
     view["hints"] = _hints(active, positives, anchor, view["compare"], done_on, first, today)
     tracked = [h for h in positives if h["ok"]]
-    on_track = sum(1 for h in tracked if h["level"] == 3)
+    on_track = sum(1 for h in tracked if h["level"] >= 2)
     quiet = sum(1 for h in tracked if h["level"] == 0)
     view["subtitle"] = (f"{quiet} gone quiet" if quiet >= max(1, len(tracked) // 3)
                         else f"{on_track} of {len(tracked)} on track")
@@ -700,10 +700,9 @@ def _hints(active, positives, anchor, compare, done_on, first, today) -> list[di
         if steady:
             h = max(steady, key=lambda h: h["streak"][0] * (7 if h["streak"][1] == "week" else 1))
             n, unit = h["streak"]
-            others = [x["name"] for x in tracked if x["level"] == 3 and x is not h]
-            due = [x["name"] for x in tracked if x["level"] == 2 and x is not h]
+            others = [x["name"] for x in tracked if x["level"] >= 2 and x is not h]
             body = (f"Also on track: {_join(others[:3])}." if others
-                    else f"Due soon: {_join(due[:3])}." if due else "Nothing else is on track right now.")
+                    else "Nothing else is on track right now.")
             hints.append({"title": "Your steadiest habit", "lead": f"{h['name']}: {n} {unit}s in a row",
                           "body": body, "colour": C["rose"]})
 

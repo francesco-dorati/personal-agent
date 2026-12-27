@@ -71,6 +71,9 @@ terminal version is on `tui`.
   good days have in common, once enough are rated. A link is shown only if days compared within the same month make chance
   unlikely (about 1 in 100), with at least 8 logged days on each side; nights need 5 on each side. A habit logged before
   6:00 counts for the evening that was ending. `/habits/sleep` and `/habits/analysis` open those two directly.
+- **On track, Slipping, Quiet**: on track when the target is met or it's still in time by the habit's own rhythm (a
+  weekly habit up to 11 days after the last one, a daily one up to 2); slipping past that, or under half of the target in the
+  last 4 weeks; quiet when it's been over three times its rhythm, and at least two weeks.
 - **A day not marked as logged is unknown, not missed**: percentages, targets, "quiet" and averages count only the days
   marked as logged (or with a log of that habit), and a streak goes over up to 3 such days in a row.
 - **Where you were**: the pill next to the day on Tracking. You only say it when it changes, and it's

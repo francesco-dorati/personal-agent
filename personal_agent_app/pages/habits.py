@@ -147,7 +147,7 @@ def calendar() -> rx.Component:
 def state_badge(r: HabitRow) -> rx.Component:
     def badge(scheme):
         return rx.badge(r.state, color_scheme=scheme, variant="soft", radius="full")
-    return rx.box(rx.match(r.scheme, ("red", badge("red")), ("amber", badge("amber")), ("blue", badge("blue")),
+    return rx.box(rx.match(r.scheme, ("red", badge("red")), ("amber", badge("amber")),
                            ("grass", badge("grass")), badge("gray")), title=r.note)
 
 
