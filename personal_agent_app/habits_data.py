@@ -343,6 +343,7 @@ def analyze(bundle: dict | None, today: dt.date | None = None, category: str | N
         "calendar": _calendar(count_on, logged_on, shown, first, today, limits_only,
                               {d for d, c in checkins.items() if c["_logged"]}),
         "calendar_limits": limits_only,
+        "done_on": {d.isoformat(): len(names) for d, names in done_on.items() if d <= today},
         "fortnight_heads": [(today - dt.timedelta(days=13 - i)).strftime("%a")[:2] for i in range(7)],
         "weekdays": _weekdays(count_on, first, today),
     }

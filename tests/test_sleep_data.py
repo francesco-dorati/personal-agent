@@ -18,23 +18,27 @@ def rows(**days):
 class Sleep(unittest.TestCase):
     def test_a_night_from_the_watch(self):
         n = sleep_data.view(rows(d26=WATCH), "2026-12-26", TODAY)
-        self.assertEqual((n["title"], n["hours"], n["times"], n["versus"]), ("Last night", "8h28", "2:40 → 11:29", ""))
+        self.assertEqual((n["title"], n["hours"], n["times"]), ("Last night", "8h28", "2:40 → 11:29"))
         self.assertEqual([(x["label"], x["value"]) for x in n["stages"]],
                          [("Deep", "34m"), ("Core", "4h54"), ("REM", "3h00"), ("Awake", "21m")])
         self.assertAlmostEqual(sum(float(x["share"][:-1]) for x in n["stages"]), 100, delta=0.3)
         self.assertEqual(n["vitals"], [{"value": "12.9/min", "label": "breaths"}])
-        self.assertEqual((len(n["columns"]), n["columns"][-1]["chosen"], n["averages"]), (14, True, []))
+        self.assertEqual((len(n["columns"]), n["columns"][-1]["chosen"]), (14, True))
 
     def test_typed_nights_and_the_average(self):
-        n = sleep_data.view(rows(d22={"Sleep hours": 4.5, "Wake-up time": 4.33}, d21={"Sleep hours": 7.5},
+        n = sleep_data.view(b := rows(d22={"Sleep hours": 4.5, "Wake-up time": 4.33}, d21={"Sleep hours": 7.5},
                                  d24={"Sleep hours": 10, "Wake-up time": 12.92}, d25={"Sleep hours": 8.5, "Wake-up time": 10},
                                  d26=WATCH), "2026-12-26", TODAY)
         col = {c["iso"][-2:]: c for c in n["columns"]}
         self.assertEqual(col["22"]["tip"], "Tue 22 Dec: 4h30, about 23:50 → 4:20")
         self.assertEqual((col["21"]["shown"], col["21"]["tip"]), (False, "Mon 21 Dec: 7h30, no times"))
         self.assertEqual(col["23"]["tip"], "Wed 23 Dec: nothing logged")
-        self.assertEqual(n["versus"], "50m more than your average")
-        self.assertEqual([a["value"] for a in n["averages"]], ["7h48", "1:44", "9:41"])
+        numbers = {x["label"]: x["value"] for x in sleep_data.insights(b, [], None, TODAY)["numbers"]}
+        self.assertEqual([numbers[k] for k in ("average, all nights", "usually asleep", "usually up")], ["7h48", "1:44", "9:41"])
+        squares = {c["iso"][-2:]: c for w in sleep_data.calendar(b, TODAY) for c in w["cells"] if not c["blank"]}
+        self.assertEqual((min(squares), max(squares)), ("21", "26"))                # from the first night to today
+        self.assertEqual((squares["22"]["colour"], squares["24"]["colour"]), (sleep_data.BLUES[0], sleep_data.BLUES[4]))
+        self.assertEqual((squares["23"]["count"], squares["25"]["count"]), ("nothing logged", "8h30, 1:30 → 10:00"))
         for c in n["columns"]:
             self.assertLessEqual(float(c["top"][:-1]) + float(c["height"][:-1]), 100.1)
 
@@ -72,8 +76,6 @@ class Sleep(unittest.TestCase):
         self.assertEqual(sleep_data.effects(more, faces)[0]["slept"]["text"], "1h00 longer")
         self.assertEqual((x["effects"][0]["bed"]["right"], x["effects"][0]["slept"]["right"]), ("100%", "50%"))
         self.assertEqual(x["after"]["data"], [{"label": "Evening energy", "long": 80, "short": 50}])
-        self.assertEqual([f["name"] for f in x["evenings"]["2026-12-04"]], ["Drinks"])
-        self.assertNotIn("2026-12-05", x["evenings"])
         self.assertEqual(sorted(p["label"] for p in x["places"]), ["Berlin · 8 nights", "Milan · 4 nights"])
         self.assertEqual(x["numbers"][0]["value"], "7h30")
         self.assertEqual(sleep_data.after_habit(x["effects"], "Drinks"), [{"value": "2h00 later", "label": "asleep, the night after"}])

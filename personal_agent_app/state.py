@@ -767,6 +767,12 @@ class HabitsState(AppState):
     quiet: list[Mini] = []
     _icons_tried: bool = False
     # the day at the top: today, or the day clicked in the calendar
+    view: str = "habits"                  # what the page shows under the day: "habits", "sleep" or "analysis"
+    habit_bars: list[SleepNight] = []     # the tiles: good habits done on each of the last two weeks' days
+    done_count: int = 0
+    met_now: str = ""                     # targets met in the last 7 days, and week by week
+    met_bars: list[str] = []
+    _done_on: dict[str, int] = {}
     day_iso: str = ""
     day_title: str = ""
     day_date: str = ""
@@ -805,14 +811,12 @@ class HabitsState(AppState):
     sleep_title: str = ""
     sleep_hours: str = ""
     sleep_times: str = ""
-    sleep_versus: str = ""
     sleep_stages: list[SleepStage] = []
     sleep_vitals: list[Stat] = []
     sleep_nights: list[SleepNight] = []
     sleep_ticks: list[SleepTick] = []
-    sleep_averages: list[Stat] = []
-    sleep_evening: list[Mini] = []        # the habits of the day before
-    # the Sleep page: what it goes with
+    sleep_weeks_all: list[Week] = []      # every night, as a calendar
+    # Analysis: what sleep goes with
     sleep_subtitle: str = ""
     sleep_numbers: list[Stat] = []
     sleep_effects: list[SleepEffect] = []
@@ -903,6 +907,7 @@ class HabitsState(AppState):
         self.slipping = [_mini(i) for i in view["status"]["slipping"]]
         self.quiet = [_mini(i) for i in view["status"]["quiet"]]
         self.behind = self.slipping + self.quiet
+        self._done_on = view["done_on"]
         self._fill_insights([habits_data.face(h) for h in view["_judged"]])
         self._fill_day()
         self.weeks = [Week(label=w["label"],
@@ -923,6 +928,8 @@ class HabitsState(AppState):
             self.compare_with, self.compare_data = "", []
         t = view["trends"]
         self.trend_series, self.trend_stacked, self.trend_met = t["series"], t["stacked"], t["met"]
+        self.met_bars = [f"{x['met']}%" for x in t["met"][-14:]]
+        self.met_now = f"{t['met'][-1]['met']}%" if t["met"] else ""
         self.momentum, self.hours, self.has_hours = t["momentum"], t["hours"], t["has_hours"]
         if self.selected and not self._fill_detail(self.selected):
             self.selected = ""
@@ -953,10 +960,16 @@ class HabitsState(AppState):
     @rx.event
     def select(self, key: str):
         """Click a habit: the page turns to it (click it again, or Esc, for all of them)."""
+        if self.view != "habits":
+            self.view, self.selected = "habits", ""
         if key == self.selected or not self._fill_detail(key):
             self.selected = ""
         else:
             self.selected = key
+
+    @rx.event
+    def show(self, view: str):
+        self.view = view
 
     @rx.event
     def unselect(self):
@@ -1154,19 +1167,22 @@ class HabitsState(AppState):
         from . import sleep_data
         n = sleep_data.view(_habits_bundle(), self.day_iso)
         self.sleep_any, self.sleep_has, self.sleep_title = n["any"], n["has"], n["title"]
-        self.sleep_hours, self.sleep_times, self.sleep_versus = n["hours"], n["times"], n["versus"]
+        self.sleep_hours, self.sleep_times = n["hours"], n["times"]
         self.sleep_stages = [SleepStage(**{k: v for k, v in x.items() if k != "hours"}) for x in n["stages"]]
         self.sleep_vitals = [Stat(**x) for x in n["vitals"]]
         self.sleep_nights = [SleepNight(**x) for x in n["columns"]]
         self.sleep_ticks = [SleepTick(**x) for x in n["ticks"]]
-        self.sleep_averages = [Stat(**x) for x in n["averages"]]
-        self.sleep_evening = [_mini(x) for x in self._sleep.get("evenings", {}).get(self.day_iso, [])]
+        self.habit_bars = [SleepNight(iso=x.iso, chosen=x.chosen, level=f"{min(100, 20 * self._done_on.get(x.iso, 0))}%")
+                           for x in self.sleep_nights]
+        self.done_count = self._done_on.get(self.day_iso, 0)
 
     def _fill_insights(self, faces: list[dict]):
         from . import sleep_data, where_data
         habits, hobbies = _habits_bundle(), _movies_bundle()
         x = sleep_data.insights(habits, faces, lambda day: where_data.where(habits, hobbies, day)["city"])
-        self._sleep = {"evenings": x["evenings"], "effects": x["effects"]}
+        self._sleep = {"effects": x["effects"]}
+        self.sleep_weeks_all = [Week(label=w["label"], cells=[Cell(**c) for c in w["cells"]])
+                                for w in sleep_data.calendar(habits)]
         self.sleep_subtitle = x["subtitle"]
         self.sleep_numbers = [Stat(**i) for i in x["numbers"]]
         self.sleep_effects = [SleepEffect(**{**_face(e), "nights": e["nights"], "bed": SleepShift(**e["bed"]),
@@ -1702,6 +1718,10 @@ class HabitPage(HabitsState):
     @rx.event
     def open(self):
         key = str(self.router.page.params.get("habit", "") or "")
+        if key in ("sleep", "analysis"):
+            self.view, self.selected = key, ""
+            return rx.redirect("/habits")
+        self.view = "habits"
         self.selected = key if key and self._fill_detail(key) else ""
         return rx.redirect("/habits")
 

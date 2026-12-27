@@ -29,6 +29,9 @@ html.pa-mod .pa-key { opacity: 1; }
 /* charts: no focus box when clicked */
 .recharts-wrapper *:focus, .recharts-surface:focus { outline: none; }
 
+/* Tracking's tiles: numbers on the left, two weeks as bars on the right (under them on a phone) */
+.pa-tile { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; min-width: 0; }
+
 /* the barcode scanner (assets/scan.js) */
 .pa-scan { position: fixed; inset: 0; z-index: 2147483000; background: rgba(0, 0, 0, .72);
            display: flex; align-items: center; justify-content: center; }
@@ -53,6 +56,9 @@ html.pa-mod .pa-key { opacity: 1; }
   .pa-bar { display: flex !important; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
             padding: 0 6px env(safe-area-inset-bottom); }
   .pa-head { flex-wrap: wrap; row-gap: 10px !important; }
+  .pa-tiles { gap: 8px !important; }
+  .pa-tile { flex-direction: column; align-items: flex-start; padding: 10px !important; gap: 10px; }
+  .pa-bars { align-self: flex-start !important; }
   .pa-break { flex: 0 0 100% !important; height: 0; margin-top: -10px; }
   .pa-key, .pa-wide { display: none !important; }
   .pa-phone { display: block !important; }

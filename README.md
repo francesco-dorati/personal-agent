@@ -64,12 +64,13 @@ terminal version is on `tui`.
   and marks the place as lived in.
   Covers and posters load from the app's own copies (`pics.py`, in
   `~/.cache/personal-agent-app/pics/`), fetched once from Open Library, Google Books and TMDB.
-- **Sleep** (`/habits/sleep`): the day panel on Tracking shows the night in one line, and opens a page with
-  the night's length, times, stages and the body's numbers, the habits of the day before and the energy of the
-  day after, two weeks of nights, and what your sleep goes with: how much later or longer you sleep after each
-  habit, how the day after a longer night compares, by weekday, week by week, and by city. A comparison
-  appears only with at least 5 nights on each side (3 on every weekday). The day is shared with Tracking, and a habit's own numbers
-  there say what its nights are like. A habit logged before 6:00 counts for the evening that was ending.
+- **Three tiles on Tracking** choose what's under the day: **Habits** (what's behind, the calendar, every habit),
+  **Sleep** (only what was recorded: the night's length, times, stages and the body's numbers, two weeks of
+  nights, every night as a calendar) and **Analysis** (what the numbers say: how much later or longer you sleep
+  after each habit, the day after a longer night, your habits' trends, sleep by weekday, week and city). The tiles
+  show the chosen day too. A comparison appears only with at least 5 nights on each side (3 on every weekday).
+  A habit logged before 6:00 counts for the evening that was ending. `/habits/sleep` and `/habits/analysis` open
+  those two directly.
 - **Where you were**: the pill next to the day on Tracking. You only say it when it changes, and it's
   saved in that day's check-in (City). Said for today, the days after keep it until the next
   change (Still There); said for a past day, it's that day only, unless you pick a last day (City

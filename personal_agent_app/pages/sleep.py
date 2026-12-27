@@ -1,28 +1,12 @@
-"""Sleep (/habits/sleep), opened from the day panel on Tracking: one night with the day around it, and what
-your nights go with (your habits, your energy, the day of the week, where you were). The day is the same one
-as on Tracking: change it here and it's changed there."""
+"""Two of Tracking's views: Sleep, with only what was recorded, and Analysis, with what habits and nights say
+together (your energy, the day of the week, where you were) and apart."""
 import reflex as rx
 
-from ..layout import card, card_title, frame, sample_badge
-from ..sleep_data import STAGES
-from ..state import HabitsState, Mini, SleepEffect, SleepNight, SleepShift, SleepStage, SleepTick, Stat
-from ..theme import C, soft
-from .habits import SLEEP, TICK, checkin_dialog, ci_value, habit_icon, quiet_button
-
-
-def header() -> rx.Component:
-    s = HabitsState
-    return rx.vstack(
-        rx.link(rx.hstack(rx.icon("arrow-left", size=14), rx.text("Tracking", size="2"), spacing="1", align="center"),
-                href="/habits", id="pa-back", color="var(--gray-11)", underline="none", _hover={"color": "var(--gray-12)"}),
-        rx.hstack(
-            rx.center(rx.icon("moon", size=20, color=SLEEP), width="40px", height="40px", flex_shrink="0",
-                      border_radius="var(--radius-3)", background=soft(SLEEP, "1f")),
-            rx.vstack(rx.heading("Sleep", size="7", weight="bold"),
-                      rx.text(s.sleep_subtitle, size="2", color="var(--gray-11)"), spacing="1"),
-            rx.spacer(), rx.cond(s.sample, sample_badge()),
-            align="center", spacing="3", width="100%"),
-        spacing="3", width="100%")
+from ..layout import card, card_title
+from ..sleep_data import BLUES, STAGES
+from ..state import Cell, HabitsState, SleepEffect, SleepNight, SleepShift, SleepStage, SleepTick, Stat
+from ..theme import C
+from .habits import SLEEP, SQ, TICK, compare_chart, filters, habit_icon, overview, quiet_button, year_grid
 
 
 # ── one night ──────────────────────────────────────────────────────────────
@@ -47,7 +31,6 @@ def one_night() -> rx.Component:
             rx.hstack(rx.text(s.sleep_hours, size="8", weight="bold", line_height="1"),
                       rx.text(s.sleep_times, size="3", color="var(--gray-11)", white_space="nowrap"),
                       align="baseline", spacing="3", wrap="wrap"),
-            rx.cond(s.sleep_versus != "", rx.text(s.sleep_versus, size="1", color="var(--gray-10)")),
             spacing="2"),
         rx.cond(s.sleep_stages.length() > 0, rx.vstack(
             rx.hstack(rx.foreach(s.sleep_stages, part), spacing="0", gap="2px", width="100%"),
@@ -84,56 +67,35 @@ def two_weeks() -> rx.Component:
                          top="0", bottom="0"),
                position="relative", width="100%", height="150px", margin_top="6px"),
         rx.hstack(rx.foreach(s.sleep_nights, label), spacing="0", width="100%", padding_left="26px"),
-        rx.cond(s.sleep_averages.length() > 0,
-                rx.hstack(rx.foreach(s.sleep_averages, small_number), wrap="wrap", spacing="5", padding_top="8px")),
         spacing="2", width="100%")
-
-
-def around() -> rx.Component:
-    """The day before the night, and the day after it."""
-    s = HabitsState
-    def habit(m: Mini):
-        return rx.link(rx.hstack(habit_icon(m, 14), rx.text(m.name, size="2", white_space="nowrap"), align="center",
-                                 spacing="2"),
-                       on_click=s.select(m.slug), href="/habits", underline="none", color="var(--gray-12)", padding="4px 10px",
-                       border_radius="999px", border=f"1px solid {C['line']}", _hover={"border_color": "var(--gray-8)"})
-    def label(text):
-        return rx.text(text, size="1", color="var(--gray-10)")
-    return rx.grid(
-        rx.vstack(label("The day before"),
-                  rx.cond(s.sleep_evening.length() > 0,
-                          rx.hstack(rx.foreach(s.sleep_evening, habit), wrap="wrap", spacing="2"),
-                          rx.text("No habits logged", size="2", color="var(--gray-9)")), spacing="2"),
-        rx.vstack(label("The day after"),
-                  rx.hstack(
-                      rx.cond(s.where != "", rx.hstack(rx.cond(s.where_flag != "", rx.text(s.where_flag, size="3", line_height="1"),
-                                                               rx.icon("map-pin", size=14, color="var(--gray-10)")),
-                                                       rx.text(s.where, size="2"), align="center", spacing="2")),
-                      ci_value("energy, morning", s.ci_morning), ci_value("energy, evening", s.ci_evening),
-                      ci_value("work", s.ci_work), ci_value("life", s.ci_satisfaction),
-                      rx.cond((s.where == "") & (s.ci_morning == "") & (s.ci_evening == "") & (s.ci_satisfaction == "") & (s.ci_work == ""),
-                              rx.text("Not rated", size="2", color="var(--gray-9)")),
-                      wrap="wrap", spacing="5", align="center"), spacing="2"),
-        grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", md="minmax(0, 1fr) minmax(0, 1fr)"),
-        gap="var(--space-4) var(--space-6)", width="100%", padding_top="16px", border_top=f"1px solid {C['line']}")
 
 
 def night_card() -> rx.Component:
     s = HabitsState
-    arrow = lambda name, delta, pid, off=False: rx.icon_button(            # noqa: E731
-        rx.icon(name, size=16), size="1", variant="ghost", color_scheme="gray", id=pid, on_click=s.shift_day(delta),
-        disabled=off)
     return card(rx.vstack(
-        rx.hstack(arrow("chevron-left", -1, "pa-prev-day"), rx.text(s.sleep_title, size="3", weight="bold"),
-                  arrow("chevron-right", 1, "pa-next-day", s.day_is_today), align="center", spacing="3"),
+        rx.text(s.sleep_title, size="3", weight="bold"),
         rx.grid(rx.cond(s.sleep_has, one_night(),
                         rx.vstack(rx.text("No sleep logged", size="2", color="var(--gray-9)"),
                                   quiet_button("plus", "Add by hand", s.open_checkin(True)), spacing="3")),
                 two_weeks(),
                 grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", md="minmax(0, 1fr) minmax(0, 1fr)"),
                 gap="var(--space-6)", width="100%"),
-        around(),
         spacing="4", width="100%"), width="100%")
+
+
+def every_night() -> rx.Component:
+    """All your nights as a calendar, like the habits': click one to see it."""
+    s = HabitsState
+    def square(c: Cell):
+        return rx.cond(c.blank, rx.box(width=SQ, height=SQ), rx.box(
+            width=SQ, height=SQ, border_radius="3px", background=c.colour, cursor="pointer", title=c.date + ": " + c.count,
+            outline=rx.cond(s.day_iso == c.iso, "2px solid var(--gray-12)", "none"), outline_offset="1px",
+            on_click=s.open_day(c.iso), _hover={"outline": f"1px solid {C['muted']}"}))
+    small = lambda text: rx.text(text, size="1", color="var(--gray-10)", white_space="nowrap")            # noqa: E731
+    legend = rx.hstack(small("under 5h"), *[rx.box(width="11px", height="11px", border_radius="3px", background=x) for x in BLUES],
+                       small("8h+"), spacing="1", align="center")
+    return card(rx.vstack(rx.hstack(rx.text("Every night", size="3", weight="bold"), rx.spacer(), legend, width="100%", align="center"),
+                          year_grid(s.sleep_weeks_all, square), spacing="4"), width="100%")
 
 
 # ── all your nights ────────────────────────────────────────────────────────
@@ -164,12 +126,12 @@ def goes_with() -> rx.Component:
             spacing="1", width="100%", align="center")
     def row(e: SleepEffect) -> rx.Component:
         return rx.fragment(
-            rx.link(rx.hstack(habit_icon(e, 16),
+            rx.box(rx.hstack(habit_icon(e, 16),
                               rx.vstack(rx.text(e.name, size="2", line_height="1.2"),
                                         rx.text(e.nights.to_string() + " nights", size="1", color="var(--gray-9)", line_height="1.2"),
                                         spacing="0", min_width="0"),
                               align="center", spacing="2"),
-                    href="/habits", on_click=HabitsState.select(e.slug), underline="none", color="var(--gray-12)"),
+                   on_click=HabitsState.select(e.slug), cursor="pointer"),
             shift(e.bed), shift(e.slept))
     top = lambda text: rx.text(text, size="1", color="var(--gray-10)", text_align="center")            # noqa: E731
     return card(rx.vstack(
@@ -231,28 +193,35 @@ def by_place() -> rx.Component:
                           spacing="4", width="100%"), height="100%")
 
 
-def sleep() -> rx.Component:
+FIT = "repeat(auto-fit, minmax(min(100%, 400px), 1fr))"
+
+
+def sleep_view() -> rx.Component:
+    """Only what was recorded: the night, the two weeks around it, every night, the stages."""
     s = HabitsState
-    fit = "repeat(auto-fit, minmax(min(100%, 400px), 1fr))"
-    return frame(
-        "habits",
-        header(),
-        checkin_dialog(),
-        rx.cond(
-            s.sleep_any,
-            rx.vstack(
-                night_card(),
-                numbers(),
-                rx.grid(rx.cond(s.sleep_effects.length() > 0, goes_with()), rx.cond(s.sleep_after.length() > 0, day_after()),
-                        grid_template_columns=fit, gap="var(--space-4)", width="100%"),
-                rx.grid(rx.cond(s.sleep_weekdays.length() > 0,
-                                hours_bars("By weekday", "the day you woke up", s.sleep_weekdays, "day")),
-                        rx.cond(s.sleep_weeks.length() > 0,
-                                hours_bars("Week by week", "average hours", s.sleep_weeks, "week")),
-                        rx.cond(s.sleep_trend.length() > 0, stage_trend()),
-                        rx.cond(s.sleep_places.length() > 0, by_place()),
-                        grid_template_columns=fit, gap="var(--space-4)", width="100%"),
-                spacing="4", width="100%"),
-            rx.vstack(rx.text("No sleep yet. Let an Apple Watch send it, or:", size="2", color="var(--gray-10)"),
-                      quiet_button("plus", "Add last night by hand", s.open_checkin(True)), spacing="3")),
-    )
+    return rx.cond(
+        s.sleep_any,
+        rx.vstack(night_card(), every_night(), rx.cond(s.sleep_trend.length() > 0, stage_trend()), spacing="4", width="100%"),
+        rx.vstack(rx.text("No sleep yet. Let an Apple Watch send it, or:", size="2", color="var(--gray-10)"),
+                  quiet_button("plus", "Add last night by hand", s.open_checkin(True)), spacing="3"))
+
+
+def analysis_view() -> rx.Component:
+    """What the numbers say: habits and sleep together, then each on its own."""
+    s = HabitsState
+    def part(title: str, *children):
+        return rx.vstack(rx.text(title, size="4", weight="bold"), *children, spacing="3", width="100%", padding_top="6px")
+    return rx.vstack(
+        rx.cond((s.sleep_effects.length() > 0) | (s.sleep_after.length() > 0) | s.compare_ok, part(
+            "Together",
+            rx.grid(rx.cond(s.sleep_effects.length() > 0, goes_with()), rx.cond(s.sleep_after.length() > 0, day_after()),
+                    rx.cond(s.compare_ok, compare_chart()), grid_template_columns=FIT, gap="var(--space-4)", width="100%"))),
+        part("Habits", filters(), overview()),
+        rx.cond(s.sleep_any, part(
+            "Sleep", numbers(),
+            rx.grid(rx.cond(s.sleep_weekdays.length() > 0,
+                            hours_bars("By weekday", "the day you woke up", s.sleep_weekdays, "day")),
+                    rx.cond(s.sleep_weeks.length() > 0, hours_bars("Week by week", "average hours", s.sleep_weeks, "week")),
+                    rx.cond(s.sleep_places.length() > 0, by_place()),
+                    grid_template_columns=FIT, gap="var(--space-4)", width="100%"))),
+        spacing="5", width="100%")

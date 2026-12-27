@@ -1,13 +1,13 @@
-"""Habits: where each habit stands, a calendar, every habit, and patterns. Click a habit and the
-page turns to it: its own calendar, and its numbers and charts under the cards.
+"""Tracking: one day at the top, then three tiles that choose what's below: your habits (a calendar and
+every habit; click one and the page turns to it), your sleep, or the analysis of both (sleep.py).
 Everything shown comes from HabitsState (your data once fetched, invented samples until then)."""
 import reflex as rx
 
 from ..layout import card, card_title, frame, page_header, sample_badge
 from ..icons import FALLBACKS
-from ..state import (CategoryChip, Cell, DayHabit, DayItem, DayNote, Dot, HabitRow, HabitsState, Hint, Mini,
-                     SleepNight, SleepStage, Stat, Week)
-from ..theme import C, soft
+from ..state import (CategoryChip, Cell, DayHabit, DayItem, DayNote, Dot, HabitRow, HabitsState, Mini,
+                     SleepStage, Stat, Week)
+from ..theme import C
 
 GREENS = [C["line"], "#3f5a3a", "#5b8a4f", "#7bb469", C["green"]]
 REDS = [C["line"], "#5a3330", "#8a4b45", "#b9605a", C["red"]]
@@ -91,15 +91,15 @@ def cell(c: Cell) -> rx.Component:
     )
 
 
-def week(w: Week) -> rx.Component:
+def week(w: Week, square=cell) -> rx.Component:
     """One column: its month label, then Monday to Sunday."""
     return rx.fragment(
         rx.box(rx.text(w.label, size="1", color="var(--gray-10)", white_space="nowrap"), height="16px", width="0",
                overflow="visible"),
-        rx.foreach(w.cells, cell))
+        rx.foreach(w.cells, square))
 
 
-def year_grid(weeks) -> rx.Component:
+def year_grid(weeks, square=cell) -> rx.Component:
     """Weeks left to right, the newest on the right; days top to bottom. The squares are always
     the same size: a long history scrolls sideways and opens on the newest weeks, a short one
     sits on the right. The weekday labels stay put."""
@@ -107,7 +107,7 @@ def year_grid(weeks) -> rx.Component:
                      *[rx.text(t, size="1", color="var(--gray-10)", height=SQ, line_height=SQ)
                        for t in ["Mon", "", "Wed", "", "Fri", "", "Sun"]],
                      grid_template_rows=f"16px repeat(7, {SQ})", gap="3px", flex_shrink="0", width="30px")
-    squares = rx.grid(rx.foreach(weeks, week),
+    squares = rx.grid(rx.foreach(weeks, lambda w: week(w, square)),
                       grid_template_rows=f"16px repeat(7, {SQ})", grid_auto_flow="column",
                       grid_auto_columns=SQ, gap="3px", direction="ltr", width="max-content")
     return rx.hstack(
@@ -312,62 +312,49 @@ def log_menu() -> rx.Component:
     )
 
 
-def ci_value(label: str, value, unit: str = "") -> rx.Component:
-    return rx.cond(value != "", rx.vstack(
-        rx.text(value + unit, size="4", weight="bold", line_height="1"),
-        rx.text(label, size="1", color="var(--gray-10)"), spacing="1"))
-
-
 SLEEP = "#5b83d8"
-
-
-def sleep_preview() -> rx.Component:
-    """The night in one line: how long, when, its stages and the last two weeks. Opens the Sleep page."""
-    s = HabitsState
-    def bar(n: SleepNight):
-        return rx.box(width="4px", height=n.level, min_height="2px", border_radius="2px",
-                      background=rx.cond(n.level == "0%", C["line"], SLEEP), opacity=rx.cond(n.chosen, "1", "0.45"))
-    def part(x: SleepStage):
-        return rx.box(height="5px", width=x.share, min_width="2px", background=x.colour, border_radius="2px")
-    return rx.cond(s.sleep_any, rx.link(
-        rx.hstack(
-            rx.icon("moon", size=16, color=SLEEP, flex_shrink="0"),
-            rx.cond(s.sleep_has,
-                    rx.vstack(
-                        rx.hstack(rx.text(s.sleep_hours, size="4", weight="bold", line_height="1"),
-                                  rx.text(s.sleep_times, size="2", color="var(--gray-11)", white_space="nowrap"),
-                                  align="baseline", spacing="2"),
-                        rx.cond(s.sleep_stages.length() > 0,
-                                rx.hstack(rx.foreach(s.sleep_stages, part), spacing="0", gap="2px", width="100%")),
-                        spacing="2", flex="1", min_width="0"),
-                    rx.text("No sleep logged", size="2", color="var(--gray-9)", flex="1")),
-            rx.hstack(rx.foreach(s.sleep_nights, bar), align="end", spacing="0", gap="2px", height="28px", flex_shrink="0"),
-            rx.icon("chevron-right", size=16, color="var(--gray-10)", flex_shrink="0"),
-            align="center", spacing="3", width="100%"),
-        href="/habits/sleep", underline="none", color="var(--gray-12)", width="100%", max_width="460px", box_sizing="border-box",
-        padding="10px 12px", border_radius="var(--radius-3)", border=f"1px solid {C['line']}", id="pa-sleep",
-        _hover={"border_color": SLEEP}, transition="border-color 120ms", title="Open Sleep"))
 
 
 def quiet_button(icon: str, text, on_click) -> rx.Component:
     return rx.button(rx.icon(icon, size=13), text, size="1", variant="ghost", color_scheme="gray", on_click=on_click)
 
 
-def the_day() -> rx.Component:
-    """How it went, work and life apart; a note; and the energy of the days that have it."""
-    s = HabitsState
-    def side(label: str, value, name: str):
-        return rx.hstack(rx.text(label, size="2", color="var(--gray-11)", width="36px", flex_shrink="0"),
-                         day_taps(value, lambda n: s.rate_day(name, n)), align="center", spacing="3", width="100%",
-                         max_width="460px")
+DAY_WORDS = ["Bad", "Meh", "OK", "Good", "Great"]
+
+
+def day_taps(label: str, value, side: str) -> rx.Component:
+    """How it went as a small meter: tap a step, Bad to Great (20 to 100 in Notion)."""
+    def step(n: int, word: str):
+        return rx.box(rx.box(height="8px", width="100%", border_radius="3px",
+                             background=rx.cond(value >= n, C["green"], "var(--gray-a5)")),
+                      padding="7px 0", flex="1", cursor="pointer", title=word, on_click=HabitsState.rate_day(side, n),
+                      _hover={"filter": "brightness(1.25)"}, role="button",
+                      custom_attrs={"aria-label": f"{label}: {word}", "aria-pressed": value == n})
+    word = rx.match(value, *[(n, w) for n, w in enumerate(DAY_WORDS, 1)], "–")
     return rx.vstack(
-        side("Work", s.work_level, "work"), side("Life", s.life_level, "life"),
-        rx.cond((s.ci_morning != "") | (s.ci_evening != ""),
-                rx.hstack(ci_value("energy, morning", s.ci_morning), ci_value("energy, evening", s.ci_evening),
-                          spacing="6", wrap="wrap")),
-        rx.cond(s.ci_note != "", rx.text(s.ci_note, size="2", color="var(--gray-11)")),
-        quiet_button("pencil", rx.cond(s.ci_note != "", "Edit note", "Add a note"), s.open_checkin(False)),
-        spacing="2", width="100%")
+        rx.hstack(rx.text(label, size="1", color="var(--gray-10)"),
+                  rx.text(word, size="1", weight="medium", color=rx.cond(value > 0, "var(--gray-12)", "var(--gray-9)")),
+                  spacing="2", align="center"),
+        rx.hstack(*[step(n, w) for n, w in enumerate(DAY_WORDS, 1)], spacing="0", gap="3px", width="100%"),
+        spacing="0", flex="1", min_width="0")
+
+
+def the_day() -> rx.Component:
+    """How it went on one line, work and life apart; under it the note, and the energy of the days that have it."""
+    s = HabitsState
+    def energy(label: str, value):
+        return rx.cond(value != "", rx.text(label + " " + value, size="1", color="var(--gray-10)", white_space="nowrap"))
+    return rx.vstack(
+        rx.hstack(day_taps("Work", s.work_level, "work"), day_taps("Life", s.life_level, "life"),
+                  rx.icon_button(rx.icon("pencil", size=14), size="1", variant="ghost", color_scheme="gray",
+                                 title=rx.cond(s.ci_note != "", "Edit note", "Add a note"), aria_label="Note",
+                                 id="pa-note", on_click=s.open_checkin(False)),
+                  align="center", spacing="4", width="100%"),
+        rx.cond((s.ci_note != "") | (s.ci_morning != "") | (s.ci_evening != ""), rx.hstack(
+            rx.cond(s.ci_note != "", rx.text(s.ci_note, size="1", color="var(--gray-11)", margin_right="6px")),
+            energy("Energy, morning", s.ci_morning), energy("Energy, evening", s.ci_evening),
+            wrap="wrap", spacing="3", row_gap="2px")),
+        spacing="1", width="100%")
 
 
 def logged_box() -> rx.Component:
@@ -392,13 +379,6 @@ def open_line() -> rx.Component:
     return rx.cond(s.open_days.length() > 0, rx.hstack(
         rx.text("Not logged", size="1", weight="medium", color=C["amber"], white_space="nowrap"), rx.foreach(s.open_days, one),
         align="center", spacing="2", wrap="wrap", width="100%"))
-
-
-def the_sleep() -> rx.Component:
-    s = HabitsState
-    return rx.vstack(sleep_preview(),
-                     rx.cond(~s.sleep_has, quiet_button("plus", "Add sleep by hand", s.open_checkin(True))),
-                     spacing="3", width="100%")
 
 
 NOTE_ICONS = {"journal": "notebook-pen", "people": "users", "movie": "clapperboard"}
@@ -482,28 +462,68 @@ def day_panel() -> rx.Component:
         arrow("chevron-right", 1, "pa-next-day", s.day_is_today),
         rx.cond(~s.day_is_today, rx.button("Today", size="1", variant="soft", color_scheme="gray",
                                            on_click=s.go_today)),
+        rx.box(class_name="pa-break"),
         rx.cond(~s.day_future, where_pill()),
-        rx.spacer(class_name="pa-break"),
+        rx.spacer(),
         rx.cond(~s.day_future, logged_box()),
         log_menu(),
         align="center", spacing="3", width="100%", class_name="pa-head")
-    left = rx.vstack(
-        section("Habits",
-                rx.cond(s.day_done.length() > 0,
-                        rx.hstack(rx.foreach(s.day_done, done_chip), spacing="2", wrap="wrap"),
-                        rx.text("Nothing logged", size="2", color="var(--gray-9)"))),
-        rx.cond(~s.day_future, section("How did it go?", the_day())),
-        rx.cond(~s.day_future, section("Sleep", the_sleep())),
-        spacing="5", width="100%")
-    right = section("In Notion",
-                    rx.cond(s.day_notes.length() > 0,
-                            rx.vstack(rx.foreach(s.day_notes, note_line), spacing="0", width="100%"),
-                            rx.text("Nothing else for this day", size="2", color="var(--gray-9)")))
+    done = rx.cond(s.day_done.length() > 0, rx.hstack(rx.foreach(s.day_done, done_chip), spacing="2", wrap="wrap"),
+                   rx.text("Nothing logged", size="2", color="var(--gray-9)"))
     return card(rx.vstack(
         head,
-        rx.grid(left, right, grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", md="3fr 2fr"),
-                gap="var(--space-6)", width="100%"),
-        spacing="5", width="100%"), width="100%", border_top="3px solid", border_top_color=C["green"])
+        rx.grid(rx.vstack(done, rx.cond(s.day_notes.length() > 0,
+                                        rx.vstack(rx.foreach(s.day_notes, note_line), spacing="0", width="100%")),
+                          spacing="3", width="100%"),
+                rx.cond(~s.day_future, the_day()),
+                grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", md="3fr 2fr"),
+                gap="var(--space-4) var(--space-6)", width="100%", align_items="start"),
+        open_line(),
+        spacing="4", width="100%"), width="100%", border_top="3px solid", border_top_color=C["green"])
+
+
+# ── the tiles: what the page shows under the day ───────────────────────────
+
+def tile(view: str, icon: str, colour: str, label: str, value, note, extra, bars) -> rx.Component:
+    """The day in one box, and a tab: tap it and the page below is about that."""
+    chosen = HabitsState.view == view
+    return rx.box(
+        rx.vstack(
+            rx.hstack(rx.icon(icon, size=15, color=colour, flex_shrink="0"),
+                      rx.text(label, size="2", weight="medium", color=rx.cond(chosen, "var(--gray-12)", "var(--gray-11)")),
+                      align="center", spacing="2"),
+            rx.hstack(rx.text(value, size="5", weight="bold", line_height="1", white_space="nowrap"),
+                      rx.text(note, size="1", color="var(--gray-10)", white_space="nowrap"),
+                      align="baseline", spacing="2", row_gap="4px", wrap="wrap"),
+            extra, spacing="2", flex="1", min_width="0"),
+        rx.hstack(bars, align="end", spacing="0", gap="2px", height="30px", flex_shrink="0", align_self="flex-end",
+                  class_name="pa-bars"),
+        class_name="pa-tile", on_click=HabitsState.show(view), id=f"pa-view-{view}", role="tab",
+        custom_attrs={"aria-selected": chosen}, cursor="pointer", padding="12px 14px", border_radius="var(--radius-4)",
+        background=rx.cond(chosen, colour + "1c", "transparent"), border="1px solid",
+        border_color=rx.cond(chosen, colour, C["line"]), _hover={"border_color": colour},
+        transition="border-color 120ms, background 120ms")
+
+
+def tiles() -> rx.Component:
+    s = HabitsState
+    def bar(level, colour, bright):
+        return rx.box(width="4px", height=level, min_height="2px", border_radius="2px",
+                      background=rx.cond(level == "0%", C["line"], colour), opacity=rx.cond(bright, "1", "0.45"))
+    def part(x: SleepStage):
+        return rx.box(height="5px", width=x.share, min_width="2px", background=x.colour, border_radius="2px")
+    return rx.grid(
+        tile("habits", "sprout", C["green"], "Habits", s.done_count.to_string() + " done",
+             rx.cond(s.behind.length() > 0, s.behind.length().to_string() + " behind", "all on track"), rx.fragment(),
+             rx.foreach(s.habit_bars, lambda x: bar(x.level, C["green"], x.chosen))),
+        tile("sleep", "moon", SLEEP, "Sleep", rx.cond(s.sleep_has, s.sleep_hours, "–"),
+             rx.cond(s.sleep_has, s.sleep_times, "not logged"),
+             rx.cond(s.sleep_stages.length() > 0, rx.hstack(rx.foreach(s.sleep_stages, part), spacing="0", gap="2px",
+                                                            width="100%", max_width="220px")),
+             rx.foreach(s.sleep_nights, lambda n: bar(n.level, SLEEP, n.chosen))),
+        tile("analysis", "chart-line", C["amber"], "Analysis", rx.cond(s.met_now != "", s.met_now, "–"), "targets met",
+             rx.fragment(), rx.foreach(s.met_bars, lambda x, i: bar(x, C["amber"], i == s.met_bars.length() - 1))),
+        columns="3", width="100%", role="tablist", class_name="pa-tiles", gap="12px")
 
 
 def behind_line() -> rx.Component:
@@ -520,21 +540,6 @@ def behind_line() -> rx.Component:
         rx.cond(s.on_track.length() > 0,
                 rx.text("· " + s.on_track.length().to_string() + " on track", size="1", color="var(--gray-9)")),
         align="center", spacing="1", wrap="wrap", width="100%"))
-
-
-DAY_WORDS = ["Bad", "Meh", "OK", "Good", "Great"]
-
-
-def day_taps(value, on_tap) -> rx.Component:
-    """How it went, one tap: Bad to Great (20 to 100 in Notion)."""
-    def tap(n: int, word: str):
-        return rx.box(rx.text(word, size="2", color=rx.cond(value == n, C["ink"], "var(--gray-11)"),
-                              weight=rx.cond(value == n, "medium", "regular")),
-                      padding="5px 0", flex="1", text_align="center", border_radius="var(--radius-2)", cursor="pointer",
-                      border="1px solid", border_color=rx.cond(value == n, C["green"], C["line"]),
-                      background=rx.cond(value == n, C["green"], "transparent"), _hover={"border_color": C["green"]},
-                      on_click=on_tap(n), role="button", custom_attrs={"aria-pressed": value == n})
-    return rx.hstack(*[tap(n, w) for n, w in enumerate(DAY_WORDS, 1)], spacing="0", gap="6px", width="100%")
 
 
 def checkin_dialog() -> rx.Component:
@@ -642,14 +647,13 @@ def hours_chart() -> rx.Component:
 
 
 def overview() -> rx.Component:
-    """Under the cards, with no habit selected."""
+    """The charts of all your habits, in Analysis."""
     two = rx.breakpoints(initial="1fr", md="3fr 2fr")
     return rx.vstack(
         rx.grid(week_by_week(), targets_met(), grid_template_columns=two, gap="var(--space-4)", width="100%"),
         rx.grid(momentum_chart(), weekday_chart(), hours_chart(),
                 grid_template_columns=rx.breakpoints(initial="1fr", md="4fr 3fr 3fr"), gap="var(--space-4)",
                 width="100%"),
-        rx.cond(HabitsState.compare_ok, compare_chart()),
         spacing="4", width="100%")
 
 
@@ -758,22 +762,25 @@ def detail() -> rx.Component:
         spacing="4", width="100%", class_name="pa-in")
 
 
+def habits_view() -> rx.Component:
+    s = HabitsState
+    return rx.vstack(
+        behind_line(), filters(), calendar(),
+        rx.grid(rx.foreach(s.rows, habit_card), columns=rx.breakpoints(initial="2", md="3", lg="4"), spacing="4",
+                width="100%"),
+        rx.cond(s.selected != "", detail()),
+        spacing="4", width="100%")
+
+
 def habits() -> rx.Component:
     from .books import page_window              # which page? after ticking the reading habit
+    from .sleep import analysis_view, sleep_view
     return frame(
         "habits",
         page_header("habits", "Since " + HabitsState.since, rx.cond(HabitsState.sample, sample_badge())),
         page_window(),
         day_panel(),
-        open_line(),
-        behind_line(),
-        log_dialog(),
-        checkin_dialog(), where_dialog(),
-        confirm_dialog(),
-        filters(),
-        calendar(),
-        rx.grid(rx.foreach(HabitsState.rows, habit_card), columns=rx.breakpoints(initial="2", md="3", lg="4"),
-                spacing="4", width="100%"),
-        rx.cond(HabitsState.selected != "", detail(),
-                overview()),
+        tiles(),
+        log_dialog(), checkin_dialog(), where_dialog(), confirm_dialog(),
+        rx.match(HabitsState.view, ("sleep", sleep_view()), ("analysis", analysis_view()), habits_view()),
     )
