@@ -273,7 +273,8 @@ def propose(
     relations, duplicates, one check-in per day) and a bad change rejects the whole
     proposal. Show the user the returned preview and ask. Never delete: use
     SET-INACTIVE. The page of an opportunity has one shape (the guide shows it):
-    a text that doesn't follow it is refused.
+    a text that doesn't follow it is refused. Its Deadline is the FINAL day to
+    apply, never the next round: rounds go in the page, under Dates.
 
     The user can edit the proposal before approving it: every value, an extra
     'Property: value' line, and the body, directly in the queue row's page in
@@ -286,7 +287,7 @@ def propose(
     "properties": {"Habit": "Learn Mandarin", "Date": "now", "Value": 1}}],
     reason="User: 'did my Mandarin lesson'", summary="Logs today's Mandarin lesson")."""
     ws = _workspace()
-    page_shape.check(ws, changes)
+    page_shape.check(ws, changes, source)
     return proposals.propose(ws, changes, reason, source, dry_run=dry_run, summary=summary)
 
 

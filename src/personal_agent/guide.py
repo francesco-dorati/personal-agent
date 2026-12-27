@@ -11,7 +11,7 @@ GUIDE_FILE = REPO_ROOT / "AGENT.md"
 
 
 def _shape() -> str:
-    from .page_shape import RULES, SHAPE        # (here: it needs the rest of the package)
+    from .page_shape import DATES, RULES, SHAPE        # (here: it needs the rest of the package)
     return f"""
 
 ## The page of an opportunity
@@ -23,6 +23,8 @@ To change a page, read it with `get` and send all of it, with your change, under
 Category, Status and Organizations, and with Status TO-APPLY also Priority, Fit, Difficulty, Link
 and Notes (the note is one short line: it shows on the card). Facts come from the official site,
 for this year's intake.
+
+{DATES}
 
 ```
 {SHAPE}

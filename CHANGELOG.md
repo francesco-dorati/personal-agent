@@ -12,6 +12,8 @@ Structure and behaviour changes that existing users need to apply.
 - The page of an opportunity has one shape: `propose` refuses an agent's text with other headings, repeated or
   empty sections, long lines, or a new opportunity without its main properties, and answers with the shape
   (`page_shape.py`; the guide shows it too). What the user writes is never checked.
+- An opportunity's Deadline is the final day to apply; its rounds go in the page, under Dates. `propose` refuses a
+  Deadline that is only a round, and an Apply By the user didn't choose.
 - New tool for apps: `remove_opportunity`, when the user deletes one: to Notion's trash.
 - Optional, for the app's Opportunities page: add a select property **Priority** to Opportunities, with the
   options FIRST, SECOND and BACKUP. The page then groups what to apply to by it.
