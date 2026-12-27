@@ -139,8 +139,10 @@ The phone must be unlocked, since Health can't be read otherwise: run it at the 
    Date Format **ISO 8601** with **Include ISO 8601 Time** on.
 5. **Get Contents of URL**: as in "Workout" (`/health/workout`, POST, Authorization), File = the Text.
 
-In all three searches: Start Date is in the last **2 days**, sort by Start Date, **Limit off**. If it is
-slow or stops, set Group by: **Minute** too.
+In all three searches: Start Date is in the last **2 days**, Group by **Minute**, sort by Start Date
+**Latest First**, **Limit** on, **300**. Without a Limit the iPhone runs out of memory. 300 minutes with
+data reach back about five hours of activity: run it the same day, or raise it as far as your phone takes.
+A workout only partly covered is not filled.
 
 ```
 #distance date

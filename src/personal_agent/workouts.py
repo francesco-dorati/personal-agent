@@ -28,6 +28,7 @@ from .workspace import Workspace
 
 DETAILS = {"distance": ("Distance", 0.05, 300), "heart": ("Heart rate", 30, 230), "calories": ("Calories", 1, 20000)}
 UNITS = {"Distance": "km", "Heart rate": "bpm", "Calories": "kcal"}
+LATE = dt.timedelta(minutes=3)
 ASK_DAYS = 3                # how far back a workout's details are still looked for
 
 PATH = "/health/workout"
@@ -170,15 +171,19 @@ def details(ws: Workspace, text: str, now: dt.datetime) -> str:
         if start < first - dt.timedelta(minutes=10) or last < end - dt.timedelta(minutes=5):
             waiting += 1
             continue
-        props = {}
+        props, cut = {}, False
         for key, (name, low, high) in DETAILS.items():
             inside = [n for when, n in found[key] if start <= when < end]
             if name not in row["properties"] or not inside:
                 continue
             total = sum(inside) / len(inside) if key == "heart" else sum(inside)
+            # the Shortcut sends only the newest ones: a measure that begins after the workout did is
+            # missing its first part (a few metres at home, without a real distance, don't matter)
+            if min(when for when, _ in found[key]) > start + LATE and (key != "distance" or total >= 0.1):
+                cut = True
             if low <= total <= high:
                 props[name] = round(total, 2) if key == "distance" else round(total)
-        if not props:
+        if cut or not props:
             waiting += 1
             continue
         said = f"{name_of(row)}, {start:%a} {start.day} {start:%b} {start:%H:%M}: " + ", ".join(
@@ -188,7 +193,8 @@ def details(ws: Workspace, text: str, now: dt.datetime) -> str:
         done.append(said)
     if done:
         return f"Saved: {'; '.join(done)}."
-    return "Nothing saved yet: Health doesn't have that workout's data. Try again in a few minutes." if waiting \
+    return ("Nothing saved yet: the samples don't cover the whole workout. If it just ended, try again in a few "
+            "minutes; if it was a while ago, raise the Limit of the three searches.") if waiting \
         else "Nothing to fill: no recent workout is missing its details."
 
 
