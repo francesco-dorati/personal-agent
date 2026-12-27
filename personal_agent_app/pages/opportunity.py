@@ -3,11 +3,19 @@ Notion, your tasks, who could help, and how it went there before."""
 import reflex as rx
 
 from ..layout import card, frame, sample_badge
-from ..network_state import Check, CheckList, Fact, NetworkState, Opp, Part, Person, Talk
+from ..network_data import CATEGORIES
+from ..network_state import Check, CheckList, Link, NetworkState, Opp, Part
 from ..theme import C, soft
 from .network import PEACH, date_box, label, org_window, person, person_window, pill, progress, small, stage_buttons, tasks
 
 S = NetworkState
+MARKDOWN = {"a": lambda text, **props: rx.link(text, **{**props, "is_external": True, "color": PEACH, "underline": "always"})}
+
+
+def go(url) -> rx.Component:
+    """The way to a link, beside what it is about."""
+    return rx.cond(url != "", rx.link(rx.icon("external-link", size=13), href=url, is_external=True, color=PEACH, display="flex", title=url,
+                                      flex_shrink="0"))
 
 
 def block(title: str, *body, right=None, **props) -> rx.Component:
@@ -27,6 +35,7 @@ def head() -> rx.Component:
                                 rx.cond(o.place != "", rx.text(o.place, size="2", color="var(--gray-10)")), column_gap="12px", row_gap="0", wrap="wrap"),
                       spacing="1", min_width="0", flex="1"),
             rx.box(class_name="pa-break"), rx.cond(S.sample, sample_badge()),
+            rx.button(rx.icon("pencil", size=14), "Modify", size="2", on_click=S.start_edit),
             rx.cond(o.link != "", rx.link(rx.button(rx.icon("external-link", size=14), "Its website", variant="soft", color_scheme="orange", size="2"),
                                           href=o.link, is_external=True)),
             rx.cond(o.url != "", rx.link(rx.button("Notion", variant="soft", color_scheme="gray", size="2"), href=o.url, is_external=True)),
@@ -56,36 +65,93 @@ def numbers() -> rx.Component:
 
 def requirements() -> rx.Component:
     def one(x: Check) -> rx.Component:
-        return rx.hstack(rx.cond(x.done, rx.icon("circle-check", size=17, color=C["green"], flex_shrink="0"),
-                                 rx.icon("circle", size=17, color=C["amber"], flex_shrink="0")),
-                         rx.text(x.text, size="2", color=rx.cond(x.done, "var(--gray-10)", "var(--gray-12)"), weight=rx.cond(x.done, "regular", "medium")),
-                         align="center", spacing="3")
+        return rx.hstack(rx.el.button(
+                             rx.cond(x.done, rx.icon("circle-check", size=18, color=C["green"]), rx.icon("circle", size=18, color=C["amber"])),
+                             type="button", on_click=S.tick_box(x.exact, ~x.done), aria_pressed=x.done, aria_label=x.text,
+                             style={"display": "flex", "flexShrink": "0", "cursor": "pointer", "background": "none", "border": "none", "padding": "2px"}),
+                         rx.text(x.text, size="2", color=rx.cond(x.done, "var(--gray-10)", "var(--gray-12)"), weight=rx.cond(x.done, "regular", "medium")), go(x.url),
+                         align="center", spacing="2")
 
     def group(c: CheckList) -> rx.Component:
         return rx.vstack(label(c.title), rx.foreach(c.lines, one), spacing="2", width="100%")
     return rx.cond(S.checks.length() > 0, block(
         "What it asks for", progress(S.o.ready, S.o.needed, C["green"]),
-        rx.grid(rx.foreach(S.checks, group), gap="20px", width="100%", grid_template_columns="repeat(auto-fit, minmax(min(100%, 230px), 1fr))"),
-        right=rx.link(small("Tick them in Notion"), href=S.o.url, is_external=True)))
+        rx.grid(rx.foreach(S.checks, group), gap="20px", width="100%", grid_template_columns="repeat(auto-fit, minmax(min(100%, 230px), 1fr))")))
 
 
 def facts() -> rx.Component:
-    def one(title, value) -> rx.Component:
-        return rx.vstack(small(title), rx.text(value, size="2", weight="medium"), spacing="0", min_width="0")
+    def one(title, value, *more) -> rx.Component:
+        return rx.vstack(small(title), rx.hstack(rx.text(value, size="2", weight="medium"), *more, align="center", spacing="2"), spacing="0", min_width="0")
     o = S.o
     return rx.cond((S.facts.length() > 0) | (o.pay != ""), block("In short", rx.grid(
-        rx.foreach(S.facts, lambda f: one(f.label, f.value)), rx.cond(o.pay != "", one("Pay", o.pay)),
+        rx.foreach(S.facts, lambda f: one(f.label, f.value, go(f.url))), rx.cond(o.pay != "", one("Pay", o.pay)),
         gap="14px", width="100%", grid_template_columns="repeat(auto-fit, minmax(min(100%, 200px), 1fr))")))
 
 
 def part(x: Part) -> rx.Component:
     shown = ~x.long | S.open_parts.contains(x.title)
     return rx.vstack(
-        rx.cond(x.title != "", rx.text(x.title, size="2", weight="bold")),
-        rx.cond(shown, rx.box(rx.markdown(x.text), font_size="14px", line_height="1.55", color="var(--gray-11)", width="100%", class_name="pa-prose"),
+        rx.cond(x.title != "", rx.hstack(rx.text(x.title, size="2", weight="bold"), go(x.url), align="center", spacing="2")),
+        rx.cond(shown, rx.box(rx.markdown(x.text, component_map=MARKDOWN), font_size="14px", line_height="1.55", color="var(--gray-11)", width="100%", class_name="pa-prose"),
                 rx.text(x.start, size="2", color="var(--gray-11)")),
         rx.cond(x.long, rx.text(rx.cond(shown, "Show less", "Read it all"), size="1", color=PEACH, cursor="pointer", on_click=S.toggle_part(x.title))),
         spacing="1", width="100%", class_name="pa-part")
+
+
+def links() -> rx.Component:
+    def one(x: Link) -> rx.Component:
+        return rx.link(rx.hstack(
+            rx.icon("link", size=14, color=PEACH, flex_shrink="0"),
+            rx.vstack(rx.text(x.label, size="2", weight="medium", color="var(--gray-12)", line_height="1.3"), small(x.site), spacing="0", min_width="0"),
+            align="center", spacing="3", width="100%", padding="7px 8px", border_radius="8px", _hover={"background": "var(--gray-a3)"}),
+            href=x.url, is_external=True, underline="none", width="100%", title=x.url)
+    return rx.cond(S.links.length() > 0, block("Links", rx.grid(
+        rx.foreach(S.links, one), width="100%", gap="2px 12px", grid_template_columns="repeat(auto-fill, minmax(min(100%, 230px), 1fr))")))
+
+
+def add_text() -> rx.Component:
+    """More for its page in Notion, at the end."""
+    return rx.cond(
+        S.writing,
+        block("Add to its page", rx.text_area(value=S.more, on_change=S.set_more, rows="5", width="100%",
+                                              placeholder="Anything about it. A line that starts with - [ ] becomes a requirement to tick."),
+              rx.hstack(rx.button("Cancel", variant="soft", color_scheme="gray", on_click=S.toggle_writing), rx.spacer(),
+                        rx.button("Add", on_click=S.add_text, loading=S.busy), width="100%")),
+        rx.hstack(rx.button(rx.icon("plus", size=14), "Add to its page", variant="soft", color_scheme="gray", size="2", on_click=S.toggle_writing),
+                  rx.cond(S.o.url != "", rx.link(small("Rewrite it in Notion"), href=S.o.url, is_external=True)), spacing="4", align="center"))
+
+
+def edit_window() -> rx.Component:
+    """Everything about it, in one form."""
+    def text(title: str, name: str, **kw) -> rx.Component:
+        return rx.vstack(label(title), rx.input(value=S.e[name], on_change=lambda v: S.set_e(name, v), width="100%", **kw), spacing="1", width="100%",
+                         min_width="0")
+
+    def pick(title: str, name: str, options: dict) -> rx.Component:
+        return rx.vstack(label(title), rx.select.root(
+            rx.select.trigger(width="100%"),
+            rx.select.content(rx.select.item("Not said", value="none"), *[rx.select.item(t, value=k) for k, t in options.items()]),
+            value=rx.cond(S.e[name] == "", "none", S.e[name]), on_change=lambda v: S.set_e(name, v)), spacing="1", width="100%")
+
+    def two(*children) -> rx.Component:
+        return rx.grid(*children, columns=rx.breakpoints(initial="1", sm="2"), gap="12px", width="100%")
+    return rx.dialog.root(rx.dialog.content(
+        rx.el.datalist(rx.foreach(S.countries, lambda x: rx.el.option(value=x)), id="pa-countries"),
+        rx.el.datalist(rx.foreach(S.org_names, lambda x: rx.el.option(value=x)), id="pa-orgs"),
+        rx.dialog.title("Modify", size="5"),
+        rx.vstack(
+            text("Name", "name", size="3"),
+            two(text("Where", "org", list="pa-orgs"), pick("Kind", "category", CATEGORIES), text("Country", "place", list="pa-countries"), text("Pay", "pay"),
+                text("I want to send it by", "apply_by", type="date"), text("Official deadline", "deadline", type="date"),
+                text("Starts", "starts", type="date"), text("Its website", "link", placeholder="https://"),
+                pick("Fit", "fit", {"HIGH": "High", "MEDIUM": "Medium", "LOW": "Low"}),
+                pick("How hard to get in", "hard", {"EASY": "Easy", "MEDIUM": "Medium", "HARD": "Hard"})),
+            text("People, separated by commas", "people"),
+            rx.vstack(label("Notes"), rx.text_area(value=S.e["notes"], on_change=lambda v: S.set_e("notes", v), rows="3", width="100%"), spacing="1", width="100%"),
+            spacing="4", width="100%"),
+        rx.hstack(rx.dialog.close(rx.button("Cancel", variant="soft", color_scheme="gray")), rx.spacer(),
+                  rx.button("Save", on_click=S.save_edit, loading=S.busy), width="100%", padding_top="18px"),
+        max_width="600px", background=C["box"], on_open_auto_focus=rx.prevent_default), open=S.editing, on_open_change=S.set_editing)
 
 
 def written() -> rx.Component:
@@ -142,9 +208,9 @@ def decides() -> rx.Component:
 
 
 def opportunity() -> rx.Component:
-    left = rx.vstack(requirements(), facts(), written(), spacing="4", width="100%", min_width="0")
+    left = rx.vstack(requirements(), facts(), links(), written(), add_text(), spacing="4", width="100%", min_width="0")
     right = rx.vstack(when(), todo(), helpers(), decides(), happened(), before(), notes(), spacing="4", width="100%", min_width="0")
     return frame("network", head(), numbers(),
                  rx.grid(left, right, gap="var(--space-4)", width="100%", align_items="start",
                          grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", md="minmax(0, 3fr) minmax(0, 2fr)")),
-                 person_window(), org_window())
+                 person_window(), org_window(), edit_window())

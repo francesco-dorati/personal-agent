@@ -134,7 +134,8 @@ def opportunities(bundle: dict | None, today: dt.date | None = None, texts: dict
             "date": date.isoformat() if date else "", "date_label": day(date, today), "away": away(date, today),
             "yours": bool(mine), "missed": bool(to_send and deadline and deadline < today),
             "late": bool(to_send and date and date < today), "soon": bool(date and 0 <= (date - today).days <= DAYS),
-            "starts": starts.isoformat() if starts and starts > today else "",
+            "starts": starts.isoformat() if starts and starts > today else "", "starts_on": starts.isoformat() if starts else "",
+            "fit_raw": str(p.get("Fit") or ""), "hard_raw": str(p.get("Difficulty") or ""), "pay_raw": str(p.get("Gross Pay") or ""),
             "starts_label": f"{starts:%b %Y}" if starts and starts > today else "",
             "applied": day(_date(p.get("Applied On")), today), "applied_on": str((_date(p.get("Applied On")) or "")),
             "channel": str(p.get("Channel") or ""), "ended": str(p.get("Ended At") or ""),
@@ -314,6 +315,50 @@ def typed(value: str, left: bool) -> bool:
     """A date box reports every key: is this one a date to save? Half-typed years are not, and an
     empty box counts only once you've left it."""
     return left if not value else value >= "2000"
+
+
+# the form: its field, the property in Notion, and what it links to
+FIELDS = {"name": "Name", "category": "Category", "org": "Organizations", "place": "Country", "apply_by": "Apply By", "deadline": "Deadline",
+          "starts": "Start Date", "pay": "Gross Pay", "fit": "Fit", "hard": "Difficulty", "link": "Link", "people": "People", "notes": "Notes"}
+
+
+def form(o: dict) -> dict[str, str]:
+    """What the Modify form starts with."""
+    return {"name": o["name"], "category": o["category"], "org": o["org"], "place": o["place"], "apply_by": o["apply_by"], "deadline": o["deadline"],
+            "starts": o["starts_on"], "pay": o["pay_raw"], "fit": o["fit_raw"], "hard": o["hard_raw"], "link": o["link"], "people": o["people"],
+            "notes": o["notes"]}
+
+
+def edit(o: dict, new: dict[str, str], known: dict[str, list[str]]) -> tuple[list[dict], str]:
+    """(changes, what's wrong): only what's different from before. A new organization is added; a country
+    or a person has to be one you have (`known`: {org, place, people} → names)."""
+    old, props, out = form(o), {}, []
+    for key, value in new.items():
+        value = value.strip()
+        if key not in FIELDS or value == old[key].strip():
+            continue
+        if key == "name" and not value:
+            return [], "Give it a name"
+        if key in ("apply_by", "deadline", "starts") and value and not "2000" <= value < "2100":
+            return [], "One of the dates isn't complete"
+        if key == "link" and value and not value.startswith(("http://", "https://")):
+            value = "https://" + value
+        if key not in ("org", "place", "people"):
+            props[FIELDS[key]] = value or None
+            continue
+        links, mine = [], {n.lower(): n for n in known.get(key, [])}
+        for name in dict.fromkeys(x.strip() for x in value.split(",") if x.strip()):
+            if name.lower() in mine:
+                links.append(mine[name.lower()])
+            elif key == "org":
+                out.append({"operation": "CREATE", "database": "Organizations", "properties": {"Name": name, "Relationship": "TARGET"}})
+                links.append(f"${len(out)}")
+            else:
+                return [], f"{name} isn't in your {'Countries' if key == 'place' else 'People'} yet: add it there first"
+        props[FIELDS[key]] = links or None
+    if props:
+        out.append({"operation": "UPDATE", "database": "Opportunities", "item": o["id"], "properties": props})
+    return out, ""
 
 
 def new_task(title: str, due: str = "", opp: str = "", person: str = "") -> dict:

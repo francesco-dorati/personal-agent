@@ -84,6 +84,31 @@ class Pages(unittest.TestCase):
         self.assertEqual(page_text.read("")["sections"], [])
         self.assertEqual(page_text.read("S$2, then S$3 at A*B")["sections"][0]["text"], "S\\$2, then S\\$3 at A\\*B")
 
+    def test_links(self):
+        page = page_text.read(sample.network_texts()["sample-opp-1"]["text"])
+        self.assertEqual([x["label"] for x in page["links"]], ["Requirements", "Research plan", "who they are"])
+        plan = page["checks"][1]["items"][1]
+        self.assertEqual((plan["text"], plan["url"], plan["exact"]), ("Research plan", "https://example.org/tips", "Research plan tips"))
+        self.assertIn("[who they are](https://example.org/people)", page["sections"][0]["text"])
+        self.assertNotIn("https", page["sections"][0]["start"])
+        page = page_text.read("IELTS [[tips](https://b.org/t)]\n\nSee https://d.org/x.\n[link: https://e.org/y]")
+        self.assertEqual([(x["label"], x["url"]) for x in page["links"]],
+                         [("IELTS", "https://b.org/t"), ("See", "https://d.org/x"), ("e.org", "https://e.org/y")])
+
+    def test_modify_only_what_changed(self):
+        o = next(x for x in nd.opportunities(sample.network_bundle(TODAY), TODAY) if x["name"].startswith("MPhil Design"))
+        known = {"org": ["Northbridge University"], "place": ["Norway", "Italy"], "people": ["Sam Lee"]}
+        same = nd.form(o)
+        self.assertEqual(nd.edit(o, same, known), ([], ""))
+        changes, wrong = nd.edit(o, {**same, "place": "italy", "people": "sam lee", "fit": "", "link": "x.org",
+                                     "org": "Northbridge University, New Lab"}, known)
+        self.assertEqual(wrong, "")
+        self.assertEqual(changes[0]["properties"]["Name"], "New Lab")
+        self.assertEqual(changes[1]["properties"], {"Country": ["Italy"], "People": ["Sam Lee"], "Fit": None, "Link": "https://x.org",
+                                                    "Organizations": ["Northbridge University", "$1"]})
+        for bad in ({"name": " "}, {"place": "Atlantis"}, {"people": "Nobody"}, {"deadline": "0002-01-01"}):
+            self.assertTrue(nd.edit(o, {**same, **bad}, known)[1], bad)
+
     def test_the_card(self):
         o = nd.opportunities(sample.network_bundle(TODAY), TODAY, sample.network_texts())
         o = next(x for x in o if x["name"].startswith("MPhil Design"))

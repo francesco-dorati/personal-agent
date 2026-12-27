@@ -513,6 +513,12 @@ async def save_changes(changes: list[dict], reason: str, confirmed: bool = False
     return done
 
 
+async def tick_todo(item: str, database: str, text: str, done: bool) -> str:
+    """A box inside an item's page in Notion."""
+    return await _write("tick_todo", {"item": item, "database": database, "text": text, "done": done, "source": "me", **_id()},
+                        "The server refused it")
+
+
 async def remove_place(item: str, is_country: bool) -> str:
     """Your own removal: the server moves the place to Notion's trash (restorable for 30 days)."""
     return await _write("remove_place", {"place": item, "database": "Countries" if is_country else "Cities",

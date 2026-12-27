@@ -311,15 +311,15 @@ def network_texts() -> dict:
     """What the first application's page in Notion could say."""
     return {"sample-opp-1": {"edited": "", "text": """Topic: Soft materials and grippers
 Tuition Fees: none
-Requirements:
+Requirements [here](https://example.org/admission):
 - [x] A bachelor's degree
 - [ ] English certificate
 Documents:
 - [x] Transcripts
-- [ ] Research plan
+- [ ] Research plan [tips](https://example.org/tips)
 - [ ] Two referees
 ## Why
-Small group, and the workshop is open to students.
+Small group ([who they are](https://example.org/people)), and the workshop is open to students.
 """}}
 
 

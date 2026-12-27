@@ -178,12 +178,22 @@ class OrgGroup:
 class Fact:
     label: str = ""
     value: str = ""
+    url: str = ""
+
+
+@dataclasses.dataclass
+class Link:
+    label: str = ""
+    url: str = ""
+    site: str = ""
 
 
 @dataclasses.dataclass
 class Check:
     text: str = ""
     done: bool = False
+    url: str = ""
+    exact: str = ""                      # its words in Notion, to find it there
 
 
 @dataclasses.dataclass
@@ -198,6 +208,7 @@ class Part:
     text: str = ""
     long: bool = False
     start: str = ""
+    url: str = ""
 
 
 def _make(kind, d: dict, **extra):
@@ -241,6 +252,12 @@ class NetworkState(AppState):
     facts: list[Fact] = []
     checks: list[CheckList] = []
     parts: list[Part] = []
+    links: list[Link] = []
+    editing: bool = False                # the Modify form
+    e: dict[str, str] = {}
+    countries: list[str] = []
+    writing: bool = False                # the box that adds text to its page
+    more: str = ""
     open_parts: list[str] = []
     near: list[Person] = []
     before: list[Opp] = []
@@ -275,7 +292,8 @@ class NetworkState(AppState):
         """The Notion page of each open application: {id: {edited, text}}."""
         if self._bundle().get("sample"):
             return sample.network_texts()
-        return live.load_cache("network-pages") or {}
+        # (a text from a server that dropped the links is shown, and read again)
+        return {k: v if v.get("links") else {**v, "edited": ""} for k, v in (live.load_cache("network-pages") or {}).items()}
 
     @rx.event
     def load(self):
@@ -347,6 +365,7 @@ class NetworkState(AppState):
         self.facts = [Fact(**f) for f in more["page"]["facts"]]
         self.checks = [CheckList(title=c["title"], lines=[Check(**x) for x in c["items"]]) for c in more["page"]["checks"]]
         self.parts = [Part(**x) for x in more["page"]["sections"]]
+        self.links = [Link(**x) for x in more["page"]["links"]]
         self.near = [_make(Person, p, talks=[]) for p in more["people"]]
         self.before, self.before_sent = [_make(Opp, x) for x in more["before"]], sum(bool(x["applied_on"]) for x in more["before"])
         self.o_talks = [Talk(**t) for t in more["talks"]]
@@ -374,7 +393,8 @@ class NetworkState(AppState):
         """/network/<id> was opened."""
         item, bundle = str(self.router.page.params.get("opp", "") or ""), self._bundle()
         if item != self.o.id:
-            self.open_parts, self.new_task, self.new_due = [], "", ""
+            self.open_parts, self.new_task, self.new_due, self.more = [], "", "", ""
+            self.writing = self.editing = False
         self.person_open = self.org_open = False
         self.opp_open = self._show_opp(item, nd.opportunities(bundle, texts=self._texts()), bundle)
         return NetworkState.read_pages if self.opp_open else rx.redirect("/network")
@@ -409,7 +429,7 @@ class NetworkState(AppState):
             texts = live.load_cache("network-pages") or {}
             # Notion's times are whole minutes: a page edited just now is read again next time
             fresh = edited >= time.strftime("%Y-%m-%dT%H:%M", time.gmtime(time.time() - 180))
-            texts[item] = {"edited": "" if fresh else edited, "text": (page or {}).get("content") or ""}
+            texts[item] = {"edited": "" if fresh else edited, "text": (page or {}).get("content") or "", "links": bool((page or {}).get("links"))}
             live.save_cache("network-pages", texts)
             if item == first:
                 yield NetworkState.load
@@ -488,6 +508,113 @@ class NetworkState(AppState):
         except live.ServerError:
             pass
         return ""
+
+    @rx.event
+    def start_edit(self):
+        found = next((o for o in nd.opportunities(self._bundle()) if o["id"] == self.o.id), None)
+        if found:
+            hobbies = live.load_cache("hobbies") if live.configured() else None
+            self.countries = sorted(r.get("title") or "" for r in nd.rows(hobbies or sample.hobbies_bundle(), "Countries"))
+            self.e, self.editing = nd.form(found), True
+
+    @rx.event
+    def set_e(self, name: str, value: str):
+        self.e = {**self.e, name: "" if value == "none" else value}
+
+    @rx.event
+    def set_editing(self, value: bool):
+        self.editing = value
+
+    @rx.event(background=True)
+    async def save_edit(self):
+        async with self:
+            if self.busy:
+                return
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            found = next((o for o in nd.opportunities(self._bundle()) if o["id"] == self.o.id), None)
+            if found is None:
+                return
+            people = [r.get("title") or "" for r in nd.rows(self._bundle(), "People")]
+            changes, wrong = nd.edit(found, dict(self.e), {"org": list(self.org_names), "place": list(self.countries), "people": people})
+            if wrong:
+                yield toast.warning(wrong)
+                return
+            if not changes:
+                self.editing = False
+                return
+            self.busy = True
+        problem = await self._save(changes, f"Modified in the app: {found['name']}")
+        async with self:
+            self.busy, self.editing = False, bool(problem)
+        if problem:
+            yield toast.error(problem, title="Couldn't save it")
+        yield NetworkState.load
+
+    # ── its page in Notion ─────────────────────────────────────────────────
+
+    async def _reread(self, item: str) -> None:
+        """The page as it is now, after a change to it."""
+        try:
+            page = await live.fetch_item(item)
+        except live.ServerError:
+            return
+        texts = live.load_cache("network-pages") or {}
+        texts[item] = {"edited": "", "text": (page or {}).get("content") or "", "links": bool((page or {}).get("links"))}
+        live.save_cache("network-pages", texts)
+
+    @rx.event(background=True)
+    async def tick_box(self, exact: str, done: bool):
+        """A requirement: shown at once, put back if the server refuses."""
+        async with self:
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            item = self.o.id
+            self.checks = [dataclasses.replace(c, lines=[dataclasses.replace(x, done=done) if x.exact == exact else x for x in c.lines]) for c in self.checks]
+        try:
+            await live.tick_todo(item, "Opportunities", exact, done)
+        except live.ServerError as err:
+            text = str(err)
+            yield toast.error("Update the server on the Jetson first" if "has no `tick_todo`" in text or "Unknown tool" in text else text[:400],
+                              title="Couldn't tick it")
+        await self._reread(item)
+        yield NetworkState.load
+
+    @rx.event
+    def toggle_writing(self):
+        self.writing = not self.writing
+
+    @rx.event
+    def set_more(self, value: str):
+        self.more = value
+
+    @rx.event(background=True)
+    async def add_text(self):
+        """At the end of its page in Notion."""
+        async with self:
+            text = self.more.strip()
+            if self.busy or not text:
+                return
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            self.busy, item, name = True, self.o.id, self.o.name
+        problem = ""
+        try:
+            await live.save_changes([{"operation": "UPDATE", "database": "Opportunities", "item": item, "body": text}], f"Written in the app: {name}")
+        except live.ServerError as err:
+            problem = str(err)[:400]
+        if not problem:
+            await self._reread(item)
+        async with self:
+            self.busy = False
+            if not problem:
+                self.more, self.writing = "", False
+        if problem:
+            yield toast.error(problem, title="Couldn't add it")
+        yield NetworkState.load
 
     def _can_save(self) -> bool:
         return live.configured() and not self.sample
