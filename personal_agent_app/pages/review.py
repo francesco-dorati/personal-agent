@@ -124,6 +124,7 @@ def item(i: ReviewItem) -> rx.Component:
         rx.icon("triangle-alert", size=14, color=C["amber"], flex_shrink="0", margin_top="2px"),
         rx.text(w, size="1", color=C["amber"]), align="start", spacing="2"))
     buttons = rx.hstack(
+        rx.text("#" + i.n.to_string(), size="1", color="var(--gray-10)", white_space="nowrap", title="Its number in the Assistant Queue"),
         rx.button("Decline", size="1", variant="soft", color_scheme="gray", disabled=busy,
                   on_click=s.reject_some([i.n], "#" + i.n.to_string())),
         rx.button(rx.icon("check", size=14), "Approve", size="1", color_scheme="grass", loading=busy,
@@ -143,7 +144,7 @@ def item(i: ReviewItem) -> rx.Component:
         rx.cond(opened, rx.vstack(whole_page(i), rx.hstack(
             rx.cond(i.url != "", rx.link(rx.hstack(rx.icon("pencil", size=13), rx.text("Edit in Notion first", size="1"), spacing="1", align="center"),
                                          href=i.url, is_external=True, color="var(--gray-10)", underline="none", _hover={"color": "var(--gray-12)"})),
-            rx.spacer(), rx.text("#" + i.n.to_string(), size="1", color="var(--gray-9)"), width="100%", align="center"), spacing="3", width="100%")),
+            width="100%", align="center"), spacing="3", width="100%")),
         spacing="3", width="100%", padding="12px 14px", border_radius="10px", background="var(--gray-a2)",
         opacity=rx.cond(busy, "0.6", "1"))
 
@@ -179,6 +180,7 @@ def done_line(d: DoneItem) -> rx.Component:
         rx.icon("circle-check", size=14, color=C["green"]),
         rx.text(d.op + " " + d.db + ": " + d.name, size="2", color="var(--gray-11)", flex="1", min_width="0",
                 white_space="nowrap", overflow="hidden", text_overflow="ellipsis"),
+        rx.cond(d.n > 0, rx.text("#" + d.n.to_string(), size="1", color="var(--gray-9)", white_space="nowrap")),
         rx.text(d.when, size="1", color="var(--gray-9)", white_space="nowrap"),
         align="center", spacing="2", width="100%"),
         href=d.url, is_external=True, underline="none", width="100%", padding="5px 6px", border_radius="6px",
