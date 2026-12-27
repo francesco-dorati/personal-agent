@@ -202,7 +202,7 @@ def ahead(bundle: dict | None, today: dt.date | None = None, texts: dict | None 
         if o["date"] and o["date"] <= limit and not o["missed"]:
             verb = "Send" if o["stage"] == "to-apply" else "Decide on"
             items.append({"kind": "send", "id": o["id"], "title": f"{verb} {o['name']}", "date": o["date"], "when": o["date_label"],
-                          "about": "the day you chose" if o["yours"] else f"{o['round']} closes" if o["round"] else "official deadline", "away": o["away"], "late": o["late"]})
+                          "about": "the day you chose" if o["yours"] else f"{o['round']} closes" if o["round"] else "final deadline", "away": o["away"], "late": o["late"]})
     items.sort(key=lambda x: (x["date"] or "9999", x["kind"]))
     return {"items": items, "missed": [o for o in opps if o["missed"]],
             "undated": [o for o in opps if o["stage"] == "to-apply" and not o["apply_by"] and not o["missed"]]}
@@ -256,7 +256,7 @@ def road(opps: list[dict], today: dt.date | None = None, months: int = 12) -> li
     marks = []
     for o in opps:
         days = [("Your day", o["apply_by"])] if o["apply_by"] else []
-        days += [(x["label"], x["date"]) for x in o["rounds"]] or [("Deadline", o["deadline"])]
+        days += [(x["label"], x["date"]) for x in o["rounds"]] or [("Final deadline", o["deadline"])]
         days += [(f"{intake_name(k)} intake", d) for k, d in o["intakes"].items() if d and d not in {x for _, x in days}]
         if o["stage"] not in ("watching", "to-apply"):
             days = []

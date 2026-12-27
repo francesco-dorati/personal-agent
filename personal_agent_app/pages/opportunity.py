@@ -55,7 +55,7 @@ def numbers() -> rx.Component:
     return rx.grid(
         big("Your day", o.date_label, o.away, rx.cond(o.late, C["red"], rx.cond(o.soon, C["amber"], C["green"])), o.yours & (o.date != "")),
         big(o.round, o.date_label, o.away, rx.cond(o.soon, C["amber"], "var(--gray-12)"), o.round != ""),
-        big("Official deadline", o.deadline_label, rx.cond(o.missed, "passed", rx.cond(~o.yours, o.away, "")), rx.cond(o.missed, C["red"], "var(--gray-12)"),
+        big("Final deadline", o.deadline_label, rx.cond(o.missed, "passed", rx.cond(~o.yours, o.away, "")), rx.cond(o.missed, C["red"], "var(--gray-12)"),
             o.deadline != ""),
         big("Sent", o.applied, "", C["azure"], o.applied != ""),
         big("Ready", o.ready.to_string() + " of " + o.needed.to_string(), rx.cond(o.ready == o.needed, "everything", (o.needed - o.ready).to_string() + " missing"),
@@ -231,7 +231,7 @@ def edit_window() -> rx.Component:
         rx.vstack(
             text("Name", "name", size="3"),
             two(text("Where", "org", list="pa-orgs"), pick("Kind", "category", CATEGORIES), text("Country", "place", list="pa-countries"), text("Pay", "pay"),
-                text("I want to send it by", "apply_by", type="date"), text("Official deadline", "deadline", type="date"),
+                text("I want to send it by", "apply_by", type="date"), text("Final deadline", "deadline", type="date"),
                 text("Starts", "starts", type="date"), text("Its website", "link", placeholder="https://"),
                 pick("Priority", "priority", {k: t for k, t, *_ in PRIORITIES}),
                 pick("Fit", "fit", {"HIGH": "High", "MEDIUM": "Medium", "LOW": "Low"}),
@@ -248,7 +248,7 @@ def when() -> rx.Component:
     o = S.o
     return block("Where it is", stage_buttons(), priority_buttons(), rx.grid(
         rx.vstack(label("I want to send it by"), date_box(o.apply_by, o.id, lambda v, left: S.set_date("Apply By", v, left), width="100%"), spacing="1"),
-        rx.vstack(label("Official deadline"), date_box(o.deadline, o.id + "d", lambda v, left: S.set_date("Deadline", v, left), width="100%"), spacing="1"),
+        rx.vstack(label("Final deadline"), date_box(o.deadline, o.id + "d", lambda v, left: S.set_date("Deadline", v, left), width="100%"), spacing="1"),
         columns="2", gap="12px", width="100%"),
         rx.cond(o.pay != "", rx.vstack(label("Pay"), rx.text(o.pay, size="2"), spacing="1")))
 

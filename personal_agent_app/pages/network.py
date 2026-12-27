@@ -179,7 +179,7 @@ def by_when(o: Opp) -> rx.Component:
                    rx.cond(o.date != "", rx.cond(o.round != "", o.round + ": ", "") + o.date_label + ", " + o.away, rx.cond(o.applied != "", "Sent " + o.applied, "No date yet")))
     return rx.hstack(rx.icon(rx.cond(o.yours, "calendar-check", "calendar"), size=13, color=colour, flex_shrink="0"),
                      rx.text(text, size="1", weight="medium", color=colour), align="center", spacing="2",
-                     title=rx.cond(o.yours, "The day you chose", "Official deadline"))
+                     title=rx.cond(o.yours, "The day you chose", "Final deadline"))
 
 
 def progress(done, total, colour) -> rx.Component:
@@ -444,7 +444,7 @@ def form_window() -> rx.Component:
                         *[rx.select.item(t, value=k) for k, t in CATEGORIES.items()]), value=S.f_category,
                         on_change=lambda v: S.set_text("f_category", v)), spacing="1"),
                     field("Where", "f_org", S.f_org, placeholder="Organization", list="pa-orgs"),
-                    field("I want to send it by", "f_apply_by", S.f_apply_by, type="date"), field("Official deadline", "f_deadline", S.f_deadline, type="date"),
+                    field("I want to send it by", "f_apply_by", S.f_apply_by, type="date"), field("Final deadline", "f_deadline", S.f_deadline, type="date"),
                     columns="2", gap="12px", width="100%"),
             field("Link", "f_link", S.f_link, placeholder="https://"), field("Notes", "f_notes", S.f_notes, placeholder="Requirements, referees…"),
             spacing="3", width="100%"),
