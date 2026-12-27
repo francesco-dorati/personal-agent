@@ -99,11 +99,10 @@ def tasks(bundle: dict | None, today: dt.date) -> list[dict]:
 
 def _pages(saved: dict) -> dict:
     """What its page in Notion says is ready and what's missing (`texts`: {id: {edited, text}})."""
-    page = page_text.read(saved.get("text") or "")
+    page = page_text.summary(saved.get("text") or "")
     left = [re.sub(r"\s*\([^)]*\)", "", x) for x in page["missing"]]
     left = [x for i, x in enumerate(left) if not any(x != y and y.startswith(x) or x == y and j < i for j, y in enumerate(left))]
-    return {"ready": page["done"], "needed": page["total"], "missing_items": left,
-            "gist": next((x["start"] for x in page["sections"] if len(x["start"]) > 40), "")}
+    return {"ready": page["ready"], "needed": page["needed"], "missing_items": left, "gist": page["gist"]}
 
 
 def opportunities(bundle: dict | None, today: dt.date | None = None, texts: dict | None = None) -> list[dict]:
@@ -229,15 +228,49 @@ def past(opps: list[dict]) -> dict:
     return {"sent": len(sent), "answers": sum(map(answered, sent)), "offers": sum(map(offer, sent)), "ways": ways}
 
 
+def pages(bundle: dict | None) -> list[dict]:
+    """What the text of a page can name with @: {kind, id, name, url, sub}."""
+    out = []
+    for kind, name in (("person", "People"), ("org", "Organizations"), ("opp", "Opportunities")):
+        for r in rows(bundle, name):
+            p = _props(r)
+            sub = " · ".join(filter(None, [str(p.get("Title") or p.get("Relationship") or "").replace("-", " "),
+                                           ", ".join(map(short, _names(p.get("Organization"))))])) if kind == "person" else ""
+            out.append({"kind": kind, "id": _key(r), "name": r.get("title") or "", "sub": sub,
+                        "url": _url(r) or f"https://www.notion.so/{_key(r)}"})
+    return out
+
+
+def sections(bundle: dict | None, text: str) -> list[dict]:
+    """The sections of its page (page_text.sections); each line knows who or what it names: {kind, who, sub, initials}."""
+    known = pages(bundle)
+    by = {page_text.page_id(x["url"]): x for x in known}
+    out = page_text.sections(text)
+    for x in out:
+        x["edit"] = page_text.name_links(x["body"], known)
+        x["show"] = page_text._LINK.sub(lambda m: f"~~{m.group(1)}~~" if page_text.page_id(m.group(2)) in by else m.group(0), x["show"].replace("~", "\\~"))
+        for r in x["rows"]:
+            urls = [u for _, u in page_text._LINK.findall(r["raw"])]
+            named = next((by[i] for u in urls if (i := page_text.page_id(u)) in by), None)
+            r["url"] = next((u for u in urls if page_text.page_id(u) not in by), "" if urls else r["url"])
+            r.update({"kind": named["kind"], "who": named["id"], "sub": named["sub"], "initials": "".join(w[0] for w in named["name"].split()[:2]).upper()}
+                     if named else {"kind": "", "who": "", "sub": "", "initials": ""})
+            if x["shape"] != "links":
+                r["label"] = page_text.name_links(r["raw"], known)
+    return out
+
+
 def about(bundle: dict | None, o: dict, text: str, today: dt.date | None = None) -> dict:
-    """What its own page shows besides its fields: {page (page_text.read), people, before, talks}."""
+    """What its own page shows besides its fields: {sections, people, before, talks}."""
     today = today or dt.date.today()
     folks = [p for g in people(bundle, today) for p in g["people"]]
     direct = set(o["people"].split(", "))
-    close = [p for p in folks if p["name"] in direct or o["name"] in p["helps"]]
+    found = sections(bundle, text)
+    named = {r["who"] for x in found for r in x["rows"] if r["kind"] == "person"}       # they show in the text already
+    close = [p for p in folks if (p["name"] in direct or o["name"] in p["helps"]) and p["id"] not in named]
     talks = sorted(((_date(_props(i).get("Date")), i) for i in rows(bundle, "Interactions")
                     if o["name"] in _names(_props(i).get("Opportunities"))), key=lambda x: x[0] or dt.date.min, reverse=True)
-    return {"page": page_text.read(text), "people": close,
+    return {"sections": found, "people": close,
             "before": [x for x in opportunities(bundle, today) if x["id"] != o["id"] and set(x["orgs"]) & set(o["orgs"])],
             "talks": [{"title": i.get("title") or "Untitled", "when": day(d, today), "url": _url(i)} for d, i in talks]}
 
@@ -330,8 +363,8 @@ def form(o: dict) -> dict[str, str]:
 
 
 def edit(o: dict, new: dict[str, str], known: dict[str, list[str]]) -> tuple[list[dict], str]:
-    """(changes, what's wrong): only what's different from before. A new organization is added; a country
-    or a person has to be one you have (`known`: {org, place, people} → names)."""
+    """(changes, what's wrong): only what's different from before. Organizations and people you don't
+    have yet are added, and countries too if they exist (`known`: {org, place, people} → names)."""
     old, props, out = form(o), {}, []
     for key, value in new.items():
         value = value.strip()
@@ -350,15 +383,22 @@ def edit(o: dict, new: dict[str, str], known: dict[str, list[str]]) -> tuple[lis
         for name in dict.fromkeys(x.strip() for x in value.split(",") if x.strip()):
             if name.lower() in mine:
                 links.append(mine[name.lower()])
-            elif key == "org":
-                out.append({"operation": "CREATE", "database": "Organizations", "properties": {"Name": name, "Relationship": "TARGET"}})
-                links.append(f"${len(out)}")
+            elif key == "place" and not flag(name):
+                return [], f"{name}: no country is called that"
             else:
-                return [], f"{name} isn't in your {'Countries' if key == 'place' else 'People'} yet: add it there first"
+                database, extra = {"org": ("Organizations", {"Relationship": "TARGET"}), "place": ("Countries", {}), "people": ("People", {})}[key]
+                out.append({"operation": "CREATE", "database": database, "properties": {"Name": name, **extra}})
+                links.append(f"${len(out)}")
         props[FIELDS[key]] = links or None
     if props:
         out.append({"operation": "UPDATE", "database": "Opportunities", "item": o["id"], "properties": props})
     return out, ""
+
+
+def new_person(name: str, o: dict, linked: bool = True) -> dict:
+    """Someone to contact for an application: linked to where it is, and to it if your People have that property."""
+    props = {"Name": name.strip(), "Organization": o["orgs"][:1], "Opportunities": [o["id"]] if linked else []}
+    return {"operation": "CREATE", "database": "People", "properties": {k: v for k, v in props.items() if v}}
 
 
 def new_task(title: str, due: str = "", opp: str = "", person: str = "") -> dict:
@@ -384,4 +424,5 @@ def add(form: dict, orgs: list[str]) -> list[dict]:
     props = {"Name": form["name"].strip(), "Category": form.get("category", ""), "Status": "TO-APPLY",
              "Organizations": [link] if link else "", "Deadline": form.get("deadline", ""), "Apply By": form.get("apply_by", ""),
              "Link": form.get("link", "").strip(), "Notes": form.get("notes", "").strip()}
-    return [*out, {"operation": "CREATE", "database": "Opportunities", "properties": {k: v for k, v in props.items() if v}}]
+    return [*out, {"operation": "CREATE", "database": "Opportunities", "properties": {k: v for k, v in props.items() if v},
+                   "body": page_text.empty()}]

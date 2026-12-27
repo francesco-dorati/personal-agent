@@ -68,32 +68,65 @@ class Opportunities(unittest.TestCase):
 
 
 class Pages(unittest.TestCase):
-    def test_what_a_page_says(self):
-        page = page_text.read(sample.network_texts()["sample-opp-1"]["text"])
-        self.assertEqual([f["label"] for f in page["facts"]], ["Topic", "Tuition Fees"])
-        self.assertEqual((page["done"], page["total"]), (2, 5))
-        self.assertEqual([c["title"] for c in page["checks"]], ["Requirements", "Documents"])
-        self.assertEqual(page["sections"][0]["title"], "Why")
+    TEXT = sample.network_texts()["sample-opp-1"]["text"]
 
-    def test_text_that_was_only_pasted(self):
+    def by(self, text):
+        return {x["title"]: x for x in page_text.sections(text)}
+
+    def test_a_page_in_order(self):
+        text = page_text.organize(self.TEXT)
+        self.assertFalse(page_text.tidy(self.TEXT))
+        self.assertTrue(page_text.tidy(text) and page_text.tidy(""))
+        self.assertEqual(page_text.organize(text), text)
+        self.assertEqual(list(self.by(text)), ["What it is", "Why", "Requirements", "Documents", "People to contact", "Money", "Links"])
+        self.assertEqual([r["text"] for r in self.by(text)["Links"]["rows"]], ["Requirements", "Research plan: tips"])
+        self.assertEqual((page_text.summary(text)["ready"], page_text.summary(text)["needed"]), (2, 5))       # people don't count
+
+    def test_no_line_is_lost(self):
         long = "A sentence about how the committee reads what you send. " * 9
-        page = page_text.read(f"Materials (PDF):\na. Transcripts\nb. A letter\n\nSelection Stage\n{long}\nGroups\nA. Theory of things\n{long}")
-        self.assertEqual([s["title"] for s in page["sections"]], ["Materials (PDF)", "Selection Stage", "A. Theory of things"])
-        self.assertTrue(page["sections"][1]["long"])
-        self.assertIn("a. Transcripts\n\nb. A letter", page["sections"][0]["text"])
-        self.assertEqual(page_text.read("")["sections"], [])
-        self.assertEqual(page_text.read("S$2, then S$3 at A*B")["sections"][0]["text"], "S\\$2, then S\\$3 at A\\*B")
+        for text in (f"Materials (PDF):\na. Transcripts\nb. A letter\n\nSelection Stage\n{long}\nGroups\nA. Theory of things\n{long}",
+                     "Just a line\nhttps://a.org/x\n[link: https://e.org/y]", "- [ ] One (if the\nschool can)\n[image]\n## Odd\n- a\n  - b\n## Dates\nMay"):
+            out = page_text.organize(text)
+            self.assertTrue(page_text.tidy(out))
+            for word in text.replace("[link: ", "").replace("]", "").split():
+                if word not in ("-", "a.", "b.", "[", "##", "Materials", "Selection", "Stage") and not word.endswith(":"):
+                    self.assertIn(word.strip("[]"), out, text)
 
-    def test_links(self):
-        page = page_text.read(sample.network_texts()["sample-opp-1"]["text"])
-        self.assertEqual([x["label"] for x in page["links"]], ["Requirements", "Research plan", "who they are"])
-        plan = page["checks"][1]["items"][1]
-        self.assertEqual((plan["text"], plan["url"], plan["exact"]), ("Research plan", "https://example.org/tips", "Research plan tips"))
-        self.assertIn("[who they are](https://example.org/people)", page["sections"][0]["text"])
-        self.assertNotIn("https", page["sections"][0]["start"])
-        page = page_text.read("IELTS [[tips](https://b.org/t)]\n\nSee https://d.org/x.\n[link: https://e.org/y]")
-        self.assertEqual([(x["label"], x["url"]) for x in page["links"]],
-                         [("IELTS", "https://b.org/t"), ("See", "https://d.org/x"), ("e.org", "https://e.org/y")])
+    def test_prices_are_not_formulas(self):
+        self.assertEqual(self.by("## Why\nS$2, then S$3 at A*B")["Why"]["show"], "S\\$2, then S\\$3 at A\\*B")
+
+    def test_changes(self):
+        text = page_text.organize(self.TEXT)
+        at = {k: x["at"] for k, x in self.by(text).items()}
+        def rows(t, title):
+            return [r["raw"] for r in self.by(t)[title]["rows"]]
+        self.assertEqual(rows(page_text.add_row(text, at["Documents"], "Portfolio"), "Documents")[-1], "Portfolio")
+        self.assertEqual(rows(page_text.set_row(text, at["Documents"], 0, "Both transcripts"), "Documents")[0], "Both transcripts")
+        self.assertTrue(self.by(page_text.set_row(text, at["Documents"], 0, "x"))["Documents"]["rows"][0]["done"])
+        self.assertEqual(len(rows(page_text.set_row(text, at["Documents"], 0, " "), "Documents")), 2)
+        self.assertEqual(page_text.summary(page_text.tick(text, at["Documents"], 1, True))["ready"], 3)
+        links = page_text.set_row(text, at["Links"], 0, "What they want", "x.org/a b")
+        self.assertIn("- [What they want](https://x.org/a%20b)", links)
+        self.assertIn("- [The lab](https://lab.org)", page_text.add_row(text, at["Links"], "The lab https://lab.org"))
+        self.assertIn("- [lab.org](https://lab.org)", page_text.add_row(text, at["Links"], "https://lab.org"))
+        more = page_text.set_section(text, at["Why"], "Why", "New\n## My plan\n- [ ] a")
+        self.assertEqual(self.by(more)["Why"]["body"], "New")
+        self.assertEqual(self.by(more)["My plan"]["shape"], "todo")
+        self.assertNotIn("Why", self.by(page_text.drop_section(text, at["Why"])))
+        self.assertIn("Dates", self.by(page_text.add_section(text, "dates")))
+        self.assertEqual(page_text.add_section(text, "why"), text)
+        self.assertTrue(page_text.tidy(page_text.empty()))
+
+    def test_people_in_the_text(self):
+        known = [{"name": "Sam", "url": "https://www.notion.so/" + "a" * 32}, {"name": "Sam Lee", "url": "https://www.notion.so/" + "b" * 32}]
+        text = page_text.link_names("Ask @sam lee and @Sam, not me@Sam", known)
+        self.assertEqual(text, f"Ask [Sam Lee]({known[1]['url']}) and [Sam]({known[0]['url']}), not me@Sam")
+        self.assertEqual(page_text.name_links(text, known), "Ask @Sam Lee and @Sam, not me@Sam")
+        self.assertEqual(page_text.page_id("https://www.notion.so/me/Sam-Lee-" + "b" * 32 + "?pvs=4"), "b" * 32)
+        self.assertEqual(page_text.page_id("https://example.org/" + "b" * 32), "")
+        row = next(x for x in nd.sections(sample.network_bundle(TODAY), self.TEXT) if x["key"] == "people")["rows"][0]
+        self.assertEqual((row["kind"], row["who"], row["sub"], row["url"], row["label"]),
+                         ("person", "sample-per-1", "Researcher · Example Lab", "", "@Sam Lee: knows the group"))
 
     def test_modify_only_what_changed(self):
         o = next(x for x in nd.opportunities(sample.network_bundle(TODAY), TODAY) if x["name"].startswith("MPhil Design"))
@@ -106,7 +139,7 @@ class Pages(unittest.TestCase):
         self.assertEqual(changes[0]["properties"]["Name"], "New Lab")
         self.assertEqual(changes[1]["properties"], {"Country": ["Italy"], "People": ["Sam Lee"], "Fit": None, "Link": "https://x.org",
                                                     "Organizations": ["Northbridge University", "$1"]})
-        for bad in ({"name": " "}, {"place": "Atlantis"}, {"people": "Nobody"}, {"deadline": "0002-01-01"}):
+        for bad in ({"name": " "}, {"place": "Atlantis"}, {"deadline": "0002-01-01"}):
             self.assertTrue(nd.edit(o, {**same, **bad}, known)[1], bad)
 
     def test_the_card(self):

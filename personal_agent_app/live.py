@@ -513,9 +513,9 @@ async def save_changes(changes: list[dict], reason: str, confirmed: bool = False
     return done
 
 
-async def tick_todo(item: str, database: str, text: str, done: bool) -> str:
-    """A box inside an item's page in Notion."""
-    return await _write("tick_todo", {"item": item, "database": database, "text": text, "done": done, "source": "me", **_id()},
+async def write_page(item: str, database: str, content: str, was: str) -> str:
+    """The text of an item's page in Notion, as you edited it. `was`: the text you started from."""
+    return await _write("write_page", {"item": item, "database": database, "content": content, "was": was, "source": "me", **_id()},
                         "The server refused it")
 
 

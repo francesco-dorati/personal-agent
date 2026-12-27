@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import re
 import time
 
 import reflex as rx
 
-from . import live, network_data as nd, sample, toast
+from . import live, network_data as nd, page_text, sample, toast
+from .hobbies_data import _props
 from .state import AppState
 
 
@@ -175,40 +177,40 @@ class OrgGroup:
 
 
 @dataclasses.dataclass
-class Fact:
-    label: str = ""
-    value: str = ""
-    url: str = ""
-
-
-@dataclasses.dataclass
-class Link:
-    label: str = ""
-    url: str = ""
-    site: str = ""
-
-
-@dataclasses.dataclass
-class Check:
-    text: str = ""
+class Line:
+    """A line of a list in its page. `kind`, `who`: the person, organization or application it names."""
+    key: str = ""                        # "section:line", to find it again
+    tick: bool = False
     done: bool = False
-    url: str = ""
-    exact: str = ""                      # its words in Notion, to find it there
-
-
-@dataclasses.dataclass
-class CheckList:
-    title: str = ""
-    lines: list[Check] = dataclasses.field(default_factory=list)
-
-
-@dataclasses.dataclass
-class Part:
-    title: str = ""
     text: str = ""
+    label: str = ""                      # what you edit (its name, for a link)
+    url: str = ""
+    kind: str = ""
+    who: str = ""
+    sub: str = ""
+    initials: str = ""
+
+
+@dataclasses.dataclass
+class Section:
+    at: int = 0
+    key: str = ""
+    title: str = ""
+    shape: str = ""                      # text | list | todo | people | links
+    hint: str = ""
+    show: str = ""
+    edit: str = ""
     long: bool = False
     start: str = ""
-    url: str = ""
+    done: int = 0
+    total: int = 0
+    lines: list[Line] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class Name:
+    key: str = ""
+    title: str = ""
 
 
 def _make(kind, d: dict, **extra):
@@ -249,15 +251,22 @@ class NetworkState(AppState):
     opp_open: bool = False
     reading: bool = False                # its text is being fetched
     _reading_at: float = 0.0
-    facts: list[Fact] = []
-    checks: list[CheckList] = []
-    parts: list[Part] = []
-    links: list[Link] = []
+    sections: list[Section] = []
+    could_have: list[Name] = []          # sections it doesn't have
+    in_order: bool = True                # its page in Notion has the app's structure
+    names: list[str] = []                # who and what @ can name
+    line: str = ""                       # the line being edited, "section:line"
+    part: int = -1                       # the section being edited as text
+    p_title: str = ""
+    p_text: str = ""
+    writing: bool = False                # on its way to Notion
+    _want: str = ""                      # the text you made, until Notion has it
+    _want_for: str = ""
+    _undo: list[str] = []
+    can_undo: bool = False
     editing: bool = False                # the Modify form
     e: dict[str, str] = {}
     countries: list[str] = []
-    writing: bool = False                # the box that adds text to its page
-    more: str = ""
     open_parts: list[str] = []
     near: list[Person] = []
     before: list[Opp] = []
@@ -361,11 +370,9 @@ class NetworkState(AppState):
         self.o = _make(Opp, found)
         self.o_questions = found["questions"]
         texts = self._texts()
-        more = nd.about(bundle, found, (texts.get(item) or {}).get("text") or "", dt.date.today())
-        self.facts = [Fact(**f) for f in more["page"]["facts"]]
-        self.checks = [CheckList(title=c["title"], lines=[Check(**x) for x in c["items"]]) for c in more["page"]["checks"]]
-        self.parts = [Part(**x) for x in more["page"]["sections"]]
-        self.links = [Link(**x) for x in more["page"]["links"]]
+        more = nd.about(bundle, found, self._page_now(item), dt.date.today())
+        self._draw(more["sections"], self._page_now(item))
+        self.names = sorted({x["name"] for x in nd.pages(bundle) if x["name"]}, key=str.lower)
         self.near = [_make(Person, p, talks=[]) for p in more["people"]]
         self.before, self.before_sent = [_make(Opp, x) for x in more["before"]], sum(bool(x["applied_on"]) for x in more["before"])
         self.o_talks = [Talk(**t) for t in more["talks"]]
@@ -393,8 +400,8 @@ class NetworkState(AppState):
         """/network/<id> was opened."""
         item, bundle = str(self.router.page.params.get("opp", "") or ""), self._bundle()
         if item != self.o.id:
-            self.open_parts, self.new_task, self.new_due, self.more = [], "", "", ""
-            self.writing = self.editing = False
+            self.open_parts, self.new_task, self.new_due = [], "", ""
+            self.editing, self.line, self.part, self._undo, self.can_undo = False, "", -1, [], False
         self.person_open = self.org_open = False
         self.opp_open = self._show_opp(item, nd.opportunities(bundle, texts=self._texts()), bundle)
         return NetworkState.read_pages if self.opp_open else rx.redirect("/network")
@@ -564,56 +571,215 @@ class NetworkState(AppState):
         texts[item] = {"edited": "", "text": (page or {}).get("content") or "", "links": bool((page or {}).get("links"))}
         live.save_cache("network-pages", texts)
 
+    def _page_now(self, item: str) -> str:
+        """Its text: what you just wrote, or what Notion had."""
+        return self._want if self._want_for == item else (self._texts().get(item) or {}).get("text") or ""
+
+    def _draw(self, found: list[dict], text: str):
+        self.sections = [_make(Section, x, done=sum(r["done"] for r in x["rows"]), total=sum(r["tick"] for r in x["rows"]),
+                               lines=[_make(Line, r, key=f"{x['at']}:{r['at']}") for r in x["rows"]]) for x in found]
+        self.could_have, self.in_order = [Name(**x) for x in page_text.missing(text)], page_text.tidy(text)
+
+    def _set_page(self, text: str, keep: bool = True):
+        """Show the new text now; `write_page` takes it to Notion."""
+        item, before = self.o.id, self._page_now(self.o.id)
+        if text == before:
+            return None
+        if not self._can_save():
+            return toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+        if item not in self._texts():
+            return toast.warning("Its page hasn't been read yet: try again in a moment")
+        if self._want_for and self._want_for != item:
+            return toast.warning("Still saving the other page: try again in a moment")
+        if keep:
+            self._undo, self.can_undo = [*self._undo[-19:], before], True
+        self._want, self._want_for = text, item
+        self._draw(nd.sections(self._bundle(), text), text)
+        return NetworkState.write_page
+
     @rx.event(background=True)
-    async def tick_box(self, exact: str, done: bool):
-        """A requirement: shown at once, put back if the server refuses."""
+    async def write_page(self):
+        """What you changed, to Notion: one writer, that goes on until there's nothing new to write."""
         async with self:
-            if not self._can_save():
-                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+            if self.writing or not self._want_for:
                 return
-            item = self.o.id
-            self.checks = [dataclasses.replace(c, lines=[dataclasses.replace(x, done=done) if x.exact == exact else x for x in c.lines]) for c in self.checks]
-        try:
-            await live.tick_todo(item, "Opportunities", exact, done)
-        except live.ServerError as err:
-            text = str(err)
-            yield toast.error("Update the server on the Jetson first" if "has no `tick_todo`" in text or "Unknown tool" in text else text[:400],
-                              title="Couldn't tick it")
-        await self._reread(item)
+            self.writing, item = True, self._want_for
+        problem = ""
+        while not problem:
+            async with self:
+                saved = self._texts().get(item) or {}
+                text, was = self._want, saved.get("text") or ""
+                if text == was:
+                    break
+            if not saved.get("links"):
+                problem = "Update the server on the Jetson first"          # an old one drops the links: they'd be lost
+                break
+            try:
+                await live.write_page(item, "Opportunities", text, was)
+            except live.ServerError as err:
+                problem = str(err)
+                if "write_page" in problem and ("no `" in problem or "nknown tool" in problem):
+                    problem = "Update the server on the Jetson first"
+            if not await self._reread(item) and not problem:
+                problem = "It was saved, but the page couldn't be read again: refresh"
+            async with self:
+                if self._want == text:                                      # nothing new meanwhile: as Notion has it
+                    break
+        async with self:
+            if problem and self._want_for == item:
+                self._undo, self.can_undo = [], False
+                if self.p_text and self.part < 0:
+                    problem += " Your text is still in the box."
+                    self.part = next((x.at for x in self.sections if x.title == self.p_title), -1)
+            elif not problem and self.part < 0:
+                self.p_text = ""
+            self.writing, self._want, self._want_for = False, "", ""
+        if problem:
+            yield toast.error(problem[:400], title="Couldn't save the page")
         yield NetworkState.load
 
-    @rx.event
-    def toggle_writing(self):
-        self.writing = not self.writing
+    async def _reread(self, item: str) -> bool:
+        """The page as it is in Notion now."""
+        try:
+            page = await live.fetch_item(item)
+        except live.ServerError:
+            return False
+        texts = live.load_cache("network-pages") or {}
+        texts[item] = {"edited": "", "text": (page or {}).get("content") or "", "links": bool((page or {}).get("links"))}
+        live.save_cache("network-pages", texts)
+        return True
+
+    def _named(self, text: str) -> str:
+        return page_text.link_names(text, nd.pages(self._bundle()))
+
+    @staticmethod
+    def _place(key: str) -> tuple[int, int]:
+        at, _, row = key.partition(":")
+        return int(at), int(row)
 
     @rx.event
-    def set_more(self, value: str):
-        self.more = value
+    def undo(self):
+        if self._undo:
+            before, self._undo = self._undo[-1], self._undo[:-1]
+            self.can_undo, self.line, self.part = bool(self._undo), "", -1
+            return self._set_page(before, keep=False)
+
+    @rx.event
+    def put_in_order(self):
+        return self._set_page(page_text.organize(self._page_now(self.o.id)))
+
+    @rx.event
+    def tick_line(self, key: str, done: bool):
+        return self._set_page(page_text.tick(self._page_now(self.o.id), *self._place(key), done))
+
+    @rx.event
+    def edit_line(self, key: str):
+        self.line, self.part = key, -1
+
+    @rx.event
+    def save_line(self, key: str, form: dict):
+        self.line = ""
+        words = self._named(str(form.get("words") or ""))
+        return self._set_page(page_text.set_row(self._page_now(self.o.id), *self._place(key), words, str(form.get("url") or "")))
+
+    @rx.event
+    def remove_line(self, key: str):
+        self.line = ""
+        return self._set_page(page_text.set_row(self._page_now(self.o.id), *self._place(key), ""))
+
+    @rx.event
+    def add_line(self, at: int, form: dict):
+        words = str(form.get("words") or "").strip()
+        key = next((x.key for x in self.sections if x.at == at), "")
+        if key == "people" and not words.startswith("@") and "@" + words.lower() in {"@" + p["name"].lower() for p in nd.pages(self._bundle()) if p["kind"] == "person"}:
+            words = "@" + words                                             # someone you have
+        return self._set_page(page_text.add_row(self._page_now(self.o.id), at, self._named(words)))
+
+    @rx.event
+    def edit_part(self, at: int):
+        found = next((x for x in self.sections if x.at == at), None)
+        if found:
+            self.part, self.line, self.p_title, self.p_text = at, "", found.title, found.edit
+
+    @rx.event
+    def stop_editing(self):
+        self.part, self.line, self.p_text = -1, "", ""
+
+    @rx.event
+    def set_part(self, name: str, value: str):
+        if name in ("p_title", "p_text"):
+            setattr(self, name, value)
+
+    @rx.event
+    def name_in_part(self, name: str):
+        """Someone, added at the end of what you're writing."""
+        self.p_text = f"{self.p_text.rstrip(' ')}{' ' if self.p_text[-1:].strip() else ''}@{name} "
+
+    @rx.event
+    def save_part(self):
+        at, self.part = self.part, -1
+        out = self._set_page(page_text.set_section(self._page_now(self.o.id), at, self.p_title, self._named(self.p_text)))
+        if out is None:
+            self.p_text = ""
+        return out
+
+    @rx.event
+    def remove_part(self, at: int):
+        self.part, self.p_text = -1, ""
+        return self._set_page(page_text.drop_section(self._page_now(self.o.id), at))
+
+    @rx.event
+    def add_part(self, name: str):
+        """A section it doesn't have; a text opens to be written."""
+        before = {x.title for x in self.sections}
+        out = self._set_page(page_text.add_section(self._page_now(self.o.id), name))
+        new = next((x for x in self.sections if x.title not in before), None)
+        if new and new.shape == "text":
+            self.part, self.line, self.p_title, self.p_text = new.at, "", new.title, ""
+        return out
+
+    @rx.event
+    def add_own_part(self, form: dict):
+        return NetworkState.add_part(str(form.get("name") or "").strip()) if str(form.get("name") or "").strip() else None
+
+    @rx.event
+    def open_named(self, kind: str, item: str):
+        """Someone or something named in the text, here in the app."""
+        return self.open_person(item) if kind == "person" else self.open_org(item) if kind == "org" else self.open_opp(item)
+
+    @rx.event
+    def follow(self, label: str):
+        """A name inside a text: its link says who or what it is."""
+        ids = {page_text.page_id(u) for t, u in page_text._LINK.findall(self._page_now(self.o.id)) if t == label}
+        found = next((x for x in nd.pages(self._bundle()) if page_text.page_id(x["url"]) in ids), None)
+        return NetworkState.open_named(found["kind"], found["id"]) if found else None
 
     @rx.event(background=True)
-    async def add_text(self):
-        """At the end of its page in Notion."""
+    async def add_person(self, key: str):
+        """A name written in its page, into your People."""
         async with self:
-            text = self.more.strip()
-            if self.busy or not text:
+            line = next((r for x in self.sections for r in x.lines if r.key == key), None)
+            found = next((o for o in nd.opportunities(self._bundle()) if o["id"] == self.o.id), None)
+            if self.busy or line is None or found is None:
                 return
             if not self._can_save():
                 yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
-            self.busy, item, name = True, self.o.id, self.o.name
-        problem = ""
-        try:
-            await live.save_changes([{"operation": "UPDATE", "database": "Opportunities", "item": item, "body": text}], f"Written in the app: {name}")
-        except live.ServerError as err:
-            problem = str(err)[:400]
-        if not problem:
-            await self._reread(item)
+            self.busy, words = True, line.text
+            linked = any("Opportunities" in _props(r) for r in nd.rows(self._bundle(), "People"))
+            name = re.split(r"\s*(?:,|:|\(|\s[-–—·]\s)", words)[0].strip()
+        problem = await self._save([nd.new_person(name, found, linked)], f"To contact for {found['name']}")
         async with self:
             self.busy = False
-            if not problem:
-                self.more, self.writing = "", False
+            if not problem and self.o.id == found["id"]:
+                now = next((r for x in self.sections for r in x.lines if r.key == key and r.text == words), None)
+                step = self._set_page(page_text.set_row(self._page_now(self.o.id), *self._place(key), self._named("@" + words))) if now else None
         if problem:
-            yield toast.error(problem, title="Couldn't add it")
+            yield toast.error(problem, title="Couldn't add them")
+        else:
+            yield toast.success("Added to your People", title=name)
+            if step is not None:
+                yield step
         yield NetworkState.load
 
     def _can_save(self) -> bool:

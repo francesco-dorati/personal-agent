@@ -90,8 +90,18 @@ html.pa-mod .pa-key { opacity: 1; }
 }
 
 /* text from a Notion page */
-.pa-part { padding-bottom: 12px; border-bottom: 1px solid #3e3d3a; }
-.pa-part:last-child { padding-bottom: 0; border-bottom: none; }
+.pa-prose h3 { font-size: 14px; font-weight: 600; margin: 10px 0 4px; }
 .pa-prose p { margin: 0 0 8px; }
 .pa-prose ul, .pa-prose ol { margin: 0 0 8px; padding-left: 20px; }
 .pa-prose li p { margin: 0; }
+.pa-line { border-radius: 6px; }
+@media (hover: hover) {
+  .pa-quiet { opacity: 0; }
+  .pa-line:hover .pa-quiet, .pa-quiet:focus-visible { opacity: 1; }
+}
+.pa-add { flex: 1; min-width: 0; background: none; border: none; outline: none; padding: 6px 0; font: inherit; font-size: 14px; color: var(--gray-12); }
+.pa-add::placeholder { color: var(--gray-9); }
+.pa-add:focus { box-shadow: 0 1px 0 var(--gray-8); }
+@media (max-width: 768px) { .pa-add { font-size: 16px; } }
+.pa-name { color: #7fb2d9; font-weight: 500; cursor: pointer; }
+.pa-name:hover { text-decoration: underline; }

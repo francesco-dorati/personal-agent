@@ -318,8 +318,11 @@ Documents:
 - [x] Transcripts
 - [ ] Research plan [tips](https://example.org/tips)
 - [ ] Two referees
+## People to contact
+- [x] [Sam Lee](https://www.notion.so/sample-per-1): knows the group
+- [ ] The head of the workshop
 ## Why
-Small group ([who they are](https://example.org/people)), and the workshop is open to students.
+Small group ([who they are](https://example.org/people)), and the workshop is open to students. [Mia Novak](https://www.notion.so/sample-per-2) liked it there.
 """}}
 
 
