@@ -30,7 +30,9 @@ can be restored for 30 days.
   hand in Notion (logs have no inactive state); a check-in update is undone with `revert`.
 - **Page body.** A change can carry a `body` (Markdown: headings, lists, `- [ ]` to-dos,
   quotes, code, **bold**, links). On CREATE it becomes the content of the new page, on
-  UPDATE it is added at the end of the page (alone or with properties). `log_interaction`
+  UPDATE it is added at the end of the page (alone or with properties), or takes the place of the
+  page's text if its first line is `Replaces the page.` (delete that line in the row to only add):
+  the old text goes to Notion's trash, ticked boxes stay ticked, images and sub-pages stay. `log_interaction`
   and `log_conversation` take a `body` too. Images, tables and embeds are not supported.
 - **Editing before approving.** Every queue row is a page with a **Properties** section
   (one `Name: value` line per property) and a **Body** section. Change a value, add a

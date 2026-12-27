@@ -386,7 +386,8 @@ def _preview_lines(ws: Workspace, reg: Registry, db: Database, op: str, props: d
         lines.append(f"  {name}: {_show(ws, reg, prop, before.get(name)) + ' → ' if op != 'CREATE' else ''}{new}{mark}")
     if body:
         rows = body.splitlines()
-        where = "" if op == "CREATE" else " (added at the end of the page)"
+        takes_over = op != "CREATE" and bool(REPLACES.match(rows[0]))
+        where = "" if op == "CREATE" else " (REPLACES the text of the page)" if takes_over else " (added at the end of the page)"
         lines.append(f"  Body: {len(rows)} line(s){where}{'   ✎ edited by you' if body_edited else ''}")
         lines += [f"    | {line}" for line in rows[:6]]
         if len(rows) > 6:
@@ -403,9 +404,53 @@ def _reread(page_id: str) -> None:
     forget_text(page_id)
 
 
+# The first line of a body that takes the place of the page's text, instead of adding to it. It's a line
+# of the proposal itself, so the user sees it in the queue row, and can delete it there to only add.
+REPLACES = re.compile(r"^\W*replaces the (whole )?page\W*$", re.I)
+
+
+def _body_text(block: dict) -> str:
+    parts = (block.get(block.get("type", "")) or {}).get("rich_text") or []
+    return "".join(p.get("plain_text") or (p.get("text") or {}).get("content", "") for p in parts).strip()
+
+
+def _takes_over(blocks: list[dict] | None) -> tuple[bool, list[dict]]:
+    """(does it replace the page?, the blocks without that line)."""
+    if blocks and blocks[0].get("type") == "paragraph" and REPLACES.match(_body_text(blocks[0])):
+        return True, blocks[1:]
+    return False, blocks or []
+
+
+def _write_body(ws: Workspace, pid: str, blocks: list[dict]) -> str:
+    """Add the blocks to a page, or put them in the place of its text. Returns what was done. The new text
+    goes in before the old one goes to the trash; boxes already ticked stay ticked if their words are
+    the same; what a text can't hold (images, files, sub-pages) stays."""
+    from .page_edit import EDITABLE
+    replaces, new = _takes_over(blocks)
+    if not replaces or not new:
+        if new:
+            ws.api.append_blocks(pid, new)
+            _reread(pid)
+        return "added body"
+    old = ws.api.block_children(pid)
+    ticked = {_body_text(b).lower() for b in old if b["type"] == "to_do" and (b["to_do"] or {}).get("checked")}
+    for b in new:
+        if b["type"] == "to_do" and _body_text(b).lower() in ticked:
+            b["to_do"]["checked"] = True
+    try:
+        ws.api.append_blocks(pid, new)
+        for b in old:
+            if b["type"] in EDITABLE:
+                ws.api.delete_block(b["id"])
+    finally:
+        _reread(pid)
+    return "replaced the page's text"
+
+
 def _create_with_blocks(api: Any, data_source_id: str, properties: dict, blocks: list[dict] | None) -> dict:
     """Create a row with its content (the first 100 blocks go with the page, the rest are appended)."""
-    page = api.create_page(data_source_id, properties, children=(blocks or [])[:100])
+    blocks = _takes_over(blocks)[1]
+    page = api.create_page(data_source_id, properties, children=blocks[:100])
     if blocks and len(blocks) > 100:
         api.append_blocks(page["id"], blocks[100:])
     return page
@@ -745,8 +790,7 @@ def _write_now(ws: Workspace, prepared: list[dict], reason: str, source: str, ac
                 if props:
                     ws.api.update_page(pid, props)
                 if p["body_blocks"]:
-                    ws.api.append_blocks(pid, p["body_blocks"])
-                    _reread(pid)
+                    _write_body(ws, pid, p["body_blocks"])
                 item, what = p["item"], "updated " + (", ".join(p["props"]) or "the body")
                 lines.append(f"applied · {p['op'].lower()} {db.name}: {p['title']}")
             done.append((p, item, what))
@@ -1069,6 +1113,7 @@ def _apply_one(ws: Workspace, reg: Registry, qdb: Database, r: dict, refmap: dic
     if r["op"] == "CREATE":
         if dry_run:
             return f"#{r['num']} would create {db.name}: {title}{note}"
+        blocks = _takes_over(blocks)[1]
         page = ws.api.create_page(db.data_source_id, notion_props, children=blocks[:100])
         pid = norm_id(page["id"])
         warn = skipped
@@ -1109,17 +1154,16 @@ def _apply_one(ws: Workspace, reg: Registry, qdb: Database, r: dict, refmap: dic
     if added and r["op"] == "UPDATE":                       # properties the user added: remember their old values for revert
         snapshot = {"edited": (r["before"] or {}).get("edited", ""), "values": {**before, **added}}
         ws.api.update_page(r["page_id"], {"Before": {"rich_text": _rt(json.dumps(snapshot, ensure_ascii=False))}})
-    warn = skipped
+    warn, did = skipped, "added body"
     if notion_props:
         ws.api.update_page(pid, notion_props)
     if blocks:
         try:
-            ws.api.append_blocks(pid, blocks)
-            _reread(pid)
+            did = _write_body(ws, pid, blocks)
         except NotionError as err:
-            warn += f" ⚠ the properties were updated but the body was not added ({err}): add it by hand."
-    what = "updated " + ", ".join(props) if props else "added body"
-    _finish(ws, qdb, r, "APPLIED", what + (" and added body" if blocks and props else "") + note + warn)
+            warn += f" ⚠ the body was not written completely ({err}): check the page."
+    what = "updated " + ", ".join(props) if props else did
+    _finish(ws, qdb, r, "APPLIED", what + (f" and {did}" if blocks and props else "") + note + warn)
     if note:
         _sync_preview(ws, reg, db, r, eff)
     return f"#{r['num']} applied · {r['op'].lower()} {db.name}: {title}{note}{warn}"

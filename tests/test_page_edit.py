@@ -1,8 +1,9 @@
 """write_page: the text of an item's page, edited by the user in an app."""
+import re
 import unittest
 
 import test_proposals as tp
-from personal_agent import blocks, bodies, page_edit
+from personal_agent import blocks, bodies, page_edit, proposals
 
 PLACES = "c7" * 16
 TEXT = """## Documents
@@ -83,6 +84,28 @@ class WritePage(unittest.TestCase):
     def test_only_the_user(self):
         with self.assertRaises(Exception):
             page_edit.write_page(self.ws, self.pid, "Opportunities", "x", self.text(), source="assistant")
+
+    def test_a_proposal_can_replace_the_page(self):
+        self.ws.api.blocks[self.pid].insert(1, {"id": "img", "type": "image", "image": {}, "has_children": False})
+        blocks_ = bodies.markdown_to_blocks("Replaces the page.\n\n## Documents\n- [ ] Transcripts\n- [ ] CV")
+        self.assertIn("replaced", proposals._write_body(self.ws, self.pid, blocks_))
+        self.assertEqual(self.text(), "[image]\n## Documents\n- [x] Transcripts\n- [ ] CV")
+        proposals._write_body(self.ws, self.pid, bodies.markdown_to_blocks("One more"))
+        self.assertTrue(self.text().endswith("- [ ] CV\nOne more"))
+
+    def test_an_empty_replacement_removes_nothing(self):
+        was = self.text()
+        proposals._write_body(self.ws, self.pid, bodies.markdown_to_blocks("Replaces the page."))
+        self.assertEqual(self.text(), was)
+
+    def test_through_the_queue(self):
+        change = {"operation": "UPDATE", "database": "Opportunities", "item": self.pid, "body": "Replaces the page.\n\nOnly this"}
+        out = proposals.propose(self.ws, [change], "test")
+        self.assertIn("REPLACES the text", out)
+        num = int(re.search(r"#(\d+)", out).group(1))
+        proposals.approve(self.ws, [num], approved_by="yes")
+        self.assertIn("applied", proposals.apply(self.ws, [num]))
+        self.assertEqual(self.text(), "Only this")
 
 
 if __name__ == "__main__":

@@ -255,7 +255,8 @@ def propose(
         "relations take names or IDs; dates take YYYY-MM-DD, 'YYYY-MM-DD HH:MM' (user's time zone), now, today, "
         "yesterday. In a batch, refer to the Nth new item as '$N', e.g. {\"Habit\": \"$1\"}. A log row's Name is "
         "taken from the habit it links if omitted. body?: Markdown for the page content (CREATE: the new page's body; "
-        "UPDATE: added at the end of the page, alone or with properties): headings, lists, - [ ] to-dos, quotes, "
+        "UPDATE: added at the end of the page, alone or with properties; to replace what the page says instead of adding to it, make "
+        "'Replaces the page.' the first line, followed by an empty one): headings, lists, - [ ] to-dos, quotes, "
         "code, **bold**, [links](url)."))],
     reason: Annotated[str, Field(description="Why, with the evidence: quote the user's words or the email.")],
     source: Annotated[str, Field(description='"me" if the user dictated it, "assistant" if you inferred it, '
