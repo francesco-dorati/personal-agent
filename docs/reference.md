@@ -13,6 +13,8 @@ exceptions are the user's own actions in an app: `unlog_habit` (un-ticking a day
 `remove_place` (removing a city or a country) and `remove_opportunity`. They move the item to Notion's trash, where it
 can be restored for 30 days.
 
+- The page of an opportunity has one shape (headings, their order, what a line looks like): a proposed text that
+  doesn't follow it is refused, with the shape in the answer. Your own edits are never checked. To change it: `page_shape.py`.
 - `propose` checks the change against the schema: unknown properties and select
   options are refused (options are never created), relations resolve by name or ID,
   dates are stored in your time zone, duplicates are blocked in collections and

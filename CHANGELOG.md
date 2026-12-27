@@ -9,6 +9,9 @@ Structure and behaviour changes that existing users need to apply.
 - `propose` needs a `summary`: what the agent changed, in fewer than 20 words. It opens the row's Reason /
   Evidence ("What changes: …"). New tool for apps: `change`, a waiting change as its page before and after.
 - A proposal can replace the text of a page: a `body` that starts with the line `Replaces the page.`
+- The page of an opportunity has one shape: `propose` refuses an agent's text with other headings, repeated or
+  empty sections, long lines, or a new opportunity without its main properties, and answers with the shape
+  (`page_shape.py`; the guide shows it too). What the user writes is never checked.
 - New tool for apps: `remove_opportunity`, when the user deletes one: to Notion's trash.
 - Optional, for the app's Opportunities page: add a select property **Priority** to Opportunities, with the
   options FIRST, SECOND and BACKUP. The page then groups what to apply to by it.

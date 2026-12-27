@@ -23,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import books, calllog, domain, films, habits, letterboxd, page_edit, places, proposals, review as review_mod, sleep, todos, tools, workouts
+from . import books, calllog, domain, films, habits, letterboxd, page_edit, page_shape, places, proposals, review as review_mod, sleep, todos, tools, workouts
 from .config import load_settings
 from .guide import guide_text
 from .once import once
@@ -272,7 +272,8 @@ def propose(
     the change is applied. Everything is validated first (properties, options,
     relations, duplicates, one check-in per day) and a bad change rejects the whole
     proposal. Show the user the returned preview and ask. Never delete: use
-    SET-INACTIVE.
+    SET-INACTIVE. The page of an opportunity has one shape (the guide shows it):
+    a text that doesn't follow it is refused.
 
     The user can edit the proposal before approving it: every value, an extra
     'Property: value' line, and the body, directly in the queue row's page in
@@ -284,7 +285,9 @@ def propose(
     Example: propose([{"operation": "CREATE", "database": "Habits Log",
     "properties": {"Habit": "Learn Mandarin", "Date": "now", "Value": 1}}],
     reason="User: 'did my Mandarin lesson'", summary="Logs today's Mandarin lesson")."""
-    return proposals.propose(_workspace(), changes, reason, source, dry_run=dry_run, summary=summary)
+    ws = _workspace()
+    page_shape.check(ws, changes)
+    return proposals.propose(ws, changes, reason, source, dry_run=dry_run, summary=summary)
 
 
 @mcp.tool(annotations=READ_ONLY)
