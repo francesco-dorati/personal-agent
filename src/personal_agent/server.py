@@ -259,6 +259,10 @@ def propose(
         "'Replaces the page.' the first line, followed by an empty one): headings, lists, - [ ] to-dos, quotes, "
         "code, **bold**, [links](url)."))],
     reason: Annotated[str, Field(description="Why, with the evidence: quote the user's words or the email.")],
+    summary: Annotated[str, Field(description=(
+        "What you changed, in your own words and fewer than 20 of them, for the user who reviews it. Not their request: "
+        "the result, and where it comes from. E.g. 'Rewrote 3 MPhil pages with this year's dates from the official sites', "
+        "'Added 4 PhDs that weren't in your list'. If one batch does different things, make one proposal for each."))],
     source: Annotated[str, Field(description='"me" if the user dictated it, "assistant" if you inferred it, '
                                              '"import" if it came from an email or document.')] = "assistant",
     dry_run: Annotated[bool, Field(description="Validate and show the preview without creating queue rows.")] = False,
@@ -279,8 +283,8 @@ def propose(
 
     Example: propose([{"operation": "CREATE", "database": "Habits Log",
     "properties": {"Habit": "Learn Mandarin", "Date": "now", "Value": 1}}],
-    reason="User: 'did my Mandarin lesson'")."""
-    return proposals.propose(_workspace(), changes, reason, source, dry_run=dry_run)
+    reason="User: 'did my Mandarin lesson'", summary="Logs today's Mandarin lesson")."""
+    return proposals.propose(_workspace(), changes, reason, source, dry_run=dry_run, summary=summary)
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -441,6 +445,17 @@ def save_book(
     The same change, written at once."""
     return once(request_id, lambda: books.propose_book(_workspace(), isbn or "", book or "", page, status or "",
                                                        verdict or "", date or "", False, reason or "", save=True))
+
+
+@mcp.tool(annotations=READ_ONLY)
+@_safe
+@_logged
+def change(
+    id: Annotated[int, Field(description="The queue number, like 12.")],
+) -> str:
+    """For apps, not for conversation: one waiting change as the whole page it's about, before
+    and after (JSON), with the user's edits. Prefer `queue` when talking with the user."""
+    return proposals.change(_workspace(), id)
 
 
 @mcp.tool(annotations=WRITES)

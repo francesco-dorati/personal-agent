@@ -6,6 +6,8 @@ Structure and behaviour changes that existing users need to apply.
 
 - Page content keeps its links, as Markdown (`Fees [here](https://…)`); before, only the word was
   left. New tool for apps: `tick_todo`, a box inside an item's page. Nothing to change in Notion.
+- `propose` needs a `summary`: what the agent changed, in fewer than 20 words. It opens the row's Reason /
+  Evidence ("What changes: …"). New tool for apps: `change`, a waiting change as its page before and after.
 - A proposal can replace the text of a page: a `body` that starts with the line `Replaces the page.`
 - New tool for apps: `write_page`, the user's own edits to the text of an item's page, line by line.
 - Optional, for the app's Opportunities page: add a date property **Apply By** to Opportunities,

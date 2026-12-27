@@ -72,13 +72,14 @@ Tests: `uv run python -m unittest discover -s tests -v` (offline, fake Notion).
 | `person` | A person by name, tolerating typos; asks when ambiguous | `person("Alesandro")` → Alessandro |
 | `agenda` | Everything dated in a period, by day, plus overdue items | `agenda("today", "+7d")` |
 | `guide` | The agent guide (`AGENT.md`) with this installation's settings | `guide()` |
-| `propose` | Validates changes (with an optional `body`) and writes them as PENDING rows in the Assistant Queue. Changes nothing else | `propose([{"operation": "CREATE", "database": "Habits Log", "properties": {"Habit": "Learn Mandarin", "Date": "now"}}], reason="…")` |
+| `propose` | Validates changes (with an optional `body`) and writes them as PENDING rows in the Assistant Queue. Changes nothing else | `propose([{"operation": "CREATE", "database": "Habits Log", "properties": {"Habit": "Learn Mandarin", "Date": "now"}}], reason="…", summary="Logs today's Mandarin lesson")` |
 | `queue` | The Assistant Queue with previews and outcomes | `queue()`, `queue("APPLIED")` |
 | `approve` / `reject` | Decide pending rows (approve needs the user's own words) | `approve([12], approved_by="yes")` |
 | `apply` | Performs APPROVED rows and records the result on each | `apply()`, `apply([12], dry_run=True)` |
 | `revert` | Proposes the inverse of an applied change | `revert(12)` |
 | `log_habit` | Writes a Habits Log row per habit at once (direct log; warns if paused or already logged) | `log_habit("Learn Mandarin")` |
 | `unlog_habit` | For apps: the user un-ticks a day, and that habit's log for the day (the latest, if several) moves to Notion's trash, restorable for 30 days. Only with source "me" | `unlog_habit("Learn Mandarin", date="2026-12-18")` |
+| `change` | For apps: one waiting change as the whole page it is about, before and after, as JSON | `change(12)` |
 | `save` | For apps: a change the user just made and saved in a form, written at once, with its history in the Assistant Queue. Refuses Context changes and those that need explicit confirmation | `save([{"operation": "UPDATE", ...}], reason="Edited in the app")` |
 | `save_book` | For apps: the same as `propose_book`, saved at once | `save_book(book="Siddhartha", page=95)` |
 | `write_page` | For apps: the user edits the text of an item's page. Only the lines that differ are written; what is taken away goes to Notion's trash; refused if the page changed since `was`, or if it would remove an image, a file or a sub-page. Only with source "me" | `write_page("OPP-3", "Opportunities", "## Why…", "…")` |

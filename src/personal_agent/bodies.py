@@ -161,13 +161,20 @@ def markdown_to_blocks(md: str) -> list[dict]:
 
 
 # -- blocks → plain text (previews, comparisons) ---------------------------------------------
-def plain(blocks: list[dict], depth: int = 0) -> str:
+def _part(p: dict, links: bool) -> str:
+    text = p.get("text") or {}
+    content, url = text.get("content", ""), (text.get("link") or {}).get("url")
+    return f"[{content}]({url})" if links and url and content.strip() and content != url else content
+
+
+def plain(blocks: list[dict], depth: int = 0, links: bool = False) -> str:
+    """The blocks as Markdown-like text; with `links`, those keep their address."""
     out: list[str] = []
     number = 0
     for b in blocks:
         kind = b["type"]
         data = b.get(kind) or {}
-        text = "".join(p.get("text", {}).get("content", "") for p in data.get("rich_text") or [])
+        text = "".join(_part(p, links) for p in data.get("rich_text") or [])
         number = number + 1 if kind == "numbered_list_item" else 0
         pad = "  " * depth
         if kind.startswith("heading_"):
@@ -187,8 +194,8 @@ def plain(blocks: list[dict], depth: int = 0) -> str:
         else:
             out.append(pad + text)
         if data.get("children"):
-            out.append(plain(data["children"], depth + 1))
-    return "\n".join(out).strip()
+            out.append(plain(data["children"], depth + 1, links))
+    return "\n".join(out) if depth else "\n".join(out).strip()
 
 
 # -- Notion blocks (as read) → blocks (as written) ---------------------------------------------

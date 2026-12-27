@@ -421,6 +421,13 @@ def _takes_over(blocks: list[dict] | None) -> tuple[bool, list[dict]]:
     return False, blocks or []
 
 
+def _keep_ticks(new: list[dict], ticked: set[str]) -> None:
+    """Boxes that were ticked stay ticked, if their words are the same."""
+    for b in new:
+        if b["type"] == "to_do" and _body_text(b).lower() in ticked:
+            b["to_do"]["checked"] = True
+
+
 def _write_body(ws: Workspace, pid: str, blocks: list[dict]) -> str:
     """Add the blocks to a page, or put them in the place of its text. Returns what was done. The new text
     goes in before the old one goes to the trash; boxes already ticked stay ticked if their words are
@@ -434,9 +441,7 @@ def _write_body(ws: Workspace, pid: str, blocks: list[dict]) -> str:
         return "added body"
     old = ws.api.block_children(pid)
     ticked = {_body_text(b).lower() for b in old if b["type"] == "to_do" and (b["to_do"] or {}).get("checked")}
-    for b in new:
-        if b["type"] == "to_do" and _body_text(b).lower() in ticked:
-            b["to_do"]["checked"] = True
+    _keep_ticks(new, ticked)
     try:
         ws.api.append_blocks(pid, new)
         for b in old:
@@ -673,6 +678,21 @@ def _prepare(ws: Workspace, reg: Registry, n: int, change: Any, source: str, tot
         raise QueryError(where + str(err)) from err
 
 
+SUMMARY = re.compile(r"^What changes: (.+)$", re.M)
+SUMMARY_WORDS = 20
+
+
+def _with_summary(reason: str, summary: str) -> str:
+    """The reason, under what the agent says it changed (its own words, in a line)."""
+    line = " ".join((summary or "").split())
+    if not line:
+        return reason
+    words = len(line.split())
+    if words >= SUMMARY_WORDS:
+        raise QueryError(f"`summary` has {words} words: say what changes in fewer than {SUMMARY_WORDS}.")
+    return f"What changes: {line}\n{(reason or '').strip()}" if (reason or "").strip() else reason
+
+
 def _validate(ws: Workspace, changes: list[dict], reason: str, source: str) -> list[dict]:
     """Check every change against the schema (all or nothing) and return them prepared."""
     if not isinstance(changes, list) or not changes:
@@ -742,8 +762,9 @@ def _enqueue(ws: Workspace, prepared: list[dict], reason: str, source: str, prop
 
 
 def propose(ws: Workspace, changes: list[dict], reason: str, source: str = "assistant",
-            proposed_by: str | None = None, dry_run: bool = False) -> str:
+            proposed_by: str | None = None, dry_run: bool = False, summary: str = "") -> str:
     """Validate changes and put them in the Assistant Queue as PENDING. Changes nothing else."""
+    reason = _with_summary(reason, summary)
     prepared = _validate(ws, changes, reason, source)
     if dry_run:
         return _dry_run(prepared, "proposed")
@@ -993,6 +1014,61 @@ def queue(ws: Workspace, status: str = "PENDING", batch: str | None = None, limi
             out.append(f"    ↳ {tail}")
         out.append("")
     return "\n".join(out).rstrip()
+
+
+def change(ws: Workspace, id: int | str) -> str:
+    """One waiting change as the page it's about, before and after, as JSON: {n, op, database, title, summary,
+    properties: [{name, value, before, changed, edited}], text_before, text_after, replaces, warnings}. With
+    the user's edits in the row. For an app to show exactly what approving it would do."""
+    from .tools import _content
+    reg = ws.registry()
+    r = _fetch_rows(ws, _queue_db(ws), ids=[id])[0]
+    db = reg.database_by_id(r["ds"])
+    if db is None:
+        raise QueryError(f"#{r['num']} doesn't say which database it changes.")
+    if r["status"] not in ("PENDING", "APPROVED"):
+        raise QueryError(f"#{r['num']} is {r['status']}: there's nothing left to decide.")
+    warnings: list[str] = []
+    try:
+        eff = _effective(ws, reg, r)
+    except EditError as err:
+        warnings.append(f"the user's edit in the row cannot be applied: {err}")
+        original = r["payload"].get("body") or ""
+        eff = {"props": dict(r["payload"].get("props") or {}), "edited": [], "body": bodies.markdown_to_blocks(original), "body_edited": False}
+    props, page, now, text = eff["props"], None, {}, ""
+    found = HEX_RE.search(r["item"]) if r["op"] != "CREATE" else None
+    if found:
+        page = ws.api.page(found.group(0))
+        now = {n: v for n, v in _page_values(page, [p.name for p in db.properties]).items() if v not in (None, "", [], False)}
+        text = _content(ws, norm_id(page["id"]), page.get("last_edited_time", ""))
+        was = (r["before"] or {}).get("values") or {}
+        moved = [k for k in props if k in was and not _same(now.get(k), was[k])]
+        if moved:
+            warnings.append(f"{', '.join(moved)} changed in Notion since this was proposed, so it can't be applied: ask for it again")
+    shown = []
+    for prop in db.properties:
+        if prop.name not in props and prop.name not in now:
+            continue
+        old, new = now.get(prop.name), props.get(prop.name, now.get(prop.name))
+        is_new = prop.name in props and not (_same(old, new) or (old in (None, "", []) and new in (None, "", [])))
+        shown.append({"name": prop.name, "type": prop.type, "value": "" if new in (None, "", []) else _show(ws, reg, prop, new),
+                      "before": "" if old in (None, "", []) else _show(ws, reg, prop, old), "changed": is_new,
+                      "edited": prop.name in eff["edited"]})
+    replaces, new_blocks = _takes_over(eff["body"])
+    replaces = replaces and bool(new_blocks) and r["op"] != "CREATE"
+    if replaces:
+        ticked = {re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", m).strip().lower() for m in re.findall(r"^\s*- \[x\] (.*)$", text, re.M)}
+        _keep_ticks(new_blocks, ticked)
+    added = bodies.plain(new_blocks, links=True) if new_blocks else ""
+    after = added if replaces else "\n".join(x for x in (text, added) if x)
+    guard = _guard(db, props)
+    if guard:
+        warnings.append("needs the user's explicit confirmation: " + "; ".join(guard))
+    warnings += [x.strip().lstrip("⚠ ") for x in r["preview"].splitlines() if x.strip().startswith("⚠") and "explicit confirmation" not in x]
+    summary = SUMMARY.match(r["reason"])
+    return json.dumps({"n": r["num"], "op": r["op"], "database": db.name, "title": r["name"].partition(": ")[2] or r["name"],
+                       "summary": summary.group(1).strip() if summary else "", "properties": shown, "text_before": text, "text_after": after,
+                       "replaces": replaces, "body_edited": eff["body_edited"], "warnings": warnings}, ensure_ascii=False)
 
 
 # -- deciding ----------------------------------------------------------------------------
