@@ -84,6 +84,19 @@ class Opportunities(unittest.TestCase):
         self.assertEqual([o["name"] for o in nd.for_intake(opps, "none", today)], ["unknown"])
         self.assertEqual(len(nd.for_intake(opps, "", today)), 5)
 
+    def test_the_window_of_a_task(self):
+        new = {"title": "Ask for a letter", "due": "", "importance": "HIGH", "waiting": False, "opps": ["a", "b"], "people": []}
+        made, wrong = nd.task_change(new, notes="By email")
+        self.assertEqual((wrong, made["operation"], made["body"]), ("", "CREATE", "By email"))
+        self.assertEqual(made["properties"], {"Name": "Ask for a letter", "Importance": "HIGH", "Status": "OPEN", "Opportunities": ["a", "b"], "Kind": "TASK"})
+        for bad in ({"title": " "}, {"opps": []}, {"due": "0002-01-01"}):
+            self.assertTrue(nd.task_change({**new, **bad})[1])
+        row = next(r for r in self.b["rows"]["Commitments"] if r["title"] == "Ask the referees")
+        old = nd.task_form(self.b, row["page_id"])
+        self.assertEqual((old["title"], len(old["opps"]), old["importance"], old["waiting"]), ("Ask the referees", 1, "NORMAL", False))
+        self.assertEqual(nd.task_change(old, old, "x"), (None, ""))
+        self.assertEqual(nd.task_change({**old, "waiting": True, "due": ""}, old, "x")[0]["properties"], {"Due": None, "Status": "WAITING"})
+
     def test_people_and_organizations(self):
         groups = {g["key"]: [p["name"] for p in g["people"]] for g in nd.people(self.b, TODAY)}
         self.assertEqual(groups, {"write": ["Mia Novak"], "help": ["Sam Lee"], "others": ["Prof. Leoni"]})

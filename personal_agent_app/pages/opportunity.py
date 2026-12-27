@@ -6,7 +6,7 @@ from ..layout import card, frame, sample_badge
 from ..network_data import CATEGORIES, PRIORITIES
 from ..network_state import Line, NetworkState, Opp, Section
 from ..theme import C, soft
-from .network import PEACH, bars, date_box, label, org_window, person, person_window, pill, priority_buttons, progress, small, stage_buttons, tasks
+from .network import PEACH, bars, date_box, label, org_window, person, person_window, pill, priority_buttons, progress, small, stage_buttons, task_window, tasks
 
 S = NetworkState
 # (a name that opens here comes as ~~Name~~: a Markdown link can't tell an event where it goes)
@@ -296,4 +296,4 @@ def opportunity() -> rx.Component:
     return frame("network", head(), numbers(),
                  rx.grid(left, right, gap="var(--space-4)", width="100%", align_items="start",
                          grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", md="minmax(0, 3fr) minmax(0, 2fr)")),
-                 person_window(), org_window(), edit_window(), delete_window())
+                 person_window(), org_window(), edit_window(), delete_window(), task_window())

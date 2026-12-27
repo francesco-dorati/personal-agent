@@ -25,6 +25,12 @@ class Todo:
 
 
 @dataclasses.dataclass
+class Pick:
+    id: str = ""
+    name: str = ""
+
+
+@dataclasses.dataclass
 class Ahead:
     kind: str = ""          # task | send
     id: str = ""
@@ -69,6 +75,7 @@ class Opp:
     fit: str = ""
     priority: str = ""
     intake_label: str = ""
+    intake_keys: list[str] = dataclasses.field(default_factory=list)
     rank: str = ""
     rank_colour: str = ""
     effort: int = 0
@@ -310,9 +317,23 @@ class NetworkState(AppState):
     g: Org = Org()
     new_task: str = ""
     new_due: str = ""
-    quick: str = ""                      # the task being typed at the top of the page, its day, and for what
-    quick_due: str = ""
-    quick_for: str = "all"               # all | opp:<id> | person:<id>
+    # the window of a task
+    task_open: bool = False
+    t_id: str = ""                       # "" for a new one
+    t_url: str = ""
+    t_title: str = ""
+    t_due: str = ""
+    t_importance: str = "NORMAL"
+    t_waiting: bool = False
+    t_opps: list[str] = []
+    t_intakes: list[Kind] = []
+    t_others: int = 0                    # linked applications that are closed
+    t_people: list[Pick] = []
+    t_notes: str = ""
+    t_reading: bool = False
+    t_problem: str = ""
+    _t_was: str = ""
+    _t_old: dict = {}
     quick_opps: list[Opp] = []           # what it can be for
     busy: bool = False
     # the form
@@ -523,16 +544,8 @@ class NetworkState(AppState):
 
     @rx.event
     def open_item(self, kind: str, item: str):
-        """A line at the top: the application itself, or what its task is for."""
-        if kind == "send":
-            return self.open_opp(item)
-        task = next((t for t in nd.tasks(self._bundle(), dt.date.today()) if t["id"] == item), None)
-        if task and len(task["opps"]) > nd.MANY:
-            return None                                 # a general one: no single page to go to
-        if task and task["opps"]:
-            return self.open_opp_named(task["opps"][0])
-        if task and task["people"]:
-            self.open_person_named(task["people"][0])
+        """A line at the top: the application itself, or the task."""
+        return self.open_opp(item) if kind == "send" else self.open_task(item)
 
     @rx.event
     def open_org(self, item: str):
@@ -550,7 +563,7 @@ class NetworkState(AppState):
 
     @rx.event
     def set_text(self, name: str, value: str):
-        if name in ("new_task", "new_due", "quick", "quick_due", "quick_for", "f_name", "f_org", "f_deadline", "f_apply_by", "f_link", "f_notes", "f_category"):
+        if name in ("new_task", "new_due", "f_name", "f_org", "f_deadline", "f_apply_by", "f_link", "f_notes", "f_category"):
             setattr(self, name, value)
 
     # ── saving: shown at once, put back if the server refuses ──────────────
@@ -560,8 +573,8 @@ class NetworkState(AppState):
         before = live.load_cache("network")
         for c in changes:
             if c["operation"] == "UPDATE":
-                values = {k: ({"start": v, "end": None} if k in ("Apply By", "Applied On", "Deadline") and v else v)
-                          for k, v in c["properties"].items()}
+                values = {k: ({"start": v, "end": None} if k in ("Apply By", "Applied On", "Deadline", "Due") and v else v)
+                          for k, v in c["properties"].items() if not (c["database"] == "Commitments" and isinstance(v, list))}      # (IDs, where names go)
                 live.patch_row(c["database"], c["item"], values, "network")
         try:
             await live.save_changes(changes, reason)
@@ -951,33 +964,144 @@ class NetworkState(AppState):
             yield toast.error(problem, title="Couldn't add it")
         yield NetworkState.load
 
+    # ── the window of a task ───────────────────────────────────────────────
+
+    def _task(self, form: dict):
+        names = {o.id: o.name for o in self.quick_opps} | {p.id: p.name for g in self.people_groups for p in g.people}
+        self.t_title, self.t_due, self.t_importance, self.t_waiting = form["title"], form["due"], form["importance"], form["waiting"]
+        self.t_opps, self.t_people = form["opps"], [Pick(id=x, name=names.get(x, x)) for x in form["people"]]
+        opps = nd.opportunities(self._bundle(), texts=self._texts())
+        self.t_intakes = [Kind(**x) for x in nd.intakes([o for o in opps if o["stage"] == "to-apply" and o["area"] == "university"]) if x["key"] != "none"]
+        open_ones = {o.id for o in self.quick_opps}
+        self.t_others = sum(x not in open_ones for x in self.t_opps)
+        self.t_problem = ""
+        self.task_open = True
+
+    @rx.event
+    def new_task_window(self, who: str = ""):
+        """who: "opp" or "person", for the one that's open; "" from the top of the page. What was typed there comes along."""
+        self.t_id, self.t_url, self.t_notes, self._t_was, self.t_reading, self._t_old = "", "", "", "", False, {}
+        self._task({"title": self.new_task if who else "", "due": self.new_due if who else "", "importance": "NORMAL", "waiting": False,
+                    "opps": [self.o.id] if who == "opp" else [], "people": [self.p.id] if who == "person" else []})
+        self.person_open = False
+
+    @rx.event
+    def open_task(self, item: str):
+        form = nd.task_form(self._bundle(), item)
+        if form is None:
+            return None
+        self.t_id, self.t_url, self.t_notes, self._t_was, self._t_old = item, form["url"], "", "", form
+        self.t_reading = self._can_read()
+        self._task(form)
+        self.person_open = False
+        return NetworkState.read_task
+
     @rx.event(background=True)
-    async def add_quick(self):
-        """The task typed at the top: for everything to apply to, one application, or a person."""
+    async def read_task(self):
+        """Its notes: the text of its page."""
         async with self:
-            title, (kind, _, item) = self.quick.strip(), self.quick_for.partition(":")
-            if self.busy or not title:
+            item = self.t_id
+            if not self.t_reading:
+                return
+        try:
+            text = ((await live.fetch_item(item)) or {}).get("content") or ""
+            problem = ""
+        except live.ServerError as err:
+            text, problem = "", f"Couldn't read its notes: {err}"[:200]
+        async with self:
+            if self.t_id == item and self.t_reading:
+                self.t_notes = self._t_was = text
+                self.t_problem, self.t_reading = problem, bool(problem)      # (notes that weren't read can't be changed)
+
+    def _fine(self):
+        """What was wrong is being put right (but not notes that couldn't be read)."""
+        if not self.t_reading:
+            self.t_problem = ""
+
+    @rx.event
+    def set_task(self, name: str, value: str):
+        if name in ("title", "due", "importance", "notes"):
+            setattr(self, f"t_{name}", value)
+            self._fine()
+
+    @rx.event
+    def set_task_open(self, value: bool):
+        self.task_open = value
+
+    @rx.event
+    def toggle_waiting(self):
+        self.t_waiting = not self.t_waiting
+
+    @rx.event
+    def toggle_task_opp(self, item: str):
+        self.t_opps = [x for x in self.t_opps if x != item] if item in self.t_opps else [*self.t_opps, item]
+        self._fine()
+
+    @rx.event
+    def pick_task_opps(self, which: str):
+        """All the ones to apply to, those of one intake, or none. The closed ones it had stay."""
+        open_ones = {o.id for o in self.quick_opps}
+        chosen = [o.id for o in self.quick_opps if o.stage == "to-apply" and (which == "all" or which in o.intake_keys)] if which else []
+        self.t_opps = [x for x in self.t_opps if x not in open_ones] + chosen
+        self._fine()
+
+    @rx.event
+    def add_task_person(self, item: str):
+        found = next((p for g in self.people_groups for p in g.people if p.id == item), None)
+        if found and item not in {x.id for x in self.t_people}:
+            self.t_people = [*self.t_people, Pick(id=found.id, name=found.name)]
+            self._fine()
+
+    @rx.event
+    def drop_task_person(self, item: str):
+        self.t_people = [x for x in self.t_people if x.id != item]
+
+    @rx.event(background=True)
+    async def save_task(self):
+        async with self:
+            if self.busy:
+                return
+            new = {"title": self.t_title, "due": self.t_due, "importance": self.t_importance, "waiting": self.t_waiting,
+                   "opps": list(self.t_opps), "people": [x.id for x in self.t_people]}
+            item, notes, was = self.t_id, self.t_notes, self._t_was
+            change, self.t_problem = nd.task_change(new, dict(self._t_old) if item else None, item, notes)
+            rewrite = bool(item) and not self.t_reading and notes.strip() != was.strip()
+            if self.t_problem:
+                return
+            if not change and not rewrite:
+                self.task_open = False
                 return
             if not self._can_save():
                 yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
-            every = [o.id for o in self.quick_opps if o.stage == "to-apply"]
-            if kind == "all" and not every:
-                yield toast.warning("Nothing to apply to yet: choose a person or an application", title="For what?")
-                return
             self.busy = True
-            change = nd.new_task(title, self.quick_due, every if kind == "all" else item if kind == "opp" else "", item if kind == "person" else "")
-            far = self.quick_due > (dt.date.today() + dt.timedelta(days=nd.DAYS)).isoformat()
-            hidden = far or (kind == "opp" and not self.quick_due)
-        problem = await self._save([change], "Added in the app")
+        problem = await self._save([change], f"{'Changed' if item else 'Added'} in the app: {new['title'].strip()}") if change else ""
+        if not problem and rewrite:
+            try:
+                await live.write_page(item, "Commitments", notes.strip(), was)
+            except live.ServerError as err:
+                problem = f"The rest is saved, the notes aren't: {err}"[:300]
         async with self:
             self.busy = False
+            self.t_problem = problem
             if not problem:
-                self.quick = self.quick_due = ""
-        if problem:
-            yield toast.error(problem, title="Couldn't add it")
-        else:
-            yield toast.success("It shows here when it's near; until then it's on the page of what it's for" if hidden else "It's in the list", title="Added")
+                self.task_open, self.new_task, self.new_due = False, "", ""
+        if not problem:
+            far = new["due"] > (dt.date.today() + dt.timedelta(days=nd.DAYS)).isoformat()
+            yield toast.success("It's in To do from 30 days before; until then on the page of what it's for" if far else "Saved in Notion",
+                                title="Changed" if item else "Added")
+        yield NetworkState.load
+
+    @rx.event(background=True)
+    async def drop_task(self):
+        """Not needed any more: it stays in Notion as DROPPED."""
+        async with self:
+            if self.busy or not self.t_id or not self._can_save():
+                return
+            self.busy, item = True, self.t_id
+        problem = await self._save([{"operation": "UPDATE", "database": "Commitments", "item": item, "properties": {"Status": "DROPPED"}}], "Dropped in the app")
+        async with self:
+            self.busy, self.t_problem, self.task_open = False, problem, bool(problem)
         yield NetworkState.load
 
     @rx.event(background=True)

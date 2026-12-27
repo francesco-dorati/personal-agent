@@ -166,6 +166,7 @@ def opportunities(bundle: dict | None, today: dt.date | None = None, texts: dict
     for o in out:
         o["area"] = AREA_OF.get(o["category"], "jobs")
         o["intakes"], o["main"] = _intakes(o)
+        o["intake_keys"] = list(o["intakes"])
         o["intake_label"] = " or ".join(intake_name(k) for k in o["intakes"])
         o["detail"] = detail(o["short"] if o["org"] else o["name"], o["kind"])
         o["effort"] = {"EASY": 1, "MEDIUM": 2, "HARD": 3}.get(o["hard_raw"], 0)
@@ -491,6 +492,39 @@ def new_task(title: str, due: str = "", opp: str | list[str] = "", person: str =
     props = {"Name": title.strip(), "Status": "OPEN", "Kind": "FOLLOW-UP" if person else "TASK", "Importance": "NORMAL", "Due": due,
              "Opportunities": [opp] if isinstance(opp, str) and opp else opp, "People": [person] if person else ""}
     return {"operation": "CREATE", "database": "Commitments", "properties": {k: v for k, v in props.items() if v}}
+
+
+def task_form(bundle: dict | None, item: str) -> dict | None:
+    """A task as its window shows it. What it's linked to by page ID (by name, if there's no such page here)."""
+    row = next((r for r in rows(bundle, "Commitments") if _key(r) == item), None)
+    if row is None:
+        return None
+    p = _props(row)
+
+    def linked(database: str, prop: str) -> list[str]:
+        ids = {r.get("title"): _key(r) for r in rows(bundle, database)}
+        return [ids.get(n) or n for n in _names(p.get(prop))]
+    due = _date(p.get("Due"))
+    return {"title": row.get("title") or "", "url": _url(row), "due": due.isoformat() if due else "", "importance": str(p.get("Importance") or "NORMAL"),
+            "waiting": str(p.get("Status") or "").upper() == "WAITING", "opps": linked("Opportunities", "Opportunities"), "people": linked("People", "People")}
+
+
+def task_change(new: dict, old: dict | None = None, item: str = "", notes: str = "") -> tuple[dict | None, str]:
+    """(the change to save, what's wrong). Of a task that exists only what's different; None if nothing is."""
+    if not new["title"].strip():
+        return None, "Say what you have to do"
+    if not new["opps"] and not new["people"]:
+        return None, "Choose an application or a person: without one it wouldn't show here"
+    if new["due"] and not "2000" <= new["due"] < "2100":
+        return None, "The date isn't complete"
+    props = {"Name": new["title"].strip(), "Due": new["due"] or None, "Importance": new["importance"], "Status": "WAITING" if new["waiting"] else "OPEN",
+             "Opportunities": new["opps"] or None, "People": new["people"] or None}
+    if old is None:
+        props = {k: v for k, v in props.items() if v} | {"Kind": "FOLLOW-UP" if new["people"] and not new["opps"] else "TASK"}
+        return {"operation": "CREATE", "database": "Commitments", "properties": props, **({"body": notes.strip()} if notes.strip() else {})}, ""
+    keys = {"Name": "title", "Due": "due", "Importance": "importance", "Status": "waiting", "Opportunities": "opps", "People": "people"}
+    props = {k: v for k, v in props.items() if (set(new[keys[k]]) != set(old[keys[k]]) if k in ("Opportunities", "People") else new[keys[k]] != old[keys[k]])}
+    return ({"operation": "UPDATE", "database": "Commitments", "item": item, "properties": props} if props else None), ""
 
 
 def checklist(o: dict, have: list[str]) -> list[dict]:

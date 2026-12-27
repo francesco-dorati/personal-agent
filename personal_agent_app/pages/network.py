@@ -62,24 +62,6 @@ def aside(title, note: str, found, icon: str, colour) -> rx.Component:
         rx.hstack(rx.foreach(found, lambda o: chip(o, icon, colour)), spacing="2", wrap="wrap", width="100%"), spacing="2", width="100%"))
 
 
-def quick_add() -> rx.Component:
-    """A task from here: for all the applications, one, or a person."""
-    field = {"background": "var(--gray-a2)", "color": "var(--gray-12)", "border": f"1px solid {C['line']}", "borderRadius": "6px", "height": "32px",
-             "fontSize": "13px", "padding": "0 8px", "minWidth": "0", "flex": "1 1 150px"}
-    return rx.form(rx.vstack(rx.hstack(
-        rx.input(value=S.quick, on_change=lambda v: S.set_text("quick", v), placeholder="Add a task", size="2", flex="1", min_width="0", aria_label="Add a task"),
-        rx.icon_button(rx.icon("plus", size=15), type="submit", variant="soft", color_scheme="gray", loading=S.busy, aria_label="Add the task"),
-        spacing="2", width="100%"), rx.hstack(
-        rx.el.select(
-            rx.el.option("For all applications", value="all"),
-            rx.el.optgroup(rx.foreach(S.quick_opps, lambda o: rx.el.option(o.name, value="opp:" + o.id)), label="One application"),
-            rx.el.optgroup(rx.foreach(S.people_groups, lambda g: rx.fragment(rx.foreach(g.people, lambda p: rx.el.option(p.name, value="person:" + p.id)))),
-                           label="A person"),
-            value=S.quick_for, on_change=lambda v: S.set_text("quick_for", v), aria_label="For what", style=field),
-        rx.input(value=S.quick_due, on_change=lambda v: S.set_text("quick_due", v), type="date", size="2", width="138px", aria_label="By when"),
-        spacing="2", width="100%"), spacing="2", width="100%"), on_submit=lambda _: S.add_quick(), width="100%", padding="8px 10px 0")
-
-
 def top() -> rx.Component:
     return card(rx.grid(
         rx.vstack(
@@ -87,7 +69,7 @@ def top() -> rx.Component:
             rx.cond(S.items.length() > 0, rx.vstack(rx.foreach(S.items, item), spacing="0", width="100%"),
                     rx.text("Nothing with a date. Add a task, or give an application your own day.", size="2", color="var(--gray-10)",
                             padding_x="10px")),
-            quick_add(),
+            rx.box(rx.button(rx.icon("plus", size=15), "Add a task", size="2", variant="soft", color_scheme="gray", on_click=S.new_task_window("")), padding="6px 10px 0"),
             spacing="2", width="100%", min_width="0"),
         rx.cond((S.missed.length() > 0) | (S.undated.length() > 0), rx.vstack(
             aside(S.missed.length().to_string() + rx.cond(S.missed.length() == 1, " deadline passed", " deadlines passed"),
@@ -349,7 +331,8 @@ def window_head(title, sub, url) -> rx.Component:
 def todo_line(t: Todo) -> rx.Component:
     return rx.hstack(
         box(t.done, S.tick(t.id, ~t.done)),
-        rx.text(t.title, size="2", flex="1", min_width="0", color=rx.cond(t.done, "var(--gray-9)", "var(--gray-12)"),
+        rx.text(t.title, size="2", flex="1", min_width="0", cursor="pointer", on_click=S.open_task(t.id), _hover={"text_decoration": "underline"},
+                color=rx.cond(t.done, "var(--gray-9)", "var(--gray-12)"),
                 text_decoration=rx.cond(t.done, "line-through", "none")),
         rx.cond(t.waiting, small("waiting")), small(t.when, color=rx.cond(t.late, C["red"], "var(--gray-10)"), white_space="nowrap"),
         align="center", spacing="3", width="100%")
@@ -363,6 +346,8 @@ def tasks(found, who: str, extra=None) -> rx.Component:
             rx.input(value=S.new_task, on_change=lambda v: S.set_text("new_task", v), placeholder="Add a task", size="2", flex="1", min_width="0"),
             rx.input(value=S.new_due, on_change=lambda v: S.set_text("new_due", v), type="date", size="2", width="138px", aria_label="By when"),
             rx.icon_button(rx.icon("plus", size=15), type="submit", variant="soft", color_scheme="gray", loading=S.busy, aria_label="Add"),
+            rx.icon_button(rx.icon("maximize-2", size=14), type="button", variant="soft", color_scheme="gray", on_click=S.new_task_window(who or "opp"),
+                           aria_label="Add with more details", title="With more details"),
             spacing="2", width="100%"), on_submit=lambda _: S.add_task(who), width="100%"), spacing="2", width="100%")
 
 
@@ -394,6 +379,62 @@ def priority_buttons() -> rx.Component:
 
 def fact(icon: str, text, show) -> rx.Component:
     return rx.cond(show, rx.hstack(rx.icon(icon, size=14, color="var(--gray-10)", flex_shrink="0"), rx.text(text, size="2"), align="center", spacing="2"))
+
+
+def task_window() -> rx.Component:
+    """A task with all its details: a new one, or one you clicked."""
+    def pill_button(text, on, press, colour=PEACH, **kw) -> rx.Component:
+        return rx.el.button(text, type="button", on_click=press, aria_pressed=on, style={
+            "padding": "6px 12px", "borderRadius": "999px", "cursor": "pointer", "fontSize": "12.5px", "textAlign": "left", "maxWidth": "100%",
+            "color": rx.cond(on, "var(--gray-12)", "var(--gray-11)"), "background": rx.cond(on, soft(colour, "30"), "var(--gray-a2)"),
+            "border": rx.cond(on, f"1px solid {colour}", f"1px solid {C['line']}")}, **kw)
+
+    def opp(o: Opp) -> rx.Component:
+        return pill_button(rx.fragment(rx.cond(o.org != "", o.org_short, o.detail), " ", rx.text.span(o.kind, color=o.kind_colour),
+                                       rx.cond((o.org != "") & (o.detail != ""), rx.text.span(" · " + o.detail, color="var(--gray-10)"))),
+                           S.t_opps.contains(o.id), S.toggle_task_opp(o.id), title=o.name)
+
+    def pick(text: str, which) -> rx.Component:
+        return rx.text(text, size="1", color=PEACH, cursor="pointer", _hover={"text_decoration": "underline"}, on_click=S.pick_task_opps(which), role="button")
+    links = rx.vstack(
+        rx.hstack(label("For which applications"), small(S.t_opps.length().to_string() + " chosen"), rx.spacer(),
+                  pick("All to apply", "all"), rx.foreach(S.t_intakes, lambda k: pick(k.label, k.key)), pick("None", ""),
+                  column_gap="12px", row_gap="2px", wrap="wrap", width="100%", align="center"),
+        rx.flex(rx.foreach(S.quick_opps, opp), wrap="wrap", gap="6px", width="100%", max_height="190px", overflow_y="auto"),
+        rx.cond(S.t_others > 0, small("Also linked to " + S.t_others.to_string() + " closed")), spacing="2", width="100%")
+    people = rx.vstack(
+        label("For which people"),
+        rx.flex(rx.foreach(S.t_people, lambda p: rx.hstack(rx.text(p.name, size="2"), rx.icon("x", size=13, color="var(--gray-10)"), align="center", spacing="1",
+                                                           padding="5px 10px", border_radius="999px", background=soft(C["azure"], "26"), cursor="pointer",
+                                                           on_click=S.drop_task_person(p.id), title="Take off", role="button")),
+                rx.el.select(rx.el.option("Add a person…", value=""),
+                             rx.foreach(S.people_groups, lambda g: rx.fragment(rx.foreach(g.people, lambda p: rx.el.option(p.name, value=p.id)))),
+                             value="", on_change=S.add_task_person, aria_label="Add a person",
+                             style={"background": "var(--gray-a2)", "color": "var(--gray-12)", "border": f"1px solid {C['line']}", "borderRadius": "6px",
+                                    "height": "32px", "fontSize": "13px", "padding": "0 8px", "maxWidth": "190px"}), wrap="wrap", gap="6px", align="center"),
+        spacing="2", width="100%")
+    return rx.dialog.root(rx.dialog.content(
+        rx.hstack(rx.dialog.title(rx.cond(S.t_id == "", "New task", "Task"), size="5", margin="0"), rx.spacer(),
+                  rx.cond(S.t_url != "", rx.link(rx.icon("external-link", size=15), href=S.t_url, is_external=True, color="var(--gray-11)", title="Open in Notion", display="flex")),
+                  align="center", width="100%", padding_bottom="14px"),
+        rx.vstack(
+            rx.vstack(label("What you have to do"), rx.input(value=S.t_title, on_change=lambda v: S.set_task("title", v), size="3", width="100%",
+                                                              placeholder="Ask for a reference letter", aria_label="What you have to do"), spacing="1", width="100%"),
+            rx.flex(rx.vstack(label("By when"), rx.input(value=S.t_due, on_change=lambda v: S.set_task("due", v), type="date", width="150px", aria_label="By when"), spacing="1"),
+                    rx.vstack(label("How important"), rx.hstack(*[pill_button(t, S.t_importance == k, S.set_task("importance", k), c) for k, t, c in (
+                        ("LOW", "Low", C["muted"]), ("NORMAL", "Normal", C["azure"]), ("HIGH", "High", C["red"]))], spacing="1"), spacing="1"),
+                    rx.vstack(label("Is it up to you?"), pill_button("Waiting for someone", S.t_waiting, S.toggle_waiting, C["amber"]), spacing="1"),
+                    wrap="wrap", gap="14px 20px"),
+            links, people,
+            rx.vstack(label("Notes"), rx.cond(S.t_reading & (S.t_problem == ""), rx.hstack(rx.spinner(size="1"), small("Reading them in Notion…"), align="center", spacing="2"),
+                      rx.text_area(value=S.t_notes, on_change=lambda v: S.set_task("notes", v), rows="4", width="100%", disabled=S.t_reading, aria_label="Notes",
+                                   placeholder="What to write or say, links, what they answered")), spacing="1", width="100%"),
+            rx.cond(S.t_problem != "", rx.text(S.t_problem, size="2", color=C["red"])),
+            spacing="4", width="100%"),
+        rx.hstack(rx.dialog.close(rx.button("Cancel", variant="soft", color_scheme="gray")),
+                  rx.cond(S.t_id != "", rx.button("Not needed any more", variant="ghost", color_scheme="gray", on_click=S.drop_task, disabled=S.busy, margin_left="8px")), rx.spacer(),
+                  rx.button(rx.cond(S.t_id == "", "Add", "Save"), on_click=S.save_task, loading=S.busy), width="100%", padding_top="18px", align="center"),
+        max_width="620px", background=C["box"], on_open_auto_focus=rx.prevent_default), open=S.task_open, on_open_change=S.set_task_open)
 
 
 def person_window() -> rx.Component:
@@ -462,4 +503,4 @@ def network() -> rx.Component:
         rx.el.datalist(rx.foreach(S.org_names, lambda x: rx.el.option(value=x)), id="pa-orgs"),
         top(), tiles(),
         rx.match(S.view, ("people", contacts()), applications()),
-        person_window(), org_window(), form_window())
+        person_window(), org_window(), form_window(), task_window())
