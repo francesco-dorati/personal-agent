@@ -4,6 +4,9 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- Optional, for the app's Opportunities page: add a date property **Apply By** to Opportunities,
+  the day you want to send an application (the Deadline stays the official one). Both templates
+  have it. Without it the page uses the deadline.
 - `habits_status`: a day not marked as logged is unknown, not missed. Percentages, averages and how long a
   habit has been quiet count only logged days (or days with a log of it); a streak goes over up to 3 such
   days in a row. Without any day marked, nothing changes.
