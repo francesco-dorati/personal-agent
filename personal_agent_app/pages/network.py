@@ -3,7 +3,7 @@ what's under it: applications, people, organizations. Each opens in a window."""
 import reflex as rx
 
 from ..layout import card, frame, page_header, sample_badge
-from ..network_data import CATEGORIES, CLOSED, COLOUR, STAGES
+from ..network_data import CATEGORIES, CLOSED, COLOUR, PRIORITIES, STAGES
 from ..network_state import Ahead, Kind, Mark, Month, NetworkState, Opp, OppGroup, Org, OrgGroup, PeopleGroup, Person, Talk, Todo, Way
 from ..theme import C, soft
 
@@ -154,10 +154,12 @@ def square(o: Opp) -> rx.Component:
     return card(rx.vstack(
         rx.hstack(rx.cond(o.flag != "", rx.text(o.flag, font_size="20px", line_height="1", flex_shrink="0", title=o.place)),
                   rx.text(o.org_short, size="4", weight="bold", line_height="1.2", min_width="0", style=clamp(2)), rx.spacer(),
-                  rx.cond(o.fit == "High", rx.icon("star", size=14, color=C["amber"], fill=C["amber"], flex_shrink="0", title="A high fit")),
                   align="center", spacing="2", width="100%"),
         rx.cond(o.org != "", rx.text(o.short, size="2", color="var(--gray-11)", line_height="1.35", style=clamp(2))),
         by_when(o),
+        rx.cond((o.fit != "") | (o.hard != ""), rx.hstack(
+            rx.cond(o.fit != "", small(o.fit + " fit", color=rx.cond(o.fit == "High", C["amber"], "var(--gray-11)"))),
+            rx.cond(o.hard != "", small(rx.cond(o.hard == "Medium", "Medium difficulty", o.hard + " to get in"))), column_gap="10px", row_gap="0", wrap="wrap")),
         rx.cond(o.needed > 0, rx.vstack(
             rx.hstack(rx.box(progress(o.ready, o.needed, o.kind_colour), flex="1"), small(o.ready.to_string() + "/" + o.needed.to_string()),
                       align="center", spacing="2", width="100%"),
@@ -319,6 +321,18 @@ def stage_buttons() -> rx.Component:
         rx.hstack(*[one(k, t, c, S.o.stage == k) for k, t, _, c in STAGES], spacing="1", wrap="wrap", width="100%"),
         rx.hstack(small("Closed:"), *[one(k, t, closed[k], S.o.status == k) for k, t in CLOSED], spacing="1", wrap="wrap", width="100%", align="center"),
         spacing="2", width="100%")
+
+
+def priority_buttons() -> rx.Component:
+    """Which ones come first. A second tap takes it off."""
+    def one(key: str, title: str, colour: str) -> rx.Component:
+        on = S.o.priority == key
+        return rx.el.button(title, type="button", on_click=S.set_field("Priority", rx.cond(on, "", key)), aria_pressed=on, style={
+            "flex": "1 1 auto", "padding": "8px 7px", "borderRadius": "8px", "cursor": "pointer", "fontSize": "12.5px",
+            "fontWeight": rx.cond(on, "600", "400"), "color": rx.cond(on, colour, "var(--gray-11)"),
+            "background": rx.cond(on, soft(colour, "26"), "var(--gray-a2)"),
+            "border": rx.cond(on, f"1px solid {soft(colour, '80')}", "1px solid transparent")})
+    return rx.vstack(label("Priority"), rx.hstack(*[one(k, t, c) for k, t, _, c in PRIORITIES], spacing="1", width="100%"), spacing="1", width="100%")
 
 
 def fact(icon: str, text, show) -> rx.Component:

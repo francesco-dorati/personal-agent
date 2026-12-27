@@ -36,7 +36,11 @@ class Opportunities(unittest.TestCase):
             self.assertEqual("Get the CV ready" in [x["title"] for x in nd.ahead(self.b, TODAY)["items"]], shown)
 
     def test_stages_and_what_came_back(self):
-        self.assertEqual([g["key"] for g in nd.groups(self.opps)], ["interview", "to-apply", "watching"])
+        self.assertEqual([g["key"] for g in nd.groups(self.opps)], ["interview", "to-apply-first", "to-apply-second", "watching"])
+        plain = [{**o, "priority": ""} for o in self.opps]
+        self.assertEqual([g["key"] for g in nd.groups(plain)], ["interview", "to-apply", "watching"])
+        mixed = [{**o, "priority": "" if o["priority"] == "SECOND" else o["priority"]} for o in self.opps]
+        self.assertEqual([g["title"] for g in nd.groups(mixed)][1:3], ["Apply first", "To apply, no priority yet"])
         past = nd.past(self.opps)
         self.assertEqual((past["sent"], past["answers"], past["offers"]), (6, 2, 0))
         self.assertEqual(past["ways"][0]["label"], "Website")
@@ -152,11 +156,11 @@ class Pages(unittest.TestCase):
         known = {"org": ["Northbridge University"], "place": ["Norway", "Italy"], "people": ["Sam Lee"]}
         same = nd.form(o)
         self.assertEqual(nd.edit(o, same, known), ([], ""))
-        changes, wrong = nd.edit(o, {**same, "place": "italy", "people": "sam lee", "fit": "", "link": "x.org",
+        changes, wrong = nd.edit(o, {**same, "place": "italy", "people": "sam lee", "fit": "", "priority": "BACKUP", "link": "x.org",
                                      "org": "Northbridge University, New Lab"}, known)
         self.assertEqual(wrong, "")
         self.assertEqual(changes[0]["properties"]["Name"], "New Lab")
-        self.assertEqual(changes[1]["properties"], {"Country": ["Italy"], "People": ["Sam Lee"], "Fit": None, "Link": "https://x.org",
+        self.assertEqual(changes[1]["properties"], {"Country": ["Italy"], "People": ["Sam Lee"], "Priority": "BACKUP", "Fit": None, "Link": "https://x.org",
                                                     "Organizations": ["Northbridge University", "$1"]})
         for bad in ({"name": " "}, {"place": "Atlantis"}, {"deadline": "0002-01-01"}):
             self.assertTrue(nd.edit(o, {**same, **bad}, known)[1], bad)

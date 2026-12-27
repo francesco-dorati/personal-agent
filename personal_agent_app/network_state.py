@@ -67,6 +67,7 @@ class Opp:
     applied: str = ""
     applied_on: str = ""
     fit: str = ""
+    priority: str = ""
     pay: str = ""
     notes: str = ""
     link: str = ""
@@ -833,9 +834,9 @@ class NetworkState(AppState):
 
     @rx.event(background=True)
     async def set_field(self, prop: str, value: str):
-        """The day you want to send it, the deadline or the notes: saved when you leave them."""
+        """The day you want to send it, the deadline, the notes (saved when you leave them) or the priority."""
         async with self:
-            now = {"Apply By": self.o.apply_by, "Deadline": self.o.deadline, "Notes": self.o.notes}
+            now = {"Apply By": self.o.apply_by, "Deadline": self.o.deadline, "Notes": self.o.notes, "Priority": self.o.priority}
             value = value.strip()
             if prop not in now or value == now[prop].strip():
                 return
@@ -843,6 +844,8 @@ class NetworkState(AppState):
                 yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
             item, name = self.o.id, self.o.name
+            if prop == "Priority":
+                self.o = dataclasses.replace(self.o, priority=value)        # shown at once
         problem = await self._save([{"operation": "UPDATE", "database": "Opportunities", "item": item, "properties": {prop: value or None}}],
                                    f"Changed in the app: {name}")
         if problem:

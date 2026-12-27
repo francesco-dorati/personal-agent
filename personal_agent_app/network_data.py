@@ -20,6 +20,9 @@ STAGES = [("watching", "Watching", ("WATCHING",), C["muted"]), ("to-apply", "To 
           ("interview", "Interview", ("INTERVIEWING", "IN-CONVERSATION"), C["peach"]),
           ("offer", "Offer", ("OFFER",), C["green"])]
 CLOSED = [("ACCEPTED", "Accepted"), ("DECLINED", "I said no"), ("REJECTED", "Rejected")]
+# which ones come first: the option in Notion, its name, the title of its group in "To apply", colour
+PRIORITIES = [("FIRST", "First", "Apply first", C["amber"]), ("SECOND", "Second", "Then these", C["azure"]),
+              ("BACKUP", "Backup", "Backups", C["muted"])]
 STAGE_OF = {status: key for key, _, statuses, _ in STAGES for status in statuses}
 TITLE = {key: title for key, title, _, _ in STAGES}
 COLOUR = {key: colour for key, _, _, colour in STAGES}
@@ -136,7 +139,7 @@ def opportunities(bundle: dict | None, today: dt.date | None = None, texts: dict
             "yours": bool(mine), "missed": bool(to_send and deadline and deadline < today),
             "late": bool(to_send and date and date < today), "soon": bool(date and 0 <= (date - today).days <= DAYS),
             "starts": starts.isoformat() if starts and starts > today else "", "starts_on": starts.isoformat() if starts else "",
-            "fit_raw": str(p.get("Fit") or ""), "hard_raw": str(p.get("Difficulty") or ""), "pay_raw": str(p.get("Gross Pay") or ""),
+            "priority": str(p.get("Priority") or ""), "fit_raw": str(p.get("Fit") or ""), "hard_raw": str(p.get("Difficulty") or ""), "pay_raw": str(p.get("Gross Pay") or ""),
             "starts_label": f"{starts:%b %Y}" if starts and starts > today else "",
             "applied": day(_date(p.get("Applied On")), today), "applied_on": str((_date(p.get("Applied On")) or "")),
             "channel": str(p.get("Channel") or ""), "ended": str(p.get("Ended At") or ""),
@@ -207,12 +210,17 @@ def road(opps: list[dict], today: dt.date | None = None, months: int = 12) -> li
 
 
 def groups(opps: list[dict], category: str = "") -> list[dict]:
-    """The open ones by stage, the furthest along first."""
+    """The open ones by stage, the furthest along first. The ones to apply to are split by priority, once one has it."""
     out = []
     for key, title, _, colour in reversed(STAGES):
         found = [o for o in opps if o["stage"] == key and category in ("", o["category"])]
-        if found:
-            out.append({"key": key, "title": title, "colour": colour, "opps": found})
+        if key == "to-apply" and any(o["priority"] for o in found):
+            known = {p for p, *_ in PRIORITIES}
+            split = [(f"{key}-{p.lower()}", head, shade, [o for o in found if o["priority"] == p]) for p, _, head, shade in PRIORITIES]
+            split.append((key, "To apply, no priority yet", colour, [o for o in found if o["priority"] not in known]))
+        else:
+            split = [(key, title, colour, found)]
+        out += [{"key": k, "title": t, "colour": c, "opps": its} for k, t, c, its in split if its]
     return out
 
 
@@ -364,13 +372,13 @@ def typed(value: str, left: bool) -> bool:
 
 # the form: its field, the property in Notion, and what it links to
 FIELDS = {"name": "Name", "category": "Category", "org": "Organizations", "place": "Country", "apply_by": "Apply By", "deadline": "Deadline",
-          "starts": "Start Date", "pay": "Gross Pay", "fit": "Fit", "hard": "Difficulty", "link": "Link", "people": "People", "notes": "Notes"}
+          "starts": "Start Date", "pay": "Gross Pay", "priority": "Priority", "fit": "Fit", "hard": "Difficulty", "link": "Link", "people": "People", "notes": "Notes"}
 
 
 def form(o: dict) -> dict[str, str]:
     """What the Modify form starts with."""
     return {"name": o["name"], "category": o["category"], "org": o["org"], "place": o["place"], "apply_by": o["apply_by"], "deadline": o["deadline"],
-            "starts": o["starts_on"], "pay": o["pay_raw"], "fit": o["fit_raw"], "hard": o["hard_raw"], "link": o["link"], "people": o["people"],
+            "starts": o["starts_on"], "pay": o["pay_raw"], "priority": o["priority"], "fit": o["fit_raw"], "hard": o["hard_raw"], "link": o["link"], "people": o["people"],
             "notes": o["notes"]}
 
 

@@ -276,10 +276,10 @@ def network_bundle(today: dt.date | None = None) -> dict:
         return {"start": (today + dt.timedelta(days=days)).isoformat(), "end": None}
     opps = [
         ("MPhil Design Engineering - Northbridge", {
-            "Status": "TO-APPLY", "Category": "MPHIL", "Deadline": on(64), "Apply By": on(16), "Start Date": on(250), "Fit": "HIGH",
+            "Status": "TO-APPLY", "Category": "MPHIL", "Deadline": on(64), "Apply By": on(16), "Start Date": on(250), "Fit": "HIGH", "Priority": "FIRST", "Difficulty": "MEDIUM",
             "Organizations": ["Northbridge University"], "Country": ["Norway"], "Notes": "Rolling, two referees",
             "Open Questions": ["Study more or start working"]}),
-        ("PhD Soft Robotics - Lakeside", {"Status": "TO-APPLY", "Category": "PHD", "Deadline": on(96), "Start Date": on(270),
+        ("PhD Soft Robotics - Lakeside", {"Status": "TO-APPLY", "Category": "PHD", "Priority": "SECOND", "Deadline": on(96), "Start Date": on(270),
                                           "Organizations": ["Lakeside Institute"], "Country": ["Canada"]}),
         ("MPhil Interaction - Harbour College", {"Status": "WATCHING", "Category": "MPHIL", "Deadline": on(150),
                                                  "Organizations": ["Harbour College"], "Country": ["Portugal"]}),

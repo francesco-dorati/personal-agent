@@ -3,10 +3,10 @@ edited where it is), your tasks, who could help, and how it went there before.""
 import reflex as rx
 
 from ..layout import card, frame, sample_badge
-from ..network_data import CATEGORIES
+from ..network_data import CATEGORIES, PRIORITIES
 from ..network_state import Line, NetworkState, Opp, Section
 from ..theme import C, soft
-from .network import PEACH, date_box, label, org_window, person, person_window, pill, progress, small, stage_buttons, tasks
+from .network import PEACH, date_box, label, org_window, person, person_window, pill, priority_buttons, progress, small, stage_buttons, tasks
 
 S = NetworkState
 # (a name that opens here comes as ~~Name~~: a Markdown link can't tell an event where it goes)
@@ -58,7 +58,7 @@ def numbers() -> rx.Component:
         big("Ready", o.ready.to_string() + " of " + o.needed.to_string(), rx.cond(o.ready == o.needed, "everything", (o.needed - o.ready).to_string() + " missing"),
             ready, o.needed > 0),
         big("Starts", o.starts_label, "", show=o.starts_label != ""),
-        big("Fit", o.fit, rx.cond(o.hard != "", o.hard + " to get in", ""), rx.cond(o.fit == "High", C["amber"], "var(--gray-12)"), o.fit != ""),
+        big("Fit", o.fit, rx.cond(o.hard == "", "", rx.cond(o.hard == "Medium", "Medium difficulty", o.hard + " to get in")), rx.cond(o.fit == "High", C["amber"], "var(--gray-12)"), o.fit != ""),
         gap="12px", width="100%", grid_template_columns="repeat(auto-fit, minmax(min(46%, 150px), 1fr))")
 
 
@@ -216,6 +216,7 @@ def edit_window() -> rx.Component:
             two(text("Where", "org", list="pa-orgs"), pick("Kind", "category", CATEGORIES), text("Country", "place", list="pa-countries"), text("Pay", "pay"),
                 text("I want to send it by", "apply_by", type="date"), text("Official deadline", "deadline", type="date"),
                 text("Starts", "starts", type="date"), text("Its website", "link", placeholder="https://"),
+                pick("Priority", "priority", {k: t for k, t, *_ in PRIORITIES}),
                 pick("Fit", "fit", {"HIGH": "High", "MEDIUM": "Medium", "LOW": "Low"}),
                 pick("How hard to get in", "hard", {"EASY": "Easy", "MEDIUM": "Medium", "HARD": "Hard"})),
             text("People, separated by commas (new ones are added)", "people"),
@@ -228,7 +229,7 @@ def edit_window() -> rx.Component:
 
 def when() -> rx.Component:
     o = S.o
-    return block("Where it is", stage_buttons(), rx.grid(
+    return block("Where it is", stage_buttons(), priority_buttons(), rx.grid(
         rx.vstack(label("I want to send it by"), date_box(o.apply_by, o.id, lambda v, left: S.set_date("Apply By", v, left), width="100%"), spacing="1"),
         rx.vstack(label("Official deadline"), date_box(o.deadline, o.id + "d", lambda v, left: S.set_date("Deadline", v, left), width="100%"), spacing="1"),
         columns="2", gap="12px", width="100%"),
