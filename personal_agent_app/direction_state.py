@@ -173,18 +173,13 @@ class DirectionState(AppState):
     async def see_applications(self, name: str = ""):
         """To the Opportunities page, with that one open."""
         network = await self.get_state(NetworkState)
-        network.view = "apply"
         self.q_open = False
-        if name:
-            network.open_opp_named(name)
-        return rx.redirect("/network")
+        item = next((o["id"] for o in nd.opportunities(network._bundle()) if o["name"] == name), "")
+        return rx.redirect(f"/network/{item}" if item else "/network")
 
     @rx.event
-    async def see_application(self, item: str):
-        network = await self.get_state(NetworkState)
-        network.view = "apply"
-        network.open_opp(item)
-        return rx.redirect("/network")
+    def see_application(self, item: str):
+        return rx.redirect(f"/network/{item}")
 
     # ── saving ─────────────────────────────────────────────────────────────
 

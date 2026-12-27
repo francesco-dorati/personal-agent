@@ -88,3 +88,10 @@ html.pa-mod .pa-key { opacity: 1; }
   /* a chosen habit stands alone: its numbers come right under it, not after every other card */
   .pa-dim { display: none; }
 }
+
+/* text from a Notion page */
+.pa-part { padding-bottom: 12px; border-bottom: 1px solid #3e3d3a; }
+.pa-part:last-child { padding-bottom: 0; border-bottom: none; }
+.pa-prose p { margin: 0 0 8px; }
+.pa-prose ul, .pa-prose ol { margin: 0 0 8px; padding-left: 20px; }
+.pa-prose li p { margin: 0; }

@@ -129,29 +129,83 @@ def month(m: Month) -> rx.Component:
         rx.foreach(m.opps, mark), spacing="2", flex="1 0 112px", min_width="112px")
 
 
-def opp_line(o: Opp) -> rx.Component:
-    return line(
-        rx.box(width="3px", height="34px", border_radius="2px", background=o.kind_colour, flex_shrink="0"),
-        rx.vstack(rx.text(o.name, size="2", weight="medium", line_height="1.3"),
-                  rx.hstack(small(o.kind, color=o.kind_colour), rx.cond(o.place != "", small(rx.cond(o.flag != "", o.flag + " ", "") + o.place)),
-                            rx.cond(o.next != "", small("Next: " + o.next)), column_gap="10px", row_gap="0", wrap="wrap"),
-                  spacing="0", min_width="0", flex="1"),
-        rx.cond(o.tasks > 0, small((o.tasks - o.left).to_string() + "/" + o.tasks.to_string(), title="Tasks done", white_space="nowrap")),
-        rx.cond(o.fit == "High", rx.icon("star", size=13, color=C["amber"], fill=C["amber"], flex_shrink="0", title="A high fit")),
-        rx.vstack(
-            rx.cond(o.missed, rx.text("passed " + o.deadline_label, size="1", color=C["red"], white_space="nowrap"),
-                    rx.cond(o.date != "", rx.text(o.date_label, size="2", white_space="nowrap", color=rx.cond(o.late, C["red"], rx.cond(o.soon, C["amber"], "var(--gray-12)"))),
-                            small(rx.cond(o.applied != "", "sent " + o.applied, "no date"), white_space="nowrap"))),
-            rx.cond((o.date != "") & ~o.missed, small(rx.cond(o.yours, "your day", "deadline"), white_space="nowrap")),
-            spacing="0", align="end", flex_shrink="0"),
-        on_click=S.open_opp(o.id))
+def countdown(o: Opp) -> rx.Component:
+    """The date, large, in the colour of how near it is."""
+    colour = rx.cond(o.late | o.missed, C["red"], rx.cond(o.soon, C["amber"], "var(--gray-12)"))
+    return rx.cond(
+        o.missed, rx.vstack(rx.text("Closed " + o.deadline_label, size="4", weight="bold", color=C["red"], line_height="1.1"),
+                            small("the deadline passed"), spacing="1"),
+        rx.cond(o.date != "", rx.vstack(rx.text(o.date_label, size="5", weight="bold", color=colour, line_height="1.1"),
+                                        small(rx.cond(o.yours, "your day, ", "deadline ") + o.away), spacing="1"),
+                rx.cond(o.applied != "", rx.vstack(rx.text(o.applied, size="5", weight="bold", line_height="1.1"), small("sent"), spacing="1"),
+                        rx.vstack(rx.text("No date", size="4", weight="bold", color="var(--gray-9)", line_height="1.1"), small("give it one"), spacing="1"))))
+
+
+def progress(done, total, colour) -> rx.Component:
+    return rx.box(rx.box(width=(100 * done / total).to_string() + "%", height="100%", background=colour, border_radius="3px"),
+                  width="100%", height="5px", border_radius="3px", background="var(--gray-a4)", overflow="hidden")
+
+
+def clamp(lines: int) -> dict:
+    return {"display": "-webkit-box", "WebkitLineClamp": str(lines), "WebkitBoxOrient": "vertical", "overflow": "hidden"}
+
+
+def detail(icon: str, text, show, colour="var(--gray-10)") -> rx.Component:
+    return rx.cond(show, rx.hstack(rx.icon(icon, size=13, color=colour, flex_shrink="0"), rx.text(text, size="1", truncate=True, min_width="0"),
+                                   align="center", spacing="2", width="100%"))
+
+
+def square(o: Opp) -> rx.Component:
+    """One application: what it is, by when, and what's still missing."""
+    return card(rx.vstack(
+        rx.hstack(rx.cond(o.flag != "", rx.text(o.flag, font_size="17px", line_height="1", title=o.place)),
+                  rx.text(o.org_short, size="1", color="var(--gray-11)", truncate=True, min_width="0"), rx.spacer(),
+                  rx.cond(o.fit == "High", rx.icon("star", size=14, color=C["amber"], fill=C["amber"], flex_shrink="0", title="A high fit")),
+                  align="center", spacing="2", width="100%"),
+        rx.text(o.short, size="3", weight="bold", line_height="1.3", style=clamp(2)),
+        countdown(o),
+        rx.cond((o.starts_label != "") | (o.pay != "") | (o.known > 0) | (o.sent_before > 0), rx.vstack(
+            detail("calendar", "Starts " + o.starts_label, o.starts_label != ""), detail("banknote", o.pay, o.pay != ""),
+            detail("user", rx.cond(o.known == 1, "You know someone there", "You know " + o.known.to_string() + " people there"), o.known > 0, C["azure"]),
+            detail("send", "You wrote there " + rx.cond(o.sent_before == 1, "once", o.sent_before.to_string() + " times") + " before", o.sent_before > 0),
+            spacing="1", width="100%")),
+        rx.spacer(),
+        rx.cond(o.needed > 0, rx.vstack(
+            rx.hstack(small(rx.cond(o.ready == o.needed, "Everything's ready", "Ready")), rx.spacer(), small(o.ready.to_string() + " of " + o.needed.to_string()), width="100%"),
+            progress(o.ready, o.needed, o.kind_colour),
+            rx.cond(o.missing_items.length() > 0, rx.text("Missing: " + o.missing_items.join(", "), size="1", color="var(--gray-11)", style=clamp(2))),
+            spacing="2", width="100%"),
+            rx.cond((o.notes != "") | (o.gist != ""), rx.text(rx.cond(o.notes != "", o.notes, o.gist), size="1", color="var(--gray-11)", style=clamp(3)))),
+        rx.cond(o.next != "", rx.hstack(rx.icon("circle-check", size=13, color=PEACH, flex_shrink="0"),
+                                        rx.text(o.next, size="1", truncate=True, min_width="0"), align="center", spacing="2", width="100%")),
+        spacing="3", width="100%", height="100%"),
+        padding="16px", min_width="0", min_height="180px", height="100%", border_top=f"3px solid {o.kind_colour}", cursor="pointer",
+        transition="transform 120ms, border-color 120ms", _hover={"transform": "translateY(-2px)", "border_color": o.kind_colour},
+        on_click=S.open_opp(o.id), title=o.kind)
+
+
+def row(o: Opp) -> rx.Component:
+    """One you're only watching: a line is enough."""
+    return line(rx.box(width="8px", height="8px", border_radius="50%", background=o.kind_colour, flex_shrink="0"),
+                rx.text(o.short, size="2", truncate=True, min_width="0"), rx.box(small(o.org_short, white_space="nowrap"), class_name="pa-wide"), rx.spacer(),
+                rx.cond(o.missed, small("closed " + o.deadline_label, color=C["red"], white_space="nowrap"),
+                        small(rx.cond(o.date != "", o.date_label, "no date"), white_space="nowrap", color=rx.cond(o.soon, C["amber"], "var(--gray-10)"))),
+                on_click=S.open_opp(o.id), padding="7px 10px")
 
 
 def stage(g: OppGroup) -> rx.Component:
-    return card(rx.vstack(
-        rx.hstack(rx.box(width="9px", height="9px", border_radius="50%", background=g.colour), rx.text(g.title, size="3", weight="bold"),
-                  small(g.opps.length()), align="center", spacing="2", padding_x="10px"),
-        rx.vstack(rx.foreach(g.opps, opp_line), spacing="0", width="100%"), spacing="2", width="100%"), padding="14px 10px", min_width="0")
+    head = rx.hstack(rx.box(width="9px", height="9px", border_radius="50%", background=g.colour), rx.text(g.title, size="4", weight="bold"),
+                     small(g.opps.length()), align="center", spacing="2")
+    return rx.cond(
+        g.key == "watching",
+        card(rx.vstack(
+            rx.hstack(head, rx.spacer(), rx.icon(rx.cond(S.watching_open, "chevron-up", "chevron-down"), size=16), align="center", width="100%",
+                      padding_x="10px", cursor="pointer", on_click=S.toggle_watching),
+            rx.cond(S.watching_open, rx.grid(rx.foreach(g.opps, row), width="100%", column_gap="12px",
+                                             grid_template_columns="repeat(auto-fill, minmax(min(100%, 420px), 1fr))")),
+            spacing="2", width="100%"), padding="14px 10px", width="100%"),
+        rx.vstack(head, rx.grid(rx.foreach(g.opps, square), gap="14px", width="100%",
+                                grid_template_columns="repeat(auto-fill, minmax(min(100%, 250px), 1fr))"), spacing="3", width="100%", padding_top="6px"))
 
 
 def sent() -> rx.Component:
@@ -270,7 +324,7 @@ def tasks(found, who: str, extra=None) -> rx.Component:
 def stage_buttons() -> rx.Component:
     def one(key: str, title: str, colour: str, on) -> rx.Component:
         return rx.el.button(title, type="button", on_click=S.move(key), aria_pressed=on, style={
-            "flex": "1 1 auto", "padding": "8px 10px", "borderRadius": "8px", "cursor": "pointer", "fontSize": "13px", "whiteSpace": "nowrap",
+            "flex": "1 1 auto", "padding": "8px 7px", "borderRadius": "8px", "cursor": "pointer", "fontSize": "12.5px", "whiteSpace": "nowrap",
             "fontWeight": rx.cond(on, "600", "400"), "color": rx.cond(on, colour, "var(--gray-11)"),
             "background": rx.cond(on, soft(colour, "26"), "var(--gray-a2)"),
             "border": rx.cond(on, f"1px solid {soft(colour, '80')}", "1px solid transparent")})
@@ -283,29 +337,6 @@ def stage_buttons() -> rx.Component:
 
 def fact(icon: str, text, show) -> rx.Component:
     return rx.cond(show, rx.hstack(rx.icon(icon, size=14, color="var(--gray-10)", flex_shrink="0"), rx.text(text, size="2"), align="center", spacing="2"))
-
-
-def opp_window() -> rx.Component:
-    o = S.o
-    return rx.dialog.root(rx.dialog.content(rx.vstack(
-        window_head(o.name, rx.hstack(rx.text(o.kind, size="2", color=o.kind_colour, weight="medium"),
-                                      rx.cond(o.org != "", rx.text(o.org, size="2", color="var(--gray-11)")), column_gap="10px", row_gap="0", wrap="wrap"), o.url),
-        stage_buttons(),
-        rx.grid(
-            rx.vstack(label("I want to send it by"), date_box(o.apply_by, o.id, lambda v, left: S.set_date("Apply By", v, left), width="100%"), spacing="1"),
-            rx.vstack(rx.hstack(label("Official deadline"), rx.cond(o.missed, small("passed", color=C["red"])), spacing="2"),
-                      date_box(o.deadline, o.id + "d", lambda v, left: S.set_date("Deadline", v, left), width="100%"), spacing="1"),
-            columns="2", gap="12px", width="100%"),
-        tasks(S.todo, "", rx.button(rx.icon("list-checks", size=13), "Add the usual ones", size="1", variant="ghost", color_scheme="gray",
-                                    on_click=S.add_checklist, loading=S.busy)),
-        rx.vstack(label("Notes"), rx.text_area(default_value=o.notes, key=o.id + o.notes + "n", on_blur=lambda v: S.set_field("Notes", v), size="2", rows="2",
-                                               width="100%", placeholder="Requirements, referees, what to ask…"), spacing="1", width="100%"),
-        rx.hstack(fact("calendar", "Starts " + o.starts_label, o.starts_label != ""), fact("send", "Sent " + o.applied, o.applied != ""),
-                  fact("banknote", o.pay, o.pay != ""), fact("user", o.people, o.people != ""),
-                  rx.cond(o.link != "", rx.link(rx.hstack(rx.icon("link", size=14), rx.text("Its page", size="2"), spacing="2", align="center"),
-                                                href=o.link, is_external=True, color=PEACH)), column_gap="18px", row_gap="6px", wrap="wrap"),
-        spacing="4", width="100%"), max_width="580px", background=C["box"], on_open_auto_focus=rx.prevent_default),
-        open=S.opp_open, on_open_change=S.set_opp_open)
 
 
 def person_window() -> rx.Component:
@@ -374,4 +405,4 @@ def network() -> rx.Component:
         rx.el.datalist(rx.foreach(S.org_names, lambda x: rx.el.option(value=x)), id="pa-orgs"),
         top(), tiles(),
         rx.match(S.view, ("people", people()), ("orgs", organizations()), applications()),
-        opp_window(), person_window(), org_window(), form_window())
+        person_window(), org_window(), form_window())

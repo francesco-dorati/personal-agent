@@ -307,6 +307,22 @@ def network_bundle(today: dt.date | None = None) -> dict:
         "Organizations": _rows("ORG", today, orgs), "Interactions": _rows("INT", today, talks)}}
 
 
+def network_texts() -> dict:
+    """What the first application's page in Notion could say."""
+    return {"sample-opp-1": {"edited": "", "text": """Topic: Soft materials and grippers
+Tuition Fees: none
+Requirements:
+- [x] A bachelor's degree
+- [ ] English certificate
+Documents:
+- [x] Transcripts
+- [ ] Research plan
+- [ ] Two referees
+## Why
+Small group, and the workshop is open to students.
+"""}}
+
+
 def direction_bundle(today: dt.date | None = None) -> dict:
     """Invented decisions, goals and areas."""
     today = today or dt.date.today()

@@ -118,7 +118,9 @@ terminal version is on `tui`.
   films come with year, director, country, runtime, genres, language and poster, and the
   Movies list shows the poster and "year · director · runtime".
 - **Opportunities**: what to do in the next 30 days, then your applications by month and stage, the
-  people who could help, and the organizations. Move one along, give it your own day (the Apply By
+  people who could help, and the organizations. Each application is a card with its date and what's
+  still missing, and has a page of its own: the requirements (the to-do boxes of its page in Notion),
+  what you wrote there, tasks, who could help and how it went there before. Move one along, give it your own day (the Apply By
   property), add its tasks, or add a new one.
 - **Direction**: what you're doing now and what could come next on one line of time, the decisions
   between them (and the ones that wait on each other), and the goals that need a look.

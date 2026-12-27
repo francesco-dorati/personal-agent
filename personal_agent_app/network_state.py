@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import time
 
 import reflex as rx
 
@@ -70,6 +71,15 @@ class Opp:
     left: int = 0
     tasks: int = 0
     next: str = ""
+    short: str = ""
+    hard: str = ""
+    days: int = 0
+    gist: str = ""
+    known: int = 0
+    sent_before: int = 0
+    ready: int = 0
+    needed: int = 0
+    missing_items: list[str] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass
@@ -164,6 +174,32 @@ class OrgGroup:
     orgs: list[Org] = dataclasses.field(default_factory=list)
 
 
+@dataclasses.dataclass
+class Fact:
+    label: str = ""
+    value: str = ""
+
+
+@dataclasses.dataclass
+class Check:
+    text: str = ""
+    done: bool = False
+
+
+@dataclasses.dataclass
+class CheckList:
+    title: str = ""
+    lines: list[Check] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class Part:
+    title: str = ""
+    text: str = ""
+    long: bool = False
+    start: str = ""
+
+
 def _make(kind, d: dict, **extra):
     names = {f.name for f in dataclasses.fields(kind)}
     return kind(**{k: v for k, v in {**d, **extra}.items() if k in names})
@@ -197,8 +233,21 @@ class NetworkState(AppState):
     org_groups: list[OrgGroup] = []
     org_count: int = 0
     org_names: list[str] = []
-    # the windows
+    watching_open: bool = False
+    # an application's own page (/network/<id>)
     opp_open: bool = False
+    reading: bool = False                # its text is being fetched
+    _reading_at: float = 0.0
+    facts: list[Fact] = []
+    checks: list[CheckList] = []
+    parts: list[Part] = []
+    open_parts: list[str] = []
+    near: list[Person] = []
+    before: list[Opp] = []
+    before_sent: int = 0
+    o_talks: list[Talk] = []
+    o_questions: list[str] = []
+    # the windows
     o: Opp = Opp()
     todo: list[Todo] = []
     person_open: bool = False
@@ -222,12 +271,19 @@ class NetworkState(AppState):
     def _bundle(self) -> dict:
         return (live.load_cache("network") if live.configured() else None) or sample.network_bundle()
 
+    def _texts(self) -> dict:
+        """The Notion page of each open application: {id: {edited, text}}."""
+        if self._bundle().get("sample"):
+            return sample.network_texts()
+        return live.load_cache("network-pages") or {}
+
     @rx.event
     def load(self):
         bundle, today = self._bundle(), dt.date.today()
         self.sample = bool(bundle.get("sample"))
         self.missing = "Opportunities" not in (bundle.get("rows") or {})
-        opps = nd.opportunities(bundle, today)
+        texts = self._texts()
+        opps = nd.opportunities(bundle, today, texts)
         live_ones = [o for o in opps if o["stage"]]
         top = nd.ahead(bundle, today)
         self.items = [Ahead(**x) for x in top["items"]]
@@ -275,7 +331,7 @@ class NetworkState(AppState):
     def pick_kind(self, key: str):
         self.kind = "" if key == self.kind else key
         today = dt.date.today()
-        self._fill(nd.opportunities(self._bundle(), today), today)
+        self._fill(nd.opportunities(self._bundle(), today, self._texts()), today)
 
     # ── the windows ────────────────────────────────────────────────────────
 
@@ -285,6 +341,16 @@ class NetworkState(AppState):
             self.opp_open = False
             return False
         self.o = _make(Opp, found)
+        self.o_questions = found["questions"]
+        texts = self._texts()
+        more = nd.about(bundle, found, (texts.get(item) or {}).get("text") or "", dt.date.today())
+        self.facts = [Fact(**f) for f in more["page"]["facts"]]
+        self.checks = [CheckList(title=c["title"], lines=[Check(**x) for x in c["items"]]) for c in more["page"]["checks"]]
+        self.parts = [Part(**x) for x in more["page"]["sections"]]
+        self.near = [_make(Person, p, talks=[]) for p in more["people"]]
+        self.before, self.before_sent = [_make(Opp, x) for x in more["before"]], sum(bool(x["applied_on"]) for x in more["before"])
+        self.o_talks = [Talk(**t) for t in more["talks"]]
+        self.reading = self._can_read() and item not in texts
         self.todo = [_make(Todo, t, title=t["title"].removesuffix(": " + found["name"])) for t in nd.tasks(bundle, dt.date.today()) if found["name"] in t["opps"]]
         return True
 
@@ -299,23 +365,70 @@ class NetworkState(AppState):
 
     @rx.event
     def open_opp(self, item: str):
-        bundle = self._bundle()
-        self.new_task = self.new_due = ""
-        if self._show_opp(item, nd.opportunities(bundle), bundle):
-            self.person_open = self.org_open = False
-            self.opp_open = True
+        self.new_task, self.new_due = "", ""
+        self.person_open = self.org_open = False
+        return rx.redirect(f"/network/{item}")
+
+    @rx.event
+    def open_page(self):
+        """/network/<id> was opened."""
+        item, bundle = str(self.router.page.params.get("opp", "") or ""), self._bundle()
+        if item != self.o.id:
+            self.open_parts, self.new_task, self.new_due = [], "", ""
+        self.person_open = self.org_open = False
+        self.opp_open = self._show_opp(item, nd.opportunities(bundle, texts=self._texts()), bundle)
+        return NetworkState.read_pages if self.opp_open else rx.redirect("/network")
+
+    @rx.event
+    def toggle_part(self, title: str):
+        self.open_parts = [x for x in self.open_parts if x != title] if title in self.open_parts else [*self.open_parts, title]
+
+    @rx.event
+    def toggle_watching(self):
+        self.watching_open = not self.watching_open
+
+    def _can_read(self) -> bool:
+        return live.configured() and not self._bundle().get("sample")
+
+    @rx.event(background=True)
+    async def read_pages(self):
+        """The text of the open applications' pages, only the ones changed since last time; the one you're looking at first."""
+        async with self:
+            if not self._can_read() or (time.time() - self._reading_at < 90 and not (self.opp_open and self.reading)):
+                return
+            self._reading_at = time.time()
+            first, texts = self.o.id if self.opp_open else "", self._texts()
+            todo = [(o["id"], o["edited"]) for o in nd.opportunities(self._bundle())
+                    if (o["stage"] or o["id"] == first) and (texts.get(o["id"]) or {}).get("edited") != o["edited"]]
+        todo.sort(key=lambda x: x[0] != first)
+        for item, edited in todo:
+            try:
+                page = await live.fetch_item(item)
+            except live.ServerError:
+                break
+            texts = live.load_cache("network-pages") or {}
+            # Notion's times are whole minutes: a page edited just now is read again next time
+            fresh = edited >= time.strftime("%Y-%m-%dT%H:%M", time.gmtime(time.time() - 180))
+            texts[item] = {"edited": "" if fresh else edited, "text": (page or {}).get("content") or ""}
+            live.save_cache("network-pages", texts)
+            if item == first:
+                yield NetworkState.load
+        async with self:
+            self._reading_at, self.reading = 0.0, False
+        if todo:
+            yield NetworkState.load
 
     @rx.event
     def open_opp_named(self, name: str):
         item = next((o["id"] for o in nd.opportunities(self._bundle()) if o["name"] == name), "")
         if item:
-            self.open_opp(item)
+            return self.open_opp(item)
 
     @rx.event
     def open_person(self, item: str):
         self.new_task = self.new_due = ""
         if self._show_person(item, self._bundle()):
-            self.opp_open = self.org_open = False
+            self.org_open = False
             self.person_open = True
 
     @rx.event
@@ -328,11 +441,10 @@ class NetworkState(AppState):
     def open_item(self, kind: str, item: str):
         """A line at the top: the application itself, or what its task is for."""
         if kind == "send":
-            self.open_opp(item)
-            return
+            return self.open_opp(item)
         task = next((t for t in nd.tasks(self._bundle(), dt.date.today()) if t["id"] == item), None)
         if task and task["opps"]:
-            self.open_opp_named(task["opps"][0])
+            return self.open_opp_named(task["opps"][0])
         elif task and task["people"]:
             self.open_person_named(task["people"][0])
 
@@ -341,10 +453,6 @@ class NetworkState(AppState):
         found = next((x for g in self.org_groups for x in g.orgs if x.id == item), None)
         if found:
             self.g, self.org_open = found, True
-
-    @rx.event
-    def set_opp_open(self, value: bool):
-        self.opp_open = value
 
     @rx.event
     def set_person_open(self, value: bool):

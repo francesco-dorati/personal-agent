@@ -4,9 +4,11 @@ Pure functions, tested in tests/."""
 from __future__ import annotations
 
 import datetime as dt
+import re
 from collections import Counter
 
 from .countries import flag
+from . import page_text
 from .hobbies_data import _date, _names, _props, _url
 from .theme import C
 
@@ -67,6 +69,14 @@ def short(name: str) -> str:
     return head if len(rest) > 14 else name
 
 
+def split_name(title: str, orgs: list[str]) -> str:
+    """The title without the organization, which the card says already: 'HKUST - MPhil CSE' → 'MPhil CSE'."""
+    parts = [x.strip() for x in re.split(r"\s+[-–]\s+", title) if x.strip()]
+    words = {w.lower() for o in orgs for w in re.findall(r"[\w*]{2,}", o)} - {"university", "of", "the", "and"}
+    rest = [x for x in parts if not ({w.lower() for w in re.findall(r"[\w*]{2,}", x)} & words)]
+    return " - ".join(rest) if rest and len(rest) < len(parts) else title
+
+
 def _key(r: dict) -> str:
     return r.get("page_id") or r.get("id") or ""
 
@@ -87,7 +97,16 @@ def tasks(bundle: dict | None, today: dt.date) -> list[dict]:
     return out
 
 
-def opportunities(bundle: dict | None, today: dt.date | None = None) -> list[dict]:
+def _pages(saved: dict) -> dict:
+    """What its page in Notion says is ready and what's missing (`texts`: {id: {edited, text}})."""
+    page = page_text.read(saved.get("text") or "")
+    left = [re.sub(r"\s*\([^)]*\)", "", x) for x in page["missing"]]
+    left = [x for i, x in enumerate(left) if not any(x != y and y.startswith(x) or x == y and j < i for j, y in enumerate(left))]
+    return {"ready": page["done"], "needed": page["total"], "missing_items": left,
+            "gist": next((x["start"] for x in page["sections"] if len(x["start"]) > 40), "")}
+
+
+def opportunities(bundle: dict | None, today: dt.date | None = None, texts: dict | None = None) -> list[dict]:
     """All of them, open and closed. An open one's `date` is the day you chose, or else the deadline."""
     today = today or dt.date.today()
     todo = tasks(bundle, today)
@@ -108,7 +127,8 @@ def opportunities(bundle: dict | None, today: dt.date | None = None) -> list[dic
             "category": category, "kind": CATEGORIES.get(category, _word(category)),
             "kind_colour": CATEGORY_COLOURS.get(category, C["muted"]),
             "orgs": _names(p.get("Organizations")), "org": ", ".join(_names(p.get("Organizations"))), "org_short": short((_names(p.get("Organizations")) or [title])[0]),
-            "place": ", ".join(country), "flag": flag(country[0]) if len(country) == 1 else "",
+            "short": split_name(title, _names(p.get("Organizations"))), "edited": r.get("last_edited") or "",
+            "hard": _word(p.get("Difficulty")), "place": ", ".join(country), "flag": flag(country[0]) if len(country) == 1 else "",
             "deadline": deadline.isoformat() if deadline else "", "deadline_label": day(deadline, today),
             "apply_by": mine.isoformat() if mine else "",
             "date": date.isoformat() if date else "", "date_label": day(date, today), "away": away(date, today),
@@ -118,11 +138,17 @@ def opportunities(bundle: dict | None, today: dt.date | None = None) -> list[dic
             "starts_label": f"{starts:%b %Y}" if starts and starts > today else "",
             "applied": day(_date(p.get("Applied On")), today), "applied_on": str((_date(p.get("Applied On")) or "")),
             "channel": str(p.get("Channel") or ""), "ended": str(p.get("Ended At") or ""),
-            "fit": _word(p.get("Fit")), "pay": "" if str(p.get("Gross Pay") or "").lower() == "none" else str(p.get("Gross Pay") or ""),
+            "fit": _word(p.get("Fit")), "pay": "" if str(p.get("Gross Pay") or "").strip().lower() in ("none", "?", "-") else str(p.get("Gross Pay") or ""),
             "notes": str(p.get("Notes") or ""), "link": str(p.get("Link") or ""),
             "people": ", ".join(_names(p.get("People"))), "questions": _names(p.get("Open Questions")),
             "left": sum(not t["done"] for t in its), "tasks": len(its),
-            "next": next((t["title"] for t in its if not t["done"]), "")})
+            "days": (date - today).days if date else 0, **_pages((texts or {}).get(_key(r)) or {}),
+            "next": next((t["title"].removesuffix(f": {title}") for t in its if not t["done"]), "")})
+    folks = [set(_names(_props(r).get("Organization"))) for r in rows(bundle, "People")]
+    for o in out:
+        its = set(o["orgs"])
+        o["known"] = sum(bool(its & x) for x in folks)
+        o["sent_before"] = sum(bool(x["applied_on"] and x["id"] != o["id"] and its & set(x["orgs"])) for x in out)
     out.sort(key=lambda o: (o["date"] or "9999", o["name"].lower()))
     return out
 
@@ -200,6 +226,19 @@ def past(opps: list[dict]) -> dict:
              "width": f"{100 * len(v) / most:.0f}%", "part": f"{100 * sum(map(answered, v)) / most:.0f}%"}
             for k, v in sorted(by.items(), key=lambda kv: -len(kv[1]))]
     return {"sent": len(sent), "answers": sum(map(answered, sent)), "offers": sum(map(offer, sent)), "ways": ways}
+
+
+def about(bundle: dict | None, o: dict, text: str, today: dt.date | None = None) -> dict:
+    """What its own page shows besides its fields: {page (page_text.read), people, before, talks}."""
+    today = today or dt.date.today()
+    folks = [p for g in people(bundle, today) for p in g["people"]]
+    direct = set(o["people"].split(", "))
+    close = [p for p in folks if p["name"] in direct or o["name"] in p["helps"]]
+    talks = sorted(((_date(_props(i).get("Date")), i) for i in rows(bundle, "Interactions")
+                    if o["name"] in _names(_props(i).get("Opportunities"))), key=lambda x: x[0] or dt.date.min, reverse=True)
+    return {"page": page_text.read(text), "people": close,
+            "before": [x for x in opportunities(bundle, today) if x["id"] != o["id"] and set(x["orgs"]) & set(o["orgs"])],
+            "talks": [{"title": i.get("title") or "Untitled", "when": day(d, today), "url": _url(i)} for d, i in talks]}
 
 
 # ── people and organizations ──────────────────────────────────────────────

@@ -13,6 +13,7 @@ from .pages.habits import habits
 from .pages.hobbies import hobbies
 from .pages.movies import movies
 from .pages.network import network
+from .pages.opportunity import opportunity
 from .pages.places import places
 from .pages.review import review
 from .pages.simple import home
@@ -57,7 +58,8 @@ for key in about.DIRECTION_KEYS:
 for name, page in [("priorities", about.priorities), ("limits", about.limits),
                    ("preferences", about.preferences), ("rules", about.rules)]:
     app.add_page(page, route=f"/about/{name}", title=f"{name.title()} · Personal Agent", on_load=LOAD)
-app.add_page(network, route="/network", title="Opportunities · Personal Agent", on_load=LOAD)
+app.add_page(network, route="/network", title="Opportunities · Personal Agent", on_load=[*LOAD, NetworkState.read_pages])
+app.add_page(opportunity, route="/network/[opp]", title="Application · Personal Agent", on_load=[*LOAD, NetworkState.open_page])
 app.add_page(direction, route="/direction", title="Direction · Personal Agent", on_load=LOAD)
 for tab_id in PAGES:            # still to build: their templates (blueprint.py)
     app.add_page(template(tab_id), route=f"/{tab_id}", title=f"{TAB[tab_id].label} · Personal Agent",

@@ -2,7 +2,7 @@
 import datetime as dt
 import unittest
 
-from personal_agent_app import direction_data as dd, network_data as nd, sample
+from personal_agent_app import direction_data as dd, network_data as nd, page_text, sample
 
 TODAY = dt.date(2026, 12, 27)
 
@@ -65,6 +65,35 @@ class Opportunities(unittest.TestCase):
             self.assertEqual((nd.opportunities(b, TODAY), nd.people(b, TODAY), nd.ahead(b, TODAY)["items"]), ([], [], []))
             self.assertEqual(dd.decisions(b, [], TODAY), {"open": [], "decided": [], "loops": []})
             dd.paths(b, [], TODAY)
+
+
+class Pages(unittest.TestCase):
+    def test_what_a_page_says(self):
+        page = page_text.read(sample.network_texts()["sample-opp-1"]["text"])
+        self.assertEqual([f["label"] for f in page["facts"]], ["Topic", "Tuition Fees"])
+        self.assertEqual((page["done"], page["total"]), (2, 5))
+        self.assertEqual([c["title"] for c in page["checks"]], ["Requirements", "Documents"])
+        self.assertEqual(page["sections"][0]["title"], "Why")
+
+    def test_text_that_was_only_pasted(self):
+        long = "A sentence about how the committee reads what you send. " * 9
+        page = page_text.read(f"Materials (PDF):\na. Transcripts\nb. A letter\n\nSelection Stage\n{long}\nGroups\nA. Theory of things\n{long}")
+        self.assertEqual([s["title"] for s in page["sections"]], ["Materials (PDF)", "Selection Stage", "A. Theory of things"])
+        self.assertTrue(page["sections"][1]["long"])
+        self.assertIn("a. Transcripts\n\nb. A letter", page["sections"][0]["text"])
+        self.assertEqual(page_text.read("")["sections"], [])
+        self.assertEqual(page_text.read("S$2, then S$3 at A*B")["sections"][0]["text"], "S\\$2, then S\\$3 at A\\*B")
+
+    def test_the_card(self):
+        o = nd.opportunities(sample.network_bundle(TODAY), TODAY, sample.network_texts())
+        o = next(x for x in o if x["name"].startswith("MPhil Design"))
+        self.assertEqual((o["short"], o["ready"], o["needed"]), ("MPhil Design Engineering", 2, 5))
+        self.assertEqual(o["missing_items"], ["English certificate", "Research plan", "Two referees"])
+
+    def test_the_name_without_its_place(self):
+        self.assertEqual(nd.split_name("HKX - MPhil AI", ["HKX (Some University)"]), "MPhil AI")
+        self.assertEqual(nd.split_name("PhD - School of Things, HKX", ["HKX"]), "PhD")
+        self.assertEqual(nd.split_name("Summer programme", ["HKX"]), "Summer programme")
 
 
 class Direction(unittest.TestCase):
