@@ -24,13 +24,36 @@ def window(text: str, offset: int, max_chars: int) -> tuple[str, int]:
     return text[offset:end].rstrip("\n"), end
 
 
+def linked_text(rich: list[dict] | None) -> str:
+    """The text with its links kept, as Markdown: "Fees [here](https://…)"."""
+    out: list[str] = []
+    parts = [(p.get("plain_text", ""), p.get("href") or "") for p in rich or []]
+    i = 0
+    while i < len(parts):
+        text, href = parts[i]
+        while i + 1 < len(parts) and href and parts[i + 1][1] == href:      # one link, written in several styles
+            i += 1
+            text += parts[i][0]
+        i += 1
+        if href.startswith("/"):
+            href = "https://www.notion.so" + href
+        label = text.strip()
+        if not label or not href.startswith(("http://", "https://", "mailto:")) or label == href:
+            out.append(text)
+            continue
+        lead, tail = text[:len(text) - len(text.lstrip())], text[len(text.rstrip()):]
+        href = href.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+        out.append(f"{lead}[{label.replace('[', '(').replace(']', ')')}]({href}){tail}")
+    return "".join(out).strip()
+
+
 def _render(api: NotionAPI, block_id: str, depth: int, lines: list[str]) -> None:
     pad = "  " * depth
     number = 0
     for block in api.block_children(block_id):
         kind = block["type"]
         data = block.get(kind, {}) or {}
-        text = plain_text(data.get("rich_text"))
+        text = (plain_text if kind == "code" else linked_text)(data.get("rich_text"))
         number = number + 1 if kind == "numbered_list_item" else 0
         if kind == "paragraph":
             line = text
@@ -57,7 +80,7 @@ def _render(api: NotionAPI, block_id: str, depth: int, lines: list[str]) -> None
         elif kind == "child_database":
             line = f"[database: {data.get('title', '')}]"
         elif kind == "table_row":
-            line = " | ".join(plain_text(cell) for cell in data.get("cells", []))
+            line = " | ".join(linked_text(cell) for cell in data.get("cells", []))
         elif kind in ("table", "column_list", "column", "synced_block"):
             line = None
         elif kind in ("bookmark", "embed", "link_preview"):

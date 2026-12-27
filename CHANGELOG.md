@@ -4,6 +4,8 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- Page content keeps its links, as Markdown (`Fees [here](https://…)`); before, only the word was
+  left. New tool for apps: `tick_todo`, a box inside an item's page. Nothing to change in Notion.
 - Optional, for the app's Opportunities page: add a date property **Apply By** to Opportunities,
   the day you want to send an application (the Deadline stays the official one). Both templates
   have it. Without it the page uses the deadline.

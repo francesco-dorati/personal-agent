@@ -23,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import books, calllog, domain, films, habits, letterboxd, places, proposals, review as review_mod, sleep, tools, workouts
+from . import books, calllog, domain, films, habits, letterboxd, places, proposals, review as review_mod, sleep, todos, tools, workouts
 from .config import load_settings
 from .guide import guide_text
 from .once import once
@@ -601,6 +601,23 @@ def remove_place(
     (restorable there for 30 days). Only on the user's own request (source "me"); never on
     your own initiative. Trips and other items linked to it stay."""
     return once(request_id, lambda: places.remove_place(_workspace(), place, database, source))
+
+
+@mcp.tool(annotations=WRITES)
+@_safe
+@_logged
+def tick_todo(
+    item: Annotated[str, Field(description="The item whose page holds the to-do: name, ID like OPP-3, or page ID.")],
+    database: Annotated[str, Field(description='Its database, e.g. "Opportunities".')],
+    text: Annotated[str, Field(description="What the to-do says, exactly.")],
+    done: Annotated[bool, Field(description="True ticks it, false un-ticks it.")] = True,
+    source: Annotated[str, Field(description='Must be "me": only the user ticks their boxes.')] = "me",
+    request_id: Annotated[str | None, Field(description="For apps: the same value on a retry, so it's done once.")] = None,
+) -> str:
+    """For apps, when the user ticks a to-do inside an item's page (a requirement, a document).
+    Only that box changes. Only on the user's own request (source "me"); never on your own
+    initiative."""
+    return once(request_id, lambda: todos.tick_todo(_workspace(), item, database, text, done, source))
 
 
 @mcp.tool(annotations=WRITES)

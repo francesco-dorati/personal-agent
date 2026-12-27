@@ -149,6 +149,13 @@ class FakeAPI:
             self.hidden.add(pid)
         return self._tell(self.pages[pid])
 
+    def update_block(self, block_id, content):
+        for found in (b for kids in self.blocks.values() for b in kids if b["id"] == block_id):
+            for kind, values in content.items():
+                found[kind].update(values)
+            return found
+        raise NotionError(404, "object_not_found", "no such block", block_id)
+
     def update_page(self, pid, properties):
         page = self.pages[pid]
         ds = page["parent"]["data_source_id"]

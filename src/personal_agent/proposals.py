@@ -397,6 +397,12 @@ def _preview_lines(ws: Workspace, reg: Registry, db: Database, op: str, props: d
     return lines
 
 
+def _reread(page_id: str) -> None:
+    """Its content changed: the text kept for the apps is no longer it."""
+    from .tools import forget_text
+    forget_text(page_id)
+
+
 def _create_with_blocks(api: Any, data_source_id: str, properties: dict, blocks: list[dict] | None) -> dict:
     """Create a row with its content (the first 100 blocks go with the page, the rest are appended)."""
     page = api.create_page(data_source_id, properties, children=(blocks or [])[:100])
@@ -740,6 +746,7 @@ def _write_now(ws: Workspace, prepared: list[dict], reason: str, source: str, ac
                     ws.api.update_page(pid, props)
                 if p["body_blocks"]:
                     ws.api.append_blocks(pid, p["body_blocks"])
+                    _reread(pid)
                 item, what = p["item"], "updated " + (", ".join(p["props"]) or "the body")
                 lines.append(f"applied · {p['op'].lower()} {db.name}: {p['title']}")
             done.append((p, item, what))
@@ -1068,6 +1075,7 @@ def _apply_one(ws: Workspace, reg: Registry, qdb: Database, r: dict, refmap: dic
         if len(blocks) > 100:
             try:
                 ws.api.append_blocks(pid, blocks[100:])
+                _reread(pid)
             except NotionError as err:                      # the item exists; say what is missing instead of failing
                 warn += f" ⚠ the body is incomplete ({err}): add the rest by hand."
         label = next((str(decode(p)) for p in page["properties"].values() if p["type"] == "unique_id"), "")
@@ -1107,6 +1115,7 @@ def _apply_one(ws: Workspace, reg: Registry, qdb: Database, r: dict, refmap: dic
     if blocks:
         try:
             ws.api.append_blocks(pid, blocks)
+            _reread(pid)
         except NotionError as err:
             warn += f" ⚠ the properties were updated but the body was not added ({err}): add it by hand."
     what = "updated " + ", ".join(props) if props else "added body"

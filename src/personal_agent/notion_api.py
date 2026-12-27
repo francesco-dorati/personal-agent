@@ -170,6 +170,9 @@ class NotionAPI:
             self.request("PATCH", f"/blocks/{block_id}/children", json={"children": children[i:i + 100]},
                          retry_server_errors=False)
 
+    def update_block(self, block_id: str, content: dict) -> dict:
+        return self.request("PATCH", f"/blocks/{block_id}", json=content)
+
     def update_page(self, page_id: str, properties: dict) -> dict:
         return self._tell(self.request("PATCH", f"/pages/{page_id}", json={"properties": properties}))
 

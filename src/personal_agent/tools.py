@@ -375,12 +375,18 @@ def data(ws: Workspace, database: str | None = None, item: str | None = None,
     else:
         result = {**_row_json(db, page, _resolve_relations(ws, reg, db, values)), "database": db.name}
     text = _content(ws, page_id, page.get("last_edited_time", ""))
-    result["content"] = text[:DATA_MAX_CHARS]
+    result["content"], result["links"] = text[:DATA_MAX_CHARS], True      # links: the text keeps them
     result["truncated"] = len(text) > DATA_MAX_CHARS
     return json.dumps(result, ensure_ascii=False)
 
 
 _texts: dict[str, tuple[str, str]] = {}          # page → (when it was last edited, its text)
+
+
+def forget_text(page_id: str) -> None:
+    """Its content was changed here: read it again next time."""
+    for key in {page_id, page_id.replace("-", "")}:
+        _texts.pop(key, None)
 
 
 def _content(ws: Workspace, page_id: str, edited: str) -> str:
