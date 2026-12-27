@@ -129,16 +129,14 @@ def month(m: Month) -> rx.Component:
         rx.foreach(m.opps, mark), spacing="2", flex="1 0 112px", min_width="112px")
 
 
-def countdown(o: Opp) -> rx.Component:
-    """The date, large, in the colour of how near it is."""
-    colour = rx.cond(o.late | o.missed, C["red"], rx.cond(o.soon, C["amber"], "var(--gray-12)"))
-    return rx.cond(
-        o.missed, rx.vstack(rx.text("Closed " + o.deadline_label, size="4", weight="bold", color=C["red"], line_height="1.1"),
-                            small("the deadline passed"), spacing="1"),
-        rx.cond(o.date != "", rx.vstack(rx.text(o.date_label, size="5", weight="bold", color=colour, line_height="1.1"),
-                                        small(rx.cond(o.yours, "your day, ", "deadline ") + o.away), spacing="1"),
-                rx.cond(o.applied != "", rx.vstack(rx.text(o.applied, size="5", weight="bold", line_height="1.1"), small("sent"), spacing="1"),
-                        rx.vstack(rx.text("No date", size="4", weight="bold", color="var(--gray-9)", line_height="1.1"), small("give it one"), spacing="1"))))
+def by_when(o: Opp) -> rx.Component:
+    """The date in one short line, in the colour of how near it is."""
+    colour = rx.cond(o.late | o.missed, C["red"], rx.cond(o.soon, C["amber"], "var(--gray-11)"))
+    text = rx.cond(o.missed, "Closed " + o.deadline_label,
+                   rx.cond(o.date != "", o.date_label + ", " + o.away, rx.cond(o.applied != "", "Sent " + o.applied, "No date yet")))
+    return rx.hstack(rx.icon(rx.cond(o.yours, "calendar-check", "calendar"), size=13, color=colour, flex_shrink="0"),
+                     rx.text(text, size="1", weight="medium", color=colour), align="center", spacing="2",
+                     title=rx.cond(o.yours, "The day you chose", "Official deadline"))
 
 
 def progress(done, total, colour) -> rx.Component:
@@ -150,36 +148,23 @@ def clamp(lines: int) -> dict:
     return {"display": "-webkit-box", "WebkitLineClamp": str(lines), "WebkitBoxOrient": "vertical", "overflow": "hidden"}
 
 
-def detail(icon: str, text, show, colour="var(--gray-10)") -> rx.Component:
-    return rx.cond(show, rx.hstack(rx.icon(icon, size=13, color=colour, flex_shrink="0"), rx.text(text, size="1", truncate=True, min_width="0"),
-                                   align="center", spacing="2", width="100%"))
-
-
 def square(o: Opp) -> rx.Component:
-    """One application: what it is, by when, and what's still missing."""
+    """One application: where, what, by when, and what's still missing. The rest is on its page."""
     return card(rx.vstack(
-        rx.hstack(rx.cond(o.flag != "", rx.text(o.flag, font_size="17px", line_height="1", title=o.place)),
-                  rx.text(o.org_short, size="1", color="var(--gray-11)", truncate=True, min_width="0"), rx.spacer(),
+        rx.hstack(rx.cond(o.flag != "", rx.text(o.flag, font_size="20px", line_height="1", flex_shrink="0", title=o.place)),
+                  rx.text(o.org_short, size="4", weight="bold", line_height="1.2", min_width="0", style=clamp(2)), rx.spacer(),
                   rx.cond(o.fit == "High", rx.icon("star", size=14, color=C["amber"], fill=C["amber"], flex_shrink="0", title="A high fit")),
                   align="center", spacing="2", width="100%"),
-        rx.text(o.short, size="3", weight="bold", line_height="1.3", style=clamp(2)),
-        countdown(o),
-        rx.cond((o.starts_label != "") | (o.pay != "") | (o.known > 0) | (o.sent_before > 0), rx.vstack(
-            detail("calendar", "Starts " + o.starts_label, o.starts_label != ""), detail("banknote", o.pay, o.pay != ""),
-            detail("user", rx.cond(o.known == 1, "You know someone there", "You know " + o.known.to_string() + " people there"), o.known > 0, C["azure"]),
-            detail("send", "You wrote there " + rx.cond(o.sent_before == 1, "once", o.sent_before.to_string() + " times") + " before", o.sent_before > 0),
-            spacing="1", width="100%")),
-        rx.spacer(),
+        rx.cond(o.org != "", rx.text(o.short, size="2", color="var(--gray-11)", line_height="1.35", style=clamp(2))),
+        by_when(o),
         rx.cond(o.needed > 0, rx.vstack(
-            rx.hstack(small(rx.cond(o.ready == o.needed, "Everything's ready", "Ready")), rx.spacer(), small(o.ready.to_string() + " of " + o.needed.to_string()), width="100%"),
-            progress(o.ready, o.needed, o.kind_colour),
-            rx.cond(o.missing_items.length() > 0, rx.text("Missing: " + o.missing_items.join(", "), size="1", color="var(--gray-11)", style=clamp(2))),
-            spacing="2", width="100%"),
-            rx.cond((o.notes != "") | (o.gist != ""), rx.text(rx.cond(o.notes != "", o.notes, o.gist), size="1", color="var(--gray-11)", style=clamp(3)))),
-        rx.cond(o.next != "", rx.hstack(rx.icon("circle-check", size=13, color=PEACH, flex_shrink="0"),
-                                        rx.text(o.next, size="1", truncate=True, min_width="0"), align="center", spacing="2", width="100%")),
-        spacing="3", width="100%", height="100%"),
-        padding="16px", min_width="0", min_height="180px", height="100%", border_top=f"3px solid {o.kind_colour}", cursor="pointer",
+            rx.hstack(rx.box(progress(o.ready, o.needed, o.kind_colour), flex="1"), small(o.ready.to_string() + "/" + o.needed.to_string()),
+                      align="center", spacing="2", width="100%"),
+            rx.cond(o.missing_items.length() > 0, rx.text("Missing: " + o.missing_items.join(", "), size="1", color="var(--gray-10)", style=clamp(2))),
+            spacing="1", width="100%", padding_top="2px"),
+            rx.cond(o.notes != "", rx.text(o.notes, size="1", color="var(--gray-10)", style=clamp(2)))),
+        spacing="2", width="100%"),
+        padding="12px 14px", min_width="0", height="100%", border_top=f"3px solid {o.kind_colour}", cursor="pointer",
         transition="transform 120ms, border-color 120ms", _hover={"transform": "translateY(-2px)", "border_color": o.kind_colour},
         on_click=S.open_opp(o.id), title=o.kind)
 
@@ -204,8 +189,8 @@ def stage(g: OppGroup) -> rx.Component:
             rx.cond(S.watching_open, rx.grid(rx.foreach(g.opps, row), width="100%", column_gap="12px",
                                              grid_template_columns="repeat(auto-fill, minmax(min(100%, 420px), 1fr))")),
             spacing="2", width="100%"), padding="14px 10px", width="100%"),
-        rx.vstack(head, rx.grid(rx.foreach(g.opps, square), gap="14px", width="100%",
-                                grid_template_columns="repeat(auto-fill, minmax(min(100%, 250px), 1fr))"), spacing="3", width="100%", padding_top="6px"))
+        rx.vstack(head, rx.grid(rx.foreach(g.opps, square), gap="12px", width="100%",
+                                grid_template_columns="repeat(auto-fill, minmax(min(100%, 215px), 1fr))"), spacing="3", width="100%", padding_top="6px"))
 
 
 def sent() -> rx.Component:
