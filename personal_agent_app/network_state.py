@@ -68,6 +68,7 @@ class Opp:
     applied_on: str = ""
     fit: str = ""
     priority: str = ""
+    intake_label: str = ""
     rank: str = ""
     rank_colour: str = ""
     effort: int = 0
@@ -242,7 +243,11 @@ class NetworkState(AppState):
     sample: bool = True
     missing: bool = False
     subtitle: str = "What to apply to"
-    view: str = "apply"                  # apply | people | orgs
+    view: str = "university"             # university | jobs | programs | people
+    contacts: str = "people"             # in People: people | orgs
+    counts: dict[str, int] = {}          # open ones in each tab, and "<tab>:apply" the ones to apply to
+    intake: str = "?"                    # "?" until one is chosen: the nearest; "" all of them
+    intakes: list[Kind] = []
     # the top
     items: list[Ahead] = []
     missed: list[Opp] = []
@@ -255,6 +260,7 @@ class NetworkState(AppState):
     kind: str = ""
     stages: list[OppGroup] = []
     months: list[Month] = []
+    dated: bool = False                  # does the timeline have anything
     sent: int = 0
     answers: int = 0
     offers: int = 0
@@ -345,12 +351,9 @@ class NetworkState(AppState):
         self.quick_opps = [_make(Opp, o) for o in opps if o["stage"]]
         self.open_count, self.to_apply = len(live_ones), sum(o["stage"] == "to-apply" for o in live_ones)
         self.subtitle = f"{self.to_apply} to apply" if self.to_apply else f"{self.open_count} open"
-        self.kinds = [Kind(**k) for k in nd.categories(opps)]
-        if self.kind not in {k.key for k in self.kinds}:
-            self.kind = ""
+        self.counts = {k: sum(o["area"] == a and (o["stage"] == "to-apply" or not only) for o in live_ones)
+                       for a in nd.AREAS for k, only in ((a, False), (f"{a}:apply", True))}
         self._fill(opps, today)
-        past = nd.past(opps)
-        self.sent, self.answers, self.offers, self.ways = past["sent"], past["answers"], past["offers"], [Way(**w) for w in past["ways"]]
         people = nd.people(bundle, today)
         self.people_groups = [PeopleGroup(key=g["key"], title=g["title"], people=[
             _make(Person, p, talks=[Talk(**t) for t in p["talks"][:12]]) for p in g["people"]]) for g in people]
@@ -370,21 +373,48 @@ class NetworkState(AppState):
             self.g = next((x for g in self.org_groups for x in g.orgs if x.id == self.g.id), self.g)
 
     def _fill(self, opps: list[dict], today: dt.date):
+        opps = [o for o in opps if o["area"] == self.view]
+        past = nd.past(opps)
+        self.sent, self.answers, self.offers, self.ways = past["sent"], past["answers"], past["offers"], [Way(**w) for w in past["ways"]]
+        self.kinds = [Kind(**k) for k in nd.categories(opps)]
+        if self.kind not in {k.key for k in self.kinds}:
+            self.kind = ""
+        found = nd.intakes([o for o in opps if self.kind in ("", o["category"])]) if self.view == "university" else []
+        self.intakes = [Kind(**x) for x in found]
+        if self.intake and self.intake not in {x["key"] for x in found} and found:
+            self.intake = found[0]["key"]
+        chosen = nd.for_intake(opps, self.intake if found else "", today)
         self.stages = [OppGroup(key=g["key"], title=g["title"], colour=g["colour"], opps=[_make(Opp, o) for o in g["opps"]])
-                       for g in nd.groups(opps, self.kind)]
+                       for g in nd.groups(chosen, self.kind)]
         mine = [o for o in opps if o["stage"] and self.kind in ("", o["category"])]
         self.months = [Month(label=m["label"], year=m["year"], now=m["now"], marks=[Mark(**x) for x in m["marks"]])
                        for m in nd.road(mine, today)]
+        self.dated = any(m.marks for m in self.months)
 
     @rx.event
     def show(self, view: str):
         self.view = view
+        if view in nd.AREAS:
+            self.kind = ""
+            self._again()
+
+    @rx.event
+    def show_contacts(self, which: str):
+        self.contacts = which
+
+    @rx.event
+    def pick_intake(self, key: str):
+        self.intake = key
+        self._again()
+
+    def _again(self):
+        today = dt.date.today()
+        self._fill(nd.opportunities(self._bundle(), today, self._texts()), today)
 
     @rx.event
     def pick_kind(self, key: str):
         self.kind = "" if key == self.kind else key
-        today = dt.date.today()
-        self._fill(nd.opportunities(self._bundle(), today, self._texts()), today)
+        self._again()
 
     # ── the windows ────────────────────────────────────────────────────────
 

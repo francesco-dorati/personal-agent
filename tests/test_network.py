@@ -55,10 +55,34 @@ class Opportunities(unittest.TestCase):
         self.assertEqual(past["ways"][0]["label"], "Website")
 
     def test_a_name_without_its_kind(self):
-        for name, kind, left in (("MPhil CSE", "MPhil", "CSE"), ("PhD (Jan 2028 intake)", "PhD", "Jan 2028 intake"), ("PhD", "PhD", ""),
+        for name, kind, left in (("MPhil CSE", "MPhil", "CSE"), ("PhD (Jan 2028 intake)", "PhD", ""), ("PhD Robotics (Jan 2028 intake)", "PhD", "Robotics"), ("PhD", "PhD", ""),
                                  ("PhD / research master", "PhD", "Research master"), ("Research assistant", "Research", "Research assistant"),
                                  ("Big PhD (Jan intake)", "PhD", "Big (Jan intake)")):
             self.assertEqual(nd.detail(name, kind), left)
+
+    def test_the_intakes_a_page_names(self):
+        text = "## Dates\n- Aug 2027 intake: 15 Jan 2027\n- Jan 2028 intake: about 1 Aug 2027 (not published yet)"
+        self.assertEqual({k: v["date"] for k, v in page_text.intakes(text).items()}, {"2027-09": "2027-01-15", "2028-01": "2027-08-01"})
+        text = "## Dates\n- Round 2: 12 Jan 2027\n- Start: 1 Sep 2027\n- Spring 2028: opens Jul 2027, closes Dec 2027"
+        self.assertEqual({k: v["date"] for k, v in page_text.intakes(text).items()}, {"2027-09": "", "2028-01": ""})
+        self.assertTrue(page_text.intakes("## Dates\n- Aug 2027 intake: closed on 15 Dec")["2027-09"]["closed"])
+
+    def test_one_intake_at_a_time(self):
+        def opp(name, start, text):
+            row = {"id": name, "page_id": name, "title": name, "last_edited": "", "properties": {
+                "Status": "TO-APPLY", "Category": "PHD", "Deadline": {"start": "2027-06-15", "end": None}, "Start Date": {"start": start, "end": None} if start else None}}
+            return row, {"edited": "", "text": text}
+        today = dt.date(2026, 12, 27)
+        made = [opp("both", "2027-08-01", "## Dates\n- Aug 2027 intake: 15 Jan 2027\n- Jan 2028 intake: 1 Aug 2027"),
+                opp("spring", "2028-01-01", "## Dates\n- Aug 2027 intake: closed on 15 Dec\n- Jan 2028 intake: 15 Jun 2027"),
+                opp("undated spring", "2027-09-01", "## Dates\n- Deadline: 15 Jun 2027\n- Spring 2028: opens Jul 2027"), opp("PhD (Jan 2028 intake)", "", ""), opp("unknown", "", "")]
+        opps = nd.opportunities({"rows": {"Opportunities": [r for r, _ in made]}}, today, {r["id"]: t for r, t in made})
+        self.assertEqual([(x["label"], x["count"]) for x in nd.intakes(opps)], [("Sep 2027", 2), ("Jan 2028", 4), ("No intake yet", 1)])
+        self.assertEqual([(o["name"], o["date"]) for o in nd.for_intake(opps, "2027-09", today)], [("both", "2027-01-15"), ("undated spring", "2027-06-15")])
+        self.assertEqual([(o["name"], o["date"]) for o in nd.for_intake(opps, "2028-01", today)],
+                         [("PhD (Jan 2028 intake)", "2027-06-15"), ("spring", "2027-06-15"), ("both", "2027-08-01"), ("undated spring", "")])
+        self.assertEqual([o["name"] for o in nd.for_intake(opps, "none", today)], ["unknown"])
+        self.assertEqual(len(nd.for_intake(opps, "", today)), 5)
 
     def test_people_and_organizations(self):
         groups = {g["key"]: [p["name"] for p in g["people"]] for g in nd.people(self.b, TODAY)}

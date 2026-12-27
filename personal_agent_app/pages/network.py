@@ -115,11 +115,15 @@ def tile(view: str, icon: str, colour: str, label: str, value, note) -> rx.Compo
 
 
 def tiles() -> rx.Component:
+    def area(key: str, icon: str, colour: str, title: str) -> rx.Component:
+        ready = S.counts[f"{key}:apply"]
+        return tile(key, icon, colour, title, S.counts[key], rx.cond(ready > 0, ready.to_string() + " to apply", "open"))
     return rx.grid(
-        tile("apply", "send", PEACH, "Applications", S.open_count, S.to_apply.to_string() + " to apply"),
+        area("university", "graduation-cap", PEACH, "University"),
+        area("jobs", "briefcase", C["green"], "Jobs and internships"),
+        area("programs", "award", C["amber"], "Programs"),
         tile("people", "users", C["azure"], "People", S.people_count, rx.cond(S.to_write > 0, S.to_write.to_string() + " to write to", "")),
-        tile("orgs", "building-2", C["teal"], "Organizations", S.org_count, ""),
-        columns="3", width="100%", role="tablist", class_name="pa-tiles", gap="12px")
+        columns=rx.breakpoints(initial="2", md="4"), width="100%", role="tablist", class_name="pa-tiles", gap="12px")
 
 
 # ── applications ──────────────────────────────────────────────────────────
@@ -131,7 +135,26 @@ def kinds() -> rx.Component:
                          align="center", spacing="2", padding="6px 14px", border_radius="999px", cursor="pointer", border="1px solid",
                          border_color=rx.cond(on, k.colour, C["line"]), background=rx.cond(on, "var(--gray-a3)", "transparent"),
                          on_click=S.pick_kind(k.key))
-    return rx.hstack(rx.foreach(S.kinds, one), spacing="2", wrap="wrap")
+    return rx.cond(S.kinds.length() > 1, rx.hstack(rx.foreach(S.kinds, one), spacing="2", wrap="wrap"))
+
+
+def switch(options) -> rx.Component:
+    """A row of choices, one at a time."""
+    return rx.hstack(options, class_name="pa-switch", role="tablist", spacing="1", padding="4px", border_radius="10px", background="var(--gray-a2)",
+                     border=f"1px solid {C['line']}", width="fit-content", max_width="100%", overflow_x="auto")
+
+
+def choice(text, count, on, pick) -> rx.Component:
+    return rx.hstack(rx.text(text, size="2", weight=rx.cond(on, "bold", "regular"), white_space="nowrap"), small(count), align="center", spacing="2",
+                     padding="6px 14px", border_radius="7px", cursor="pointer", flex_shrink="0", role="tab", custom_attrs={"aria-selected": on},
+                     background=rx.cond(on, soft(PEACH, "26"), "transparent"), on_click=pick)
+
+
+def intakes() -> rx.Component:
+    """Which start: the timeline above has them all, the applications below only the chosen one."""
+    return rx.cond(S.intakes.length() > 0, switch(rx.fragment(
+        rx.foreach(S.intakes, lambda k: choice(k.label, k.count, S.intake == k.key, S.pick_intake(k.key))),
+        choice("All", S.counts["university"], S.intake == "", S.pick_intake("")))))
 
 
 def month(m: Month) -> rx.Component:
@@ -185,6 +208,7 @@ def square(o: Opp) -> rx.Component:
                   align="start", spacing="2", width="100%"),
         rx.cond((o.org != "") & (o.detail != ""), rx.text(o.detail, size="2", color="var(--gray-11)", line_height="1.35", style=clamp(2))),
         by_when(o),
+        rx.cond((S.intake == "") & (o.intake_label != "") & (S.view == "university"), small("Starts " + o.intake_label)),
         rx.cond(o.fit != "", small(o.fit + " fit", color=rx.cond(o.fit == "High", C["amber"], "var(--gray-11)"))),
         rx.cond(o.needed > 0, rx.hstack(rx.box(progress(o.ready, o.needed, o.kind_colour), flex="1"), small(o.ready.to_string() + "/" + o.needed.to_string()),
                                         align="center", spacing="2", width="100%", padding_top="2px", title="Ready: " + o.ready.to_string() + " of " + o.needed.to_string())),
@@ -211,9 +235,9 @@ def stage(g: OppGroup) -> rx.Component:
     return rx.cond(
         g.key == "watching",
         card(rx.vstack(
-            rx.hstack(head, rx.spacer(), rx.icon(rx.cond(S.watching_open, "chevron-up", "chevron-down"), size=16), align="center", width="100%",
+            rx.hstack(head, rx.spacer(), rx.icon(rx.cond(S.watching_open | (S.stages.length() == 1), "chevron-up", "chevron-down"), size=16), align="center", width="100%",
                       padding_x="10px", cursor="pointer", on_click=S.toggle_watching),
-            rx.cond(S.watching_open, rx.grid(rx.foreach(g.opps, row), width="100%", column_gap="12px",
+            rx.cond(S.watching_open | (S.stages.length() == 1), rx.grid(rx.foreach(g.opps, row), width="100%", column_gap="12px",
                                              grid_template_columns="repeat(auto-fill, minmax(min(100%, 420px), 1fr))")),
             spacing="2", width="100%"), padding="14px 10px", width="100%"),
         rx.vstack(head, rx.grid(rx.foreach(g.opps, square), gap="12px", width="100%",
@@ -242,7 +266,9 @@ def sent() -> rx.Component:
 def applications() -> rx.Component:
     return rx.vstack(
         kinds(),
-        card(rx.hstack(rx.foreach(S.months, month), spacing="2", align="start", width="100%", overflow_x="auto"), width="100%", padding="14px 16px"),
+        rx.cond(S.dated, card(rx.hstack(rx.foreach(S.months, month), spacing="2", align="start", width="100%", overflow_x="auto"), width="100%", padding="14px 16px")),
+        intakes(),
+        rx.cond(S.stages.length() == 0, rx.text("Nothing open here. New adds one.", size="2", color="var(--gray-10)")),
         rx.foreach(S.stages, stage), sent(), spacing="4", width="100%", align="stretch")
 
 
@@ -296,6 +322,13 @@ def organizations() -> rx.Component:
     def one(g: OrgGroup) -> rx.Component:
         return group_card(g.title, g.orgs.length(), rx.foreach(g.orgs, org))
     return rx.vstack(rx.foreach(S.org_groups, one), spacing="4", width="100%", align="stretch")
+
+
+def contacts() -> rx.Component:
+    return rx.vstack(
+        switch(rx.fragment(choice("People", S.people_count, S.contacts == "people", S.show_contacts("people")),
+                           choice("Organizations", S.org_count, S.contacts == "orgs", S.show_contacts("orgs")))),
+        rx.cond(S.contacts == "orgs", organizations(), people()), spacing="4", width="100%", align="stretch")
 
 
 # ── the windows ───────────────────────────────────────────────────────────
@@ -428,5 +461,5 @@ def network() -> rx.Component:
         rx.cond(S.missing, rx.text("Couldn't find Opportunities in Notion: refresh the app, and share the page with the server", size="2", color=C["amber"])),
         rx.el.datalist(rx.foreach(S.org_names, lambda x: rx.el.option(value=x)), id="pa-orgs"),
         top(), tiles(),
-        rx.match(S.view, ("people", people()), ("orgs", organizations()), applications()),
+        rx.match(S.view, ("people", contacts()), applications()),
         person_window(), org_window(), form_window())

@@ -307,6 +307,44 @@ def rounds(text: str) -> list[dict]:
     return sorted(out, key=lambda r: r["date"])
 
 
+_SEASONS = {"spring": 1, "winter": 1, "summer": 6, "fall": 9, "autumn": 9}
+_WHEN = re.compile(r"\b(" + "|".join(_SEASONS) + r"|" + "|".join(m + r"[a-z]*" for m in _MONTHS) + r")\.? (20\d\d)\b", re.I)
+
+
+def intake(month: int, year: int) -> str:
+    """The intake a start belongs to, as "2027-09": terms that start from July to October are one, from November to March the next."""
+    if 7 <= month <= 10:
+        return f"{year}-09"
+    return f"{year + (month >= 11)}-01" if month >= 11 or month <= 3 else f"{year}-{month:02d}"
+
+
+def _intakes_in(words: str) -> list[str]:
+    return [intake(_SEASONS.get(m.lower()) or _MONTHS.index(m.lower()[:3]) + 1, int(y)) for m, y in _WHEN.findall(words)]
+
+
+def intakes(text: str) -> dict[str, dict]:
+    """The intakes named in the Dates section: "Jan 2028 intake: 31 Jul 2027", "Start: 1 Sep 2027" →
+    {"2028-01": {"date": "2027-07-31", "closed": False}}. The date is the last day to apply for that one, if it says."""
+    out: dict[str, dict] = {}
+    for x in split(organize(text))[1]:
+        if _BY_TITLE.get(x["title"].lower()) != "dates":
+            continue
+        for y in x["lines"]:
+            label, colon, rest = _words(_BULLET.sub("", y)).partition(":")
+            if not colon or len(label) > 40:
+                continue
+            if re.match(r"starts?\b", label, re.I):
+                for key in _intakes_in(rest):
+                    out.setdefault(key, {"date": "", "closed": False})
+                continue
+            days = _DAY.findall(rest.split("(")[0])
+            for key in _intakes_in(label):
+                shut = bool(re.search(r"\bclosed\b", rest, re.I))
+                date = "" if shut or not days else f"{int(days[-1][2])}-{_MONTHS.index(days[-1][1].lower()[:3]) + 1:02d}-{int(days[-1][0]):02d}"
+                out[key] = {"date": date, "closed": shut}
+    return out
+
+
 def missing(text: str) -> list[dict]:
     """The sections it could still have."""
     have = {x["key"] for x in sections(text)}

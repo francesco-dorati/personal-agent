@@ -34,6 +34,9 @@ CATEGORY_COLOURS = {"MPHIL": C["rose"], "PHD": C["azure"], "RESEARCH-ASSISTANT":
 CHANNELS = {"PORTAL": "Website", "COLD-EMAIL": "Cold email", "PLATFORM-MESSAGE": "Message", "REFERRAL": "Referral",
             "LAB-FORM": "Lab form", "": "Other"}
 ACADEMIC = {"MPHIL", "PHD", "PROGRAM"}
+# the tabs: what each holds
+AREAS = {"university": ("MPHIL", "PHD"), "jobs": ("INTERNSHIP", "JOB", "RESEARCH-ASSISTANT", "COLLABORATION", ""), "programs": ("PROGRAM",)}
+AREA_OF = {c: area for area, its in AREAS.items() for c in its}
 # what an application usually takes: one tap adds them as tasks
 CHECKLISTS = {True: ["Check the requirements", "Ask the referees", "Get CV and transcripts ready", "Write the statement"],
               False: ["Adapt the CV", "Look for someone who knows the team", "Write the message"]}
@@ -82,8 +85,9 @@ def split_name(title: str, orgs: list[str]) -> str:
 
 
 def detail(name: str, kind: str) -> str:
-    """What's left of a name once its kind is said: 'MPhil CSE' → 'CSE', 'PhD (Jan 2028 intake)' → 'Jan 2028 intake'."""
+    """What's left of a name once its kind is said: 'MPhil CSE' → 'CSE', 'PhD Robotics (Jan 2028 intake)' → 'Robotics'."""
     rest = re.sub(rf"\b{re.escape(kind)}\b", " ", name, flags=re.I) if kind in ("MPhil", "PhD") else name
+    rest = re.sub(r"\(?\b[A-Z][a-z]+ 20\d\d intake\b\)?", " ", rest)        # (the page says it apart)
     rest = re.sub(r"\s+", " ", rest).strip(" -–/,:")
     rest = re.sub(r"^in (?=\S)", "", rest)
     rest = rest[1:-1] if re.fullmatch(r"\([^()]*\)", rest) else rest
@@ -115,7 +119,7 @@ def _pages(saved: dict) -> dict:
     page = page_text.summary(saved.get("text") or "")
     left = [re.sub(r"\s*\([^)]*\)", "", x) for x in page["missing"]]
     left = [x for i, x in enumerate(left) if not any(x != y and y.startswith(x) or x == y and j < i for j, y in enumerate(left))]
-    return {"rounds": page_text.rounds(saved.get("text") or ""), "ready": page["ready"], "needed": page["needed"], "missing_items": left, "gist": page["gist"]}
+    return {"rounds": page_text.rounds(saved.get("text") or ""), "named": page_text.intakes(saved.get("text") or ""), "ready": page["ready"], "needed": page["needed"], "missing_items": left, "gist": page["gist"]}
 
 
 def opportunities(bundle: dict | None, today: dt.date | None = None, texts: dict | None = None) -> list[dict]:
@@ -160,6 +164,9 @@ def opportunities(bundle: dict | None, today: dt.date | None = None, texts: dict
             "days": (date - today).days if date else 0, **page, "round": turn["label"] if turn and not mine else "",
             "next": next((t["title"].removesuffix(f": {title}") for t in its if not t["done"]), "")})
     for o in out:
+        o["area"] = AREA_OF.get(o["category"], "jobs")
+        o["intakes"], o["main"] = _intakes(o)
+        o["intake_label"] = " or ".join(intake_name(k) for k in o["intakes"])
         o["detail"] = detail(o["short"] if o["org"] else o["name"], o["kind"])
         o["effort"] = {"EASY": 1, "MEDIUM": 2, "HARD": 3}.get(o["hard_raw"], 0)
         o["rank"] = next((t for p, t, *_ in PRIORITIES if p == o["priority"]), "")
@@ -201,6 +208,47 @@ def ahead(bundle: dict | None, today: dt.date | None = None, texts: dict | None 
             "undated": [o for o in opps if o["stage"] == "to-apply" and not o["apply_by"] and not o["missed"]]}
 
 
+def intake_name(key: str) -> str:
+    return f"{dt.date(int(key[:4]), int(key[5:]), 1):%b %Y}"
+
+
+def _intakes(o: dict) -> tuple[dict[str, str], str]:
+    """({intake: its last day to apply, or ""}, the main one: that of its Start Date). Closed ones are out."""
+    named = o["named"]
+    start = _date({"start": o["starts_on"]}) if o["starts_on"] else None
+    main = page_text.intake(start.month, start.year) if start else ""
+    if not named and not main:                  # a name can say it: "PhD (Jan 2028 intake)"
+        named = {k: {"date": "", "closed": False} for k in page_text._intakes_in(o["name"])}
+    found = {k: x["date"] for k, x in named.items() if not x["closed"]}
+    if main and not (named.get(main) or {}).get("closed"):
+        found.setdefault(main, "")
+    return dict(sorted(found.items())), main if main in found else next(iter(sorted(found)), "")
+
+
+def intakes(opps: list[dict]) -> list[dict]:
+    """The intakes to choose from, in order, then what has none: {key, label, count}. All of them is ""."""
+    n = Counter(k for o in opps if o["stage"] for k in (o["intakes"] or {"none": ""}))
+    return [{"key": k, "label": "No intake yet" if k == "none" else intake_name(k), "count": n[k]} for k in sorted(n, key=lambda k: (k == "none", k))]
+
+
+def for_intake(opps: list[dict], key: str, today: dt.date | None = None) -> list[dict]:
+    """Those with that intake, each with the day to apply for it."""
+    today = today or dt.date.today()
+    if not key:
+        return opps
+    out = []
+    for o in opps:
+        if key not in (o["intakes"] or {"none": ""}):
+            continue
+        own = o["intakes"].get(key, "")
+        if o["stage"] in ("watching", "to-apply") and not (o["yours"] and key == o["main"]) and (own or key not in ("none", o["main"])):
+            date = _date({"start": own}) if own else None       # (another intake's day would be wrong here)
+            o = {**o, "date": own, "date_label": day(date, today), "away": away(date, today), "round": "", "yours": False,
+                 "late": bool(date and date < today), "soon": bool(date and 0 <= (date - today).days <= DAYS), "missed": bool(date and date < today)}
+        out.append(o)
+    return sorted(out, key=lambda o: (o["date"] or "9999", o["name"].lower()))
+
+
 def road(opps: list[dict], today: dt.date | None = None, months: int = 12) -> list[dict]:
     """The coming months, each with its `marks`: the day you chose for an application, each of its
     rounds, or its deadline if it has none: {id, org, kind, label, date, when, colour, name, yours}."""
@@ -209,6 +257,7 @@ def road(opps: list[dict], today: dt.date | None = None, months: int = 12) -> li
     for o in opps:
         days = [("Your day", o["apply_by"])] if o["apply_by"] else []
         days += [(x["label"], x["date"]) for x in o["rounds"]] or [("Deadline", o["deadline"])]
+        days += [(f"{intake_name(k)} intake", d) for k, d in o["intakes"].items() if d and d not in {x for _, x in days}]
         if o["stage"] not in ("watching", "to-apply"):
             days = []
         marks += [{"id": o["id"], "org": o["org_short"], "kind": o["kind"], "label": label, "date": day_, "when": day(_date({"start": day_}), today),
