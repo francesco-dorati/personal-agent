@@ -56,19 +56,19 @@ GENRES = {6005: "Social", 6016: "Entertainment", 6011: "Entertainment", 6008: "E
 # App Store files where nobody would look for them: Instagram under photos, WhatsApp under social networks.
 KNOWN = {name: category for category, names in {
     "Social": "instagram, facebook, tiktok, threads, x, twitter, reddit, linkedin, snapchat, bereal, pinterest, bluesky, mastodon, "
-              "tumblr, tinder, bumble, hinge",
+              "tumblr, tinder, bumble, hinge, badoo, feeld, pure, happn, grindr, okcupid",
     "Messages": "whatsapp, whatsapp business, telegram, messenger, signal, discord, wechat, line, kakaotalk, viber, slack, "
                 "microsoft teams, teams, zoom, google meet, skype, messages, messaggi, phone, telefono, facetime, mail, gmail, "
                 "outlook, microsoft outlook, spark",
     "Entertainment": "youtube, youtube music, netflix, prime video, disney+, twitch, spotify, letterboxd, music, musica, podcasts, "
                      "podcast, tv, apple tv, photos, foto, camera, fotocamera, raiplay, infinity, mubi, now",
-    "Web": "safari, chrome, google chrome, firefox, brave, edge, microsoft edge, opera, arc search, duckduckgo, google",
+    "Web": "web, safari, chrome, google chrome, firefox, brave, edge, microsoft edge, opera, arc search, duckduckgo, google",
     "Work & study": "claude, chatgpt, gemini, perplexity, notion, notion calendar, notes, note, reminders, promemoria, calendar, "
                     "calendario, files, file, github, overleaf, books, libri, kindle, news, freeform, google drive, google docs, "
                     "duolingo, translate, traduci, voice memos, memo vocali, preview, anteprima",
     "Everyday": "settings, impostazioni, maps, mappe, google maps, weather, meteo, clock, orologio, wallet, health, salute, fitness, "
                 "forma, shortcuts, comandi rapidi, home, casa, find my, dov'è, contacts, contatti, calculator, calcolatrice, "
-                "app store, passwords, password, watch, compass, bussola, measure, metro, tips, suggerimenti",
+                "app store, scalable, scalable capital, trade republic, revolut, passwords, password, watch, compass, bussola, measure, metro, tips, suggerimenti",
 }.items() for name in names.split(", ")}
 RENAMED = {"incallservice": "Phone"}
 SYSTEM = {"eyereliefui", "user authentication", "authenticationservicesui", "servicespaymentangel", "businessactionsheet",
@@ -198,7 +198,8 @@ def look_up(app: str, countries: tuple[str, ...]) -> tuple[str, str]:
 
 def _categories(db: sqlite3.Connection, apps: list[str], countries: tuple[str, ...] = ()) -> dict[str, tuple[str, str]]:
     """{app: (name, category)}. With countries, new apps are looked up, once each."""
-    kept = {app: (name, category) for app, name, category in db.execute("SELECT app, name, category FROM app_category")}
+    kept = {app: (name, category) for app, name, category, by in db.execute("SELECT app, name, category, said_by FROM app_category")
+            if by == "me" or app not in KNOWN}
     out, asked = {}, 0
     for app in apps:
         key = app.lower()
@@ -286,6 +287,22 @@ def _waiting(db: sqlite3.Connection) -> list[str]:
         "HAVING screen_written.minutes IS NULL OR screen_written.minutes != round(sum(screen.minutes)) ORDER BY day DESC")]
 
 
+def _outdated(db: sqlite3.Connection) -> list[str]:
+    """Apps filed by the App Store before the list here had them."""
+    return [app for app, category in db.execute("SELECT app, category FROM app_category WHERE said_by = 'store'")
+            if KNOWN.get(app, category) != category]
+
+
+def _refile(ws: Workspace, db: sqlite3.Connection) -> None:
+    """Write their newest day again: the app takes an app's category from there."""
+    old = _outdated(db)
+    newest = {max((d for d, a in db.execute("SELECT day, app FROM screen WHERE minutes >= 0.5") if a.lower() == app), default=None) for app in old}
+    for day in sorted(newest - {None}):
+        _write(ws, db, day, _categories(db, [a for (a,) in db.execute("SELECT app FROM screen WHERE day = ?", (day,))]))
+    with db:
+        db.executemany("DELETE FROM app_category WHERE app = ? AND said_by = 'store'", [(app,) for app in old])
+
+
 def sync(ws: Workspace) -> int:
     """Bring every day that isn't in Notion yet into its check-in, the newest first. What fails is
     tried again when the phone calls the next time. Returns how many were written."""
@@ -300,6 +317,7 @@ def sync(ws: Workspace) -> int:
                 every = [a for (a,) in db.execute("SELECT app FROM screen WHERE day = ?", (todo[0],))]
                 _write(ws, db, todo[0], {**_categories(db, every), **known})
                 done += 1
+            _refile(ws, db)
         return done
     finally:
         _syncing.release()
@@ -320,7 +338,7 @@ def receive(ws: Workspace, text: str, now: dt.datetime | None = None, later=_in_
     today = _today(ws, now)
     with closing(_db(ws)) as db:
         if text.strip().lower().startswith("days?"):
-            if _waiting(db):
+            if _waiting(db) or _outdated(db):
                 later(ws)
             return str(days_missing(db, today))
         text = re.sub(r"\A\s*#screen time[^\S\n]*(\r?\n|\Z)", "", text)

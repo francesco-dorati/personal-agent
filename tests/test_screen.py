@@ -163,6 +163,19 @@ class Categories(Base):
             with self.assertRaisesRegex(QueryError, why):
                 screen.set_category(self.ws, app, category)
 
+    def test_an_app_added_to_the_list_moves_unless_the_user_said(self):
+        self.send(DAY + DAY.replace("12-27", "12-26"))
+        with mock.patch.dict(screen.KNOWN, {"strava": "Social"}):
+            self.assertEqual(self.send("days?"), "0")
+            self.assertIn("Strava (Social)", self.row()["Screen time apps"])
+            before = len(self.ws.pages_of(QUEUE))
+            self.send("days?")
+            self.assertEqual(len(self.ws.pages_of(QUEUE)), before)          # once
+        screen.set_category(self.ws, "Strava", "Games")
+        with mock.patch.dict(screen.KNOWN, {"strava": "Social"}):
+            self.send("days?")
+        self.assertIn("Strava (Games)", self.row()["Screen time apps"])
+
     def test_every_common_app_has_a_real_category(self):
         self.assertLessEqual({*screen.KNOWN.values(), *screen.GENRES.values()}, set(screen.CATEGORIES))
 
