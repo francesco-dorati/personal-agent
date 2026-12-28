@@ -89,6 +89,7 @@ Tests: `uv run python -m unittest discover -s tests -v` (offline, fake Notion).
 | `remove_place` | For apps: the user removes a city or a country. It moves to Notion's trash, restorable for 30 days; linked trips stay. Only with source "me" | `remove_place("Oslo")` |
 | `remove_opportunity` | For apps: the user deletes an opportunity. It moves to Notion's trash, restorable for 30 days; its tasks and people stay. Only with source "me" | `remove_opportunity("OPP-3")` |
 | `set_logged` | Marks one or many days as logged, or not (Log Complete): what isn't there wasn't done. Logging a habit ticks its day by itself. Written at once, without a queue row; many days may need the same call again | `set_logged("2026-12-13..2026-12-16")` |
+| `set_app_category` | Says which category an app counts as in the screen time, from now on. Written at once; only when the user says so | `set_app_category("Strava", "Social")` |
 | `log_checkin` | Writes the day's Daily Check-In at once (creates, or updates that day's row). `city` only when it changes: today's goes on until the next change, a past day's is that day only (or up to `city_until`, or `still_there=true`) | `log_checkin(sleep_hours=7.5, satisfaction=80, work_satisfaction=40)` |
 | `sync_letterboxd` | Brings your public Letterboxd diary into Movies, with a habit log for each first watch. Your own diary is written at once (with history, undone with `revert`); uncertain matches are proposed. `LETTERBOXD_AUTO=0`: propose everything | `sync_letterboxd()` |
 | `movie_watchlist` | Your Letterboxd watchlist (from the last export you imported) without the films you've seen. Plain data: the assistant chooses from your ratings and what you ask for. Read-only | `movie_watchlist()` |
@@ -247,6 +248,7 @@ Notes:
 | `proposals.py` | Write path: the Assistant Queue (`propose` … `revert`) and direct logs |
 | `habits.py` | `log_habit`, `log_checkin`, `habits_status` |
 | `sleep.py`, `workouts.py` | What an Apple Watch recorded, sent by iPhone Shortcuts (apple-watch.md) |
+| `screen.py` | Screen time, sent by an iPhone Shortcut, and the apps' categories (screen-time.md) |
 | `domain.py` | Shortcuts that build proposals (interactions, commitments, people, conversations…) |
 | `review.py` | The weekly review |
 | `calllog.py` | Call log in `logs/calls.jsonl` |

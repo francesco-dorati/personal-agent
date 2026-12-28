@@ -30,7 +30,7 @@ class Settings:
     allowed_hosts: tuple[str, ...] = ()   # extra Host names the HTTP transport accepts (PERSONAL_AGENT_ALLOWED_HOSTS)
     public_url: str = ""            # public HTTPS address assistants use; turns OAuth on (PERSONAL_AGENT_PUBLIC_URL)
     owner_password: str = ""        # the password typed on the OAuth login page (PERSONAL_AGENT_OWNER_PASSWORD)
-    health_token: str = ""          # lets the iPhone Shortcut send sleep, and nothing else (PERSONAL_AGENT_HEALTH_TOKEN)
+    health_token: str = ""          # lets the iPhone's Shortcuts send sleep, workouts and screen time, and nothing else (PERSONAL_AGENT_HEALTH_TOKEN)
     state_dir: Path = REPO_ROOT / ".state"   # where OAuth clients and token hashes persist (PERSONAL_AGENT_STATE_DIR)
 
 

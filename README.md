@@ -15,6 +15,7 @@ machine for yourself and a few people you trust.
 | Keep it always on, or host it for others | [HOSTING.md](HOSTING.md) |
 | See every tool, command and setting | [docs/reference.md](docs/reference.md) |
 | Bring in sleep from an Apple Watch | [docs/apple-watch.md](docs/apple-watch.md) |
+| Bring in screen time from an iPhone | [docs/screen-time.md](docs/screen-time.md) |
 | Know what is in the Notion template | [notion/README.md](notion/README.md) |
 | Change how it works | [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) |
 

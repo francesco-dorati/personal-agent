@@ -23,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import books, calllog, domain, films, habits, letterboxd, page_edit, page_shape, places, proposals, review as review_mod, sleep, todos, tools, workouts
+from . import books, calllog, domain, films, habits, letterboxd, page_edit, page_shape, places, proposals, review as review_mod, screen, sleep, todos, tools, workouts
 from .config import load_settings
 from .guide import guide_text
 from .once import once
@@ -593,6 +593,21 @@ def set_logged(
     return once(request_id, lambda: habits.set_logged(_workspace(), days, logged, source))
 
 
+@mcp.tool(annotations=WRITES)
+@_safe
+@_logged
+def set_app_category(
+    app: Annotated[str, Field(description="The app, as Screen time apps names it.")],
+    category: Annotated[str, Field(description="One of: " + ", ".join(screen.CATEGORIES) + ".")],
+    request_id: Annotated[str | None, Field(description="For apps: the same value on a retry, so it's written once.")] = None,
+) -> str:
+    """Say which category an app counts as in the user's screen time. Only when the user says so.
+    Written at once; it holds for the days to come too.
+
+    Example: set_app_category("Strava", "Social")."""
+    return once(request_id, lambda: screen.set_category(_workspace(), app, category))
+
+
 @mcp.tool(annotations=REMOVES)
 @_safe
 @_logged
@@ -963,7 +978,7 @@ class BearerAuth:
     The token is either the static `PERSONAL_AGENT_TOKEN` (Claude Code, the Jetson worker) or, when
     OAuth is on, an access token issued by `OwnerOAuthProvider` (hosted assistants). The OAuth
     endpoints themselves stay reachable without a token; they refuse everyone but the owner.
-    The sleep and workout addresses take their own token only, and that token opens nothing else.
+    The sleep, workout and screen time addresses take their own token only, and that token opens nothing else.
     """
 
     def __init__(self, app, token: str, oauth=None, resource_metadata_url: str | None = None,
@@ -1006,7 +1021,7 @@ class BearerAuth:
 
 
 def _receive_health(what: str, receive):
-    """POST from the iPhone Shortcuts: sleep.py and workouts.py. Answers with one line of text."""
+    """POST from the iPhone Shortcuts: sleep.py, workouts.py and screen.py. Answers with one line of text."""
     async def endpoint(request):
         from starlette.concurrency import run_in_threadpool
         from starlette.responses import PlainTextResponse
@@ -1028,7 +1043,8 @@ def _receive_health(what: str, receive):
     return endpoint
 
 
-HEALTH_PATHS = {sleep.PATH: ("Sleep", sleep.receive), workouts.PATH: ("Workout", workouts.receive)}
+HEALTH_PATHS = {sleep.PATH: ("Sleep", sleep.receive), workouts.PATH: ("Workout", workouts.receive),
+                screen.PATH: ("Screen time", screen.receive)}
 
 
 def build_http_app(host: str, path: str, token: str, extra_hosts: tuple[str, ...] = (),

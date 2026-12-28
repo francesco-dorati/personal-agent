@@ -24,7 +24,7 @@ sudo systemctl restart personal-agent
 grep HEALTH .env            # the token, for the Shortcut
 ```
 
-This token can only send sleep and workouts. It can't read anything, and your main token isn't on the phone.
+This token can only send sleep, workouts and [screen time](screen-time.md). It can't read anything, and your main token isn't on the phone.
 
 ## 2. The Shortcut (on the iPhone)
 

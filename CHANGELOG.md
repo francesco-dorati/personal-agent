@@ -4,6 +4,9 @@ Structure and behaviour changes that existing users need to apply.
 
 ## Unreleased
 
+- Screen time from an iPhone: a Shortcut sends each day's apps to `POST /health/screen` (docs/screen-time.md; the
+  same token as sleep). To use it, add to Daily Check-In a number **Screen time** and a text **Screen time apps**,
+  then run `overview(refresh=true)`. New tool: `set_app_category`, when the user corrects an app's category.
 - Page content keeps its links, as Markdown (`Fees [here](https://…)`); before, only the word was
   left. New tool for apps: `tick_todo`, a box inside an item's page. Nothing to change in Notion.
 - `propose` needs a `summary`: what the agent changed, in fewer than 20 words. It opens the row's Reason /
