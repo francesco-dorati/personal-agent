@@ -1,5 +1,5 @@
 """Tracking: one day at the top, then three tiles that choose what's below: your habits (a calendar and
-every habit; click one and the page turns to it), your sleep, their analysis together (analysis.py).
+every habit; click one and the page turns to it), your sleep, your screen time, their analysis together (analysis.py).
 Everything shown comes from HabitsState (your data once fetched, invented samples until then)."""
 import reflex as rx
 
@@ -322,6 +322,7 @@ def log_menu() -> rx.Component:
 
 
 SLEEP = "#5b83d8"
+SCREEN = C["orange"]
 
 
 def quiet_button(icon: str, text, on_click) -> rx.Component:
@@ -540,9 +541,15 @@ def tiles() -> rx.Component:
              rx.cond(s.sleep_stages.length() > 0, rx.hstack(rx.foreach(s.sleep_stages, part), spacing="0", gap="2px",
                                                             width="100%", max_width="220px")),
              rx.foreach(s.sleep_nights, lambda n: bar(n.level, SLEEP, n.chosen))),
+        rx.cond(s.screen_any, tile(
+            "screen", "smartphone", SCREEN, "Screen time", rx.cond(s.screen_has, s.screen_value, "–"),
+            rx.cond(s.screen_has, s.screen_day, "not received"),
+            rx.cond(s.screen_parts.length() > 0, rx.hstack(rx.foreach(s.screen_parts, part), spacing="0", gap="2px",
+                                                           width="100%", max_width="220px")),
+            rx.foreach(s.screen_days, lambda n: bar(n.level, SCREEN, n.chosen)))),
         tile("analysis", "chart-line", C["amber"], "Analysis", s.link_count.to_string() + " links", "found", rx.fragment(),
              rx.foreach(s.link_bars, lambda x: bar(x, C["amber"], True))),
-        columns="3", width="100%", role="tablist", class_name="pa-tiles", gap="12px")
+        columns="3", width="100%", role="tablist", class_name=rx.cond(s.screen_any, "pa-tiles pa-four", "pa-tiles"), gap="12px")
 
 
 def checkin_dialog() -> rx.Component:
@@ -755,6 +762,7 @@ def habits_view() -> rx.Component:
 def habits() -> rx.Component:
     from .analysis import analysis_view
     from .books import page_window              # which page? after ticking the reading habit
+    from .screen import screen_view
     from .sleep import sleep_view
     return frame(
         "habits",
@@ -763,5 +771,5 @@ def habits() -> rx.Component:
         day_panel(),
         tiles(),
         log_dialog(), checkin_dialog(), where_dialog(), confirm_dialog(),
-        rx.match(HabitsState.view, ("sleep", sleep_view()), ("analysis", analysis_view()), habits_view()),
+        rx.match(HabitsState.view, ("sleep", sleep_view()), ("screen", screen_view()), ("analysis", analysis_view()), habits_view()),
     )

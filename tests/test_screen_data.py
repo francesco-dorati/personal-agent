@@ -1,0 +1,110 @@
+"""Screen time: the day, the weeks, and what goes with it.   python -m unittest discover tests"""
+import datetime as dt
+import unittest
+from statistics import median
+
+from personal_agent_app import cross_data, habits_data, sample, screen_data, sleep_data
+
+TODAY = dt.date(2026, 12, 28)
+FACES = [{"name": "Read", "category": "Mind", "slug": "read", "colour": "#112233", "id": "HAB-1", "icon_kind": "", "icon": ""}]
+
+
+def day(back: int, minutes=None, apps="", **more) -> dict:
+    d = (TODAY - dt.timedelta(days=back)).isoformat()
+    return {"title": d, "properties": {"Date": {"start": d}, "Log Complete": True, "Screen time": minutes, "Screen time apps": apps, **more}}
+
+
+def bundle(days: list[dict], reads=()) -> dict:
+    log = lambda b: {"title": "Read", "properties": {"Date": {"start": (TODAY - dt.timedelta(days=b)).isoformat()}, "Habit": ["Read"]}}  # noqa: E731
+    return {"rows": {"Daily Check-In": days, "Habits Log": [log(b) for b in reads],
+                     "Habits": [{"title": "Read", "properties": {"Status": "ACTIVE", "Category": ["Mind"]}}]}}
+
+
+class Day(unittest.TestCase):
+    def setUp(self):
+        self.b = bundle([day(1, 100, "48m Clips (Social)\n30m App (beta) (Everyday)\n20m Chat (Messages)"),
+                         day(2, 60, "60m Clips (Entertainment)"), day(3)])
+
+    def test_today_shows_yesterday(self):
+        v = screen_data.view(self.b, TODAY.isoformat(), TODAY)
+        self.assertEqual((v["title"], v["day"], v["value"], v["has"]), ("Yesterday", "yesterday", "1h40", True))
+        self.assertEqual([(p["label"], p["value"]) for p in v["parts"]], [("Social", "48m"), ("Messages", "20m"), ("Everyday", "30m"), ("Other", "2m")])
+        self.assertEqual([a["name"] for a in v["apps"]], ["Clips", "App (beta)", "Chat"])
+        self.assertEqual((v["columns"][-1]["chosen"], v["columns"][-1]["level"]), (True, "100%"))
+
+    def test_a_day_without_it(self):
+        v = screen_data.view(self.b, (TODAY - dt.timedelta(days=3)).isoformat(), TODAY)
+        self.assertEqual((v["any"], v["has"], v["value"], v["apps"]), (True, False, "", []))
+        self.assertFalse(screen_data.view(bundle([day(1)]), TODAY.isoformat(), TODAY)["any"])
+        self.assertFalse(screen_data.view(None, "nonsense", TODAY)["any"])
+
+    def test_an_app_has_the_category_of_its_newest_day_everywhere(self):
+        v = screen_data.view(self.b, (TODAY - dt.timedelta(days=2)).isoformat(), TODAY)
+        self.assertEqual(v["apps"][0]["category"], "Social")
+        self.assertEqual(screen_data.recategorise(self.b, "Clips", "Games"), "Social")
+        self.assertEqual(screen_data.view(self.b, (TODAY - dt.timedelta(days=2)).isoformat(), TODAY)["apps"][0]["category"], "Games")
+        self.assertEqual(screen_data.recategorise(self.b, "Nope", "Games"), "")
+
+    def test_against_your_usual(self):
+        b = bundle([day(1, 200)] + [day(n, 100) for n in range(2, 9)])
+        self.assertEqual(screen_data.view(b, TODAY.isoformat(), TODAY)["against"], "1h40 more than usual")
+
+    def test_the_days_alone_are_not_a_check_in_for_the_place(self):
+        self.assertTrue(habits_data.only_city({"City": ["Rome"], "Screen time": 50}))
+
+
+class Together(unittest.TestCase):
+    def setUp(self):
+        reads = range(1, 31, 2)
+        self.b = bundle([day(n, (100 if n in reads else 190) + n / 100, "50m Clips (Social)", **{"Sleep hours": 8 if n - 1 in range(1, 31, 2) else 7,
+                             "Wake-up time": 8, "Day type": ["Work"] if n % 3 else ["Free"]}) for n in range(1, 31)], reads)
+
+    def test_habits(self):
+        row = screen_data.with_habits(self.b, FACES, TODAY)[0]
+        self.assertEqual((row["phone"]["text"], row["days"]), ("1h30 less", 15))
+        self.assertEqual(screen_data.for_habit([row], "Read")[0]["value"], "1h30 less")
+        self.assertEqual(screen_data.for_habit([row], "Run"), [])
+
+    def test_days_not_logged_are_unknown(self):
+        for r in self.b["rows"]["Daily Check-In"]:
+            r["properties"]["Log Complete"] = False
+        self.assertEqual(screen_data.with_habits(self.b, FACES, TODAY), [])
+
+    def test_nights_and_kinds_of_day(self):
+        n = screen_data.nights_after(self.b)
+        self.assertEqual(n["slept"]["text"], sleep_data.length(-self.longer()) + " shorter")
+        self.assertEqual({k["name"] for k in screen_data.by_type(self.b)}, {"Work", "Free"})
+        self.assertEqual(screen_data.nights_after(bundle([day(1, 50)]))["split"], "")
+        self.assertEqual(screen_data.day_before(self.b, (TODAY - dt.timedelta(days=1)).isoformat()), "3h10")
+
+    def longer(self):
+        """The same worked out by hand."""
+        nights, days = sleep_data._nights(self.b), screen_data._days(self.b)
+        one = dt.timedelta(days=1)
+        some = lambda ok: [nights[d + one]["hours"] for d, x in days.items() if d + one in nights and ok(x["minutes"])]      # noqa: E731
+        split = median(x["minutes"] for d, x in days.items() if d + one in nights)
+        a, b = some(lambda m: m > split), some(lambda m: m <= split)
+        return sum(a) / len(a) - sum(b) / len(b)
+
+    def test_all_the_days(self):
+        x = screen_data.insights(self.b, TODAY)
+        self.assertEqual([s["name"] for s in x["series"]], ["Social", "Other"])
+        self.assertEqual((x["most"][0]["name"], x["most"][0]["value"], len(x["weekdays"])), ("Clips", "50m", 7))
+        self.assertEqual(screen_data.insights({}, TODAY)["numbers"], [])
+
+    def test_the_year_has_a_line(self):
+        x = cross_data.analyze(self.b, FACES, lambda iso: {"city": "", "label": "", "why": ""}, [], TODAY)
+        self.assertIn("Screen time", [n["label"] for n in x["year"]["lanes"]])
+        self.assertIn("screen time", x["week"]((TODAY - dt.timedelta(days=7)).isoformat())["numbers"])
+
+
+class Sample(unittest.TestCase):
+    def test_it_shows_every_part(self):
+        b = sample.bundle(TODAY)
+        x = screen_data.insights(b, TODAY)
+        self.assertTrue(all(x.values()))
+        self.assertTrue(screen_data.by_type(b))
+
+
+if __name__ == "__main__":
+    unittest.main()

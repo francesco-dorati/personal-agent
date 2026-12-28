@@ -14,6 +14,7 @@ from collections import Counter, defaultdict
 from statistics import mean, variance
 
 from .habits_data import START, _date_of, _get, _number, _parse, _short, logged_days
+from .screen_data import COLOUR as PHONE, hours as phone_hours
 from .sleep_data import _nights, length
 from .theme import C
 
@@ -150,6 +151,10 @@ def places(bundle: dict | None, found: list[dict], where, logged: set[dt.date], 
         if START <= d <= today:
             slept[seen_in(d)].append(n["hours"])
     add(icon("Sleep", "🌙"), [average(slept[c], 3) for c in cities], length, 10)
+    phone = defaultdict(list)
+    for d, h in phone_hours(bundle).items():
+        phone[seen_in(d)].append(h)
+    add(icon("Screen time", "📱"), [average(phone[c], 7) for c in cities], length, 8)
     for label, emoji, name in (("Morning energy", "⚡", "Morning Energy"), ("Life", "🙂", "Satisfaction"), ("Work", "💼", "Work Satisfaction")):
         rated = defaultdict(list)
         for d, v in _rated(bundle, name).items():
@@ -241,6 +246,7 @@ def year(bundle: dict | None, found: list[dict], where, logged: set[dt.date], to
         counts = [sum(x in days for x in span(m)) for m in mondays]
         lane(side, colour_of[side], counts, max(2, min(5, max(counts))))
     for label, colour, values, top, floor in (("Sleep", "#5b83d8", {d: n["hours"] for d, n in _nights(bundle).items()}, 9, 4),
+                                              ("Screen time", PHONE, phone_hours(bundle), 6, 0),
                                               ("Energy", "#d8d36a", _rated(bundle, "Morning Energy"), 100, 0),
                                               ("Life", C["green"], _rated(bundle, "Satisfaction"), 100, 0),
                                               ("Work days", C["teal"], _rated(bundle, "Work Satisfaction"), 100, 0)):
@@ -262,6 +268,8 @@ def week(bundle: dict | None, found: list[dict], where, logged: set[dt.date], is
     numbers = []
     if hours := some({d: n["hours"] for d, n in _nights(bundle).items()}):
         numbers.append(f"slept {length(mean(hours))}")
+    if phone := some(phone_hours(bundle)):
+        numbers.append(f"screen time {length(mean(phone))}")
     for label, name in (("life", "Satisfaction"), ("work", "Work Satisfaction"), ("morning energy", "Morning Energy")):
         if got := some(_rated(bundle, name)):
             numbers.append(f"{label} {mean(got):.0f}")

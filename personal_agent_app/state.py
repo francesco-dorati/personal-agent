@@ -746,6 +746,37 @@ class SleepEffect:
 
 
 @dataclasses.dataclass
+class ScreenApp:
+    name: str = ""
+    category: str = ""
+    colour: str = ""
+    value: str = ""
+    width: str = "0%"
+
+
+@dataclasses.dataclass
+class ScreenKind:
+    """The average screen time of one kind of day."""
+    name: str = ""
+    value: str = ""
+    width: str = "0%"
+    days: int = 0
+
+
+@dataclasses.dataclass
+class ScreenHabit:
+    id: str = ""
+    name: str = ""
+    colour: str = ""
+    slug: str = ""
+    category: str = ""
+    icon_kind: str = ""
+    icon: str = ""
+    days: int = 0
+    phone: SleepShift = dataclasses.field(default_factory=SleepShift)
+
+
+@dataclasses.dataclass
 class CrossLink:
     """a and b, and how often b comes with a and without it."""
     a: Mini = dataclasses.field(default_factory=Mini)
@@ -822,7 +853,7 @@ class HabitsState(AppState):
     quiet: list[Mini] = []
     _icons_tried: bool = False
     # the day at the top: today, or the day clicked in the calendar
-    view: str = "habits"                  # what the page shows under the day: "habits", "sleep" or "analysis"
+    view: str = "habits"                  # what the page shows under the day: "habits", "sleep", "screen" or "analysis"
     habit_bars: list[SleepNight] = []     # the tiles: good habits done on each of the last two weeks' days
     done_count: int = 0
     link_count: int = 0                   # what goes together, and how surely
@@ -883,6 +914,27 @@ class HabitsState(AppState):
     sleep_weeks: list[dict[str, Any]] = []
     sleep_trend: list[dict[str, Any]] = []
     _sleep: dict[str, Any] = {}
+    # screen time (screen_data.py): the chosen day, the two weeks around it, and all the days
+    screen_any: bool = False
+    screen_has: bool = False
+    screen_title: str = ""
+    screen_day: str = ""                  # "yesterday", under the tile's number, when that's the day shown
+    screen_value: str = ""
+    screen_against: str = ""
+    screen_parts: list[SleepStage] = []
+    screen_apps: list[ScreenApp] = []
+    screen_days: list[SleepNight] = []
+    screen_numbers: list[Stat] = []
+    screen_weeks: list[dict[str, Any]] = []
+    screen_series: list[dict[str, str]] = []
+    screen_weekdays: list[dict[str, Any]] = []
+    screen_most: list[ScreenApp] = []
+    screen_habits: list[ScreenHabit] = []  # in Analysis
+    screen_kinds: list[ScreenKind] = []
+    screen_split: str = ""
+    screen_bed: SleepShift = SleepShift()
+    screen_slept: SleepShift = SleepShift()
+    _screen: list[dict[str, Any]] = []
     # Analysis (cross_data.py): different sides of your life together
     links_same: list[CrossLink] = []
     links_after: list[CrossLink] = []
@@ -1010,8 +1062,9 @@ class HabitsState(AppState):
         r = d["row"]
         self.habit = _row(r)
         self.habit_meta, self.habit_limit = d["meta"], d["limit"]
-        from . import sleep_data
-        self.stats = [Stat(**x) for x in d["stats"] + sleep_data.after_habit(self._sleep.get("effects", []), r["name"])]
+        from . import screen_data, sleep_data
+        self.stats = [Stat(**x) for x in d["stats"] + sleep_data.after_habit(self._sleep.get("effects", []), r["name"])
+                      + screen_data.for_habit(self._screen, r["name"])]
         self.days = [Week(label=w["label"],
                           cells=[Cell(**{**c, "habits": [DayHabit(**x) for x in c["habits"]]}) for c in w["cells"]])
                      for w in d["calendar"]]
@@ -1233,6 +1286,7 @@ class HabitsState(AppState):
         self.day_logged, self.ci_url = bool(c.get("logged")), c.get("url", "")
         self.day_types = c.get("types", [])
         self._fill_sleep()
+        self._fill_screen()
         self._fill_where()
 
     def _fill_sleep(self):
@@ -1248,8 +1302,44 @@ class HabitsState(AppState):
                            for x in self.sleep_nights]
         self.done_count = self._done_on.get(self.day_iso, 0)
 
+    def _fill_screen(self):
+        from . import screen_data
+        habits = _habits_bundle()
+        v = screen_data.view(habits, self.day_iso)
+        self.screen_any, self.screen_has, self.screen_title, self.screen_day = v["any"], v["has"], v["title"], v["day"]
+        self.screen_value, self.screen_against = v["value"], v["against"]
+        self.screen_parts = [SleepStage(**x) for x in v["parts"]]
+        self.screen_apps = [ScreenApp(**x) for x in v["apps"]]
+        self.screen_days = [SleepNight(**x) for x in v["columns"]]
+        if self.sleep_has and (before := screen_data.day_before(habits, self.day_iso)):
+            self.sleep_vitals = [*self.sleep_vitals, Stat(value=before, label="screen time, day before")]
+
+    @rx.event(background=True)
+    async def set_app_category(self, app: str, category: str):
+        """An app counts as something else: shown at once, taken back if the server refuses."""
+        async with self:
+            if not live.configured():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+        from . import screen_data
+        saved = live.load_cache("habits") or {}
+        was = screen_data.recategorise(saved, app, category)
+        if was:
+            live.changed_here(saved, "Daily Check-In")
+            live.save_cache("habits", saved)
+        yield HabitsState.load
+        try:
+            await live.set_app_category(app, category)
+        except live.ServerError as err:
+            saved = live.load_cache("habits") or {}
+            if was and screen_data.recategorise(saved, app, was):
+                live.changed_here(saved, "Daily Check-In")
+                live.save_cache("habits", saved)
+            yield toast.error(str(err), title="Couldn't change it")
+            yield HabitsState.load
+
     def _fill_insights(self, faces: list[dict]):
-        from . import sleep_data
+        from . import screen_data, sleep_data
         habits = _habits_bundle()
         x = sleep_data.insights(habits, faces)
         self._sleep = {"effects": x["effects"]}
@@ -1262,6 +1352,14 @@ class HabitsState(AppState):
         self.sleep_after = x["after"]["data"]
         self.sleep_longer, self.sleep_shorter = x["after"]["longer"], x["after"]["shorter"]
         self.sleep_weekdays, self.sleep_weeks, self.sleep_trend = x["weekdays"], x["weeks"], x["stages"]
+        x = screen_data.insights(habits)
+        self.screen_numbers, self.screen_most = [Stat(**i) for i in x["numbers"]], [ScreenApp(**i) for i in x["most"]]
+        self.screen_weeks, self.screen_series, self.screen_weekdays = x["weeks"], x["series"], x["weekdays"]
+        self._screen = screen_data.with_habits(habits, faces)
+        self.screen_habits = [ScreenHabit(**{**_face(e), "days": e["days"], "phone": SleepShift(**e["phone"])}) for e in self._screen[:8]]
+        self.screen_kinds = [ScreenKind(**k) for k in screen_data.by_type(habits)]
+        after = screen_data.nights_after(habits)
+        self.screen_split, self.screen_bed, self.screen_slept = after["split"], SleepShift(**after["bed"]), SleepShift(**after["slept"])
         self._faces = faces
         self._fill_cross()
 
@@ -1876,7 +1974,7 @@ class HabitPage(HabitsState):
     @rx.event
     def open(self):
         key = str(self.router.page.params.get("habit", "") or "")
-        if key in ("sleep", "analysis"):
+        if key in ("sleep", "screen", "analysis"):
             self.selected = ""
             self.show(key)
             return rx.redirect("/habits")

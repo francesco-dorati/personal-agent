@@ -44,6 +44,10 @@ html.pa-mod .pa-key { opacity: 1; }
 .pa-scan-box button { padding: 6px 16px; border-radius: 8px; border: 1px solid #555; background: #3a3936;
                       color: #e8e6e3; cursor: pointer; }
 
+/* Tracking with four tiles: two by two where they would be too narrow. */
+.pa-four { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+@media (max-width: 1099px) { .pa-four { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+
 /* ── Phone (and the Mac app's Phone Preview): under 768 px ─────────────────────────────────
    One column, a bar at the bottom instead of the sidebar, windows as sheets from the bottom. */
 .pa-bar, .pa-phone { display: none !important; }

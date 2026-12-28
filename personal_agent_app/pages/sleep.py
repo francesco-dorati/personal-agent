@@ -158,16 +158,16 @@ def day_after() -> rx.Component:
         spacing="2", width="100%"), height="100%")
 
 
-def hours_bars(title: str, note: str, data, key: str) -> rx.Component:
+def hours_bars(title: str, note: str, data, key: str, colour: str = SLEEP) -> rx.Component:
     return card(rx.vstack(
         head(title, note),
         rx.recharts.bar_chart(
             rx.recharts.bar(rx.recharts.label_list(data_key="hours", position="top", fill=C["muted"], custom_attrs={"fontSize": 11}),
-                            data_key="hours", name="Hours", fill=SLEEP, radius=[4, 4, 0, 0], max_bar_size=28),
+                            data_key="hours", name="Hours", fill=colour, radius=[4, 4, 0, 0], max_bar_size=28),
             rx.recharts.x_axis(data_key=key, tick=TICK, axis_line=False, tick_line=False),
-            rx.recharts.y_axis(hide=True, domain=[0, 10]),
+            rx.recharts.y_axis(hide=True, domain=[0, 10] if colour == SLEEP else [0, "auto"]),
             rx.recharts.graphing_tooltip(cursor={"fill": "rgba(255,255,255,0.04)"}),
-            data=data, width="100%", height=200, bar_category_gap="22%"),
+            data=data, width="100%", height=200, bar_category_gap="22%", margin={"top": 20}),
         spacing="2", width="100%"), height="100%")
 
 

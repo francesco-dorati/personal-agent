@@ -82,8 +82,25 @@ def bundle(today: dt.date | None = None) -> dict:
                                         "HRV": rng.randint(48, 66), "Breathing rate": round(rng.uniform(13, 15), 1),
                                         "Resting heart rate": rng.randint(54, 60)}})
     _day_types(checkins, start, today)
+    _screen_time(checkins, logs, today)
     return {"fetched_at": 0, "sample": True, "missing": [], "problems": [],
             "rows": {"Habits": habits, "Habits Log": logs, "Daily Check-In": checkins}}
+
+
+def _screen_time(checkins: list[dict], logs: list[dict], today: dt.date) -> None:
+    """The phone over the last ten weeks, up to yesterday: less of it on days with a book or some exercise."""
+    rng = random.Random(5)
+    calm = {x["properties"]["Date"]["start"][:10] for x in logs if x["title"] in ("Read", "Exercise", "Hike")}
+    apps = [("Pictogram", "Social", 55), ("Shortclips", "Social", 25), ("Chat", "Messages", 32), ("Videos", "Entertainment", 38), ("Browser", "Web", 24),
+            ("Puzzle", "Games", 9), ("Notes", "Work & study", 8), ("Flashcards", "Work & study", 7), ("Maps", "Everyday", 6), ("Weather", "Everyday", 2)]
+    for r in checkins:
+        day = dt.date.fromisoformat(r["title"])
+        if not 1 <= (today - day).days <= 70:
+            continue
+        much = rng.uniform(0.7, 1.15) * (0.7 if r["title"] in calm else 1.15) * (1.25 if day.weekday() >= 5 else 1)
+        used = sorted(((round(m * much * rng.uniform(0.5, 1.5)), name, kind) for name, kind, m in apps), reverse=True)
+        r["properties"].update({"Screen time": sum(m for m, _, _ in used),
+                                "Screen time apps": "\n".join(f"{m}m {name} ({kind})" for m, name, kind in used if m)})
 
 
 def _day_types(checkins: list[dict], start: dt.date, today: dt.date) -> None:

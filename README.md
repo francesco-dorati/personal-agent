@@ -63,9 +63,11 @@ terminal version is on `tui`.
   and marks the place as lived in.
   Covers and posters load from the app's own copies (`pics.py`, in
   `~/.cache/personal-agent-app/pics/`), fetched once from Open Library, Google Books and TMDB.
-- **Three tiles on Tracking** choose what's under the day, and show the chosen day too: **Habits** (the calendar,
+- **Four tiles on Tracking** choose what's under the day, and show the chosen day too: **Habits** (the calendar,
   every habit, the habits' own charts; the tile counts those behind), **Sleep** (the night, two weeks of nights, every
-  night as a calendar, and what the nights say on their own) and **Analysis** (`cross_data.py`): different sides of your
+  night as a calendar, and what the nights say on their own), **Screen time** (`screen_data.py`; only once an iPhone
+  sends it, see the server's docs/screen-time.md: yesterday by category and app, two weeks, the most used apps; tap an
+  app's category to change it, which needs the server's `set_app_category`) and **Analysis** (`cross_data.py`): different sides of your
   life together. The year side by side, a column a week (where you were, each kind of habit, films, meetings, sleep,
   energy, life; tap a week to read it); what comes together or never does on the same day and the day after; days a week
   of everything in each place you logged for two weeks; the night after each habit; the day after a longer night; what
@@ -234,6 +236,7 @@ personal_agent_app/
   theme.py                   colours and tabs
   habits_data.py             the habit analysis (pure Python, tested)
   review_data.py             To review: the Assistant Queue, ready to show (tested)
+  screen_data.py             Screen time: days, categories, what goes with it (tested)
   hobbies_data.py            Hobbies, Books and Movies, ready to show (tested)
   about_data.py              About me: profile and direction pages, priorities, limits
   sample.py                  invented data for every tab, in the server's format

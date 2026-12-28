@@ -6,6 +6,7 @@ from ..layout import card
 from ..state import CrossLink, HabitsState, Highlight, Mini, PlaceRow, PlaceValue, Stat, YearCell, YearLane, YearStay
 from ..theme import C
 from .habits import habit_icon
+from .screen import by_kind, goes_with_phone
 from .sleep import day_after, goes_with, head
 
 FIT = "repeat(auto-fit, minmax(min(100%, 400px), 1fr))"
@@ -137,6 +138,8 @@ def analysis_view() -> rx.Component:
                 rx.cond(s.links_after.length() > 0, links("The day after", "after it, and other days", s.links_after)),
                 rx.cond(s.sleep_effects.length() > 0, goes_with()),
                 rx.cond(s.sleep_after.length() > 0, day_after()),
+                rx.cond(s.screen_habits.length() > 0, goes_with_phone()),
+                rx.cond((s.screen_kinds.length() > 0) | (s.screen_split != ""), by_kind()),
                 rx.cond(s.links_feel.length() > 0, links("What good days have in common", "with it, and other days", s.links_feel, True)),
                 **two),
         rx.vstack(

@@ -409,6 +409,11 @@ async def set_logged(day: str, logged: bool) -> str:
     return await _write("set_logged", {"days": day, "logged": logged, "source": "me", **_id()}, "The server refused to mark the day")
 
 
+async def set_app_category(app: str, category: str) -> str:
+    """Which category an app's screen time counts as, from now on and for the days behind."""
+    return await _write("set_app_category", {"app": app, "category": category, **_id()}, "The server refused the category")
+
+
 async def save_day_types(day: str, kinds: list[str]) -> None:
     """What kind of day it was (Day type). Saying it marks the day as logged, which also makes the
     day's row when there's none; the row is named after its day."""
