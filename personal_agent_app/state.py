@@ -918,7 +918,8 @@ class HabitsState(AppState):
     screen_any: bool = False
     screen_has: bool = False
     screen_title: str = ""
-    screen_day: str = ""                  # "yesterday", under the tile's number, when that's the day shown
+    screen_note: str = ""                 # under the tile's number: "mostly social"
+    screen_missing: str = ""              # why there's nothing: today's total comes tomorrow
     screen_value: str = ""
     screen_against: str = ""
     screen_parts: list[SleepStage] = []
@@ -1306,7 +1307,8 @@ class HabitsState(AppState):
         from . import screen_data
         habits = _habits_bundle()
         v = screen_data.view(habits, self.day_iso)
-        self.screen_any, self.screen_has, self.screen_title, self.screen_day = v["any"], v["has"], v["title"], v["day"]
+        self.screen_any, self.screen_has, self.screen_title = v["any"], v["has"], v["title"]
+        self.screen_note, self.screen_missing = v["note"], v["missing"]
         self.screen_value, self.screen_against = v["value"], v["against"]
         self.screen_parts = [SleepStage(**x) for x in v["parts"]]
         self.screen_apps = [ScreenApp(**x) for x in v["apps"]]

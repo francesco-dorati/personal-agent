@@ -66,7 +66,7 @@ terminal version is on `tui`.
 - **Four tiles on Tracking** choose what's under the day, and show the chosen day too: **Habits** (the calendar,
   every habit, the habits' own charts; the tile counts those behind), **Sleep** (the night, two weeks of nights, every
   night as a calendar, and what the nights say on their own), **Screen time** (`screen_data.py`; only once an iPhone
-  sends it, see the server's docs/screen-time.md: yesterday by category and app, two weeks, the most used apps; tap an
+  sends it, see the server's docs/screen-time.md: the day by category and app, today's from tomorrow morning, two weeks, the most used apps; tap an
   app's category to change it, which needs the server's `set_app_category`) and **Analysis** (`cross_data.py`): different sides of your
   life together. The year side by side, a column a week (where you were, each kind of habit, films, meetings, sleep,
   energy, life; tap a week to read it); what comes together or never does on the same day and the day after; days a week

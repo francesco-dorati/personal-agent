@@ -1,7 +1,7 @@
 """Screen time: from the Daily Check-In rows to the Screen time view of Tracking. Pure Python, no Reflex.
 
 The server's screen.py fills "Screen time" (minutes) and "Screen time apps" (one line an app:
-`48m Instagram (Social)`). A day's total comes the morning after, so today shows yesterday.
+`48m Instagram (Social)`). A day's total comes the morning after: today has none yet.
 An app has one category everywhere: the one it has on its newest day, which is what you correct.
 """
 from __future__ import annotations
@@ -63,35 +63,36 @@ def _apps(rows: dict[str, tuple[str, float]], top: int) -> list[dict]:
 
 
 def view(bundle: dict | None, iso: str, today: dt.date | None = None) -> dict:
-    """One day (today: yesterday, the last whole one) and the two weeks up to it."""
+    """The chosen day, and the two weeks around it. Every day shows its own data only."""
     today = today or dt.date.today()
     try:
         chosen = dt.date.fromisoformat(iso)
     except ValueError:
         chosen = today
     days = _days(bundle)
-    shown = chosen - dt.timedelta(days=1) if chosen == today and chosen not in days else chosen
-    out = {"any": bool(days), "has": shown in days, "value": "", "against": "", "parts": [], "apps": [], "columns": [],
-           "day": "yesterday" if shown == today - dt.timedelta(days=1) else "",
-           "title": "Yesterday" if shown == today - dt.timedelta(days=1) else "Today" if shown == today else f"{shown:%A} {_short(shown)}"}
-    if shown in days:
-        d = days[shown]
+    out = {"any": bool(days), "has": chosen in days, "value": "", "against": "", "note": "", "parts": [], "apps": [], "columns": [],
+           "missing": "Arrives tomorrow morning" if chosen == today else "Nothing received for this day",
+           "title": f"{chosen:%A} {_short(chosen)}"}
+    if chosen in days:
+        d = days[chosen]
         out["value"] = length(d["minutes"] / 60)
-        before = [x["minutes"] for k, x in days.items() if 0 < (shown - k).days <= RECENT]
+        before = [x["minutes"] for k, x in days.items() if 0 < (chosen - k).days <= RECENT]
         if len(before) >= ENOUGH:
             gap = d["minutes"] - mean(before)
             out["against"] = "as usual" if abs(gap) < MATTERS else f"{length(abs(gap) / 60)} {'more' if gap > 0 else 'less'} than usual"
         kinds = _by_category([d])
         out["parts"] = [{"label": k, "colour": c, "value": length(kinds[k] / 60), "share": f"{100 * kinds[k] / d['minutes']:.1f}%"}
                         for k, c in CATEGORIES if kinds.get(k, 0) >= 1]
+        if kinds:
+            out["note"] = f"mostly {max(kinds, key=kinds.get).lower()}"
         out["apps"] = _apps({name: (kind, m) for name, kind, m in d["apps"]}, 8)
-    last = max(shown, min(today - dt.timedelta(days=1), shown + dt.timedelta(days=NIGHTS // 2)))
+    last = max(chosen, min(today, chosen + dt.timedelta(days=NIGHTS // 2)))
     span = [last - dt.timedelta(days=NIGHTS - 1 - i) for i in range(NIGHTS)]
     top = max((days[x]["minutes"] for x in span if x in days), default=1)
     for x in span:
         d = days.get(x)
         out["columns"].append({"iso": x.isoformat(), "letter": f"{x:%a}"[:1], "number": str(x.day), "shown": d is not None,
-                               "chosen": x == shown, "level": f"{100 * d['minutes'] / top:.0f}%" if d else "0%",
+                               "chosen": x == chosen, "level": f"{100 * d['minutes'] / top:.0f}%" if d else "0%",
                                "tip": f"{x:%a} {_short(x)}: {length(d['minutes'] / 60) if d else 'nothing received'}"})
     return out
 

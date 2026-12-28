@@ -6,6 +6,7 @@ from statistics import median
 from personal_agent_app import cross_data, habits_data, sample, screen_data, sleep_data
 
 TODAY = dt.date(2026, 12, 28)
+YESTERDAY = "2026-12-27"
 FACES = [{"name": "Read", "category": "Mind", "slug": "read", "colour": "#112233", "id": "HAB-1", "icon_kind": "", "icon": ""}]
 
 
@@ -25,12 +26,16 @@ class Day(unittest.TestCase):
         self.b = bundle([day(1, 100, "48m Clips (Social)\n30m App (beta) (Everyday)\n20m Chat (Messages)"),
                          day(2, 60, "60m Clips (Entertainment)"), day(3)])
 
-    def test_today_shows_yesterday(self):
-        v = screen_data.view(self.b, TODAY.isoformat(), TODAY)
-        self.assertEqual((v["title"], v["day"], v["value"], v["has"]), ("Yesterday", "yesterday", "1h40", True))
+    def test_each_day_shows_its_own_data_only(self):
+        today = screen_data.view(self.b, TODAY.isoformat(), TODAY)
+        self.assertEqual((today["any"], today["has"], today["value"], today["apps"], today["parts"]), (True, False, "", [], []))
+        self.assertEqual((today["title"], today["missing"]), ("Monday 28 Dec", "Arrives tomorrow morning"))
+        self.assertEqual([(c["chosen"], c["shown"]) for c in today["columns"][-2:]], [(False, True), (True, False)])
+        v = screen_data.view(self.b, YESTERDAY, TODAY)
+        self.assertEqual((v["title"], v["value"], v["note"]), ("Sunday 27 Dec", "1h40", "mostly social"))
         self.assertEqual([(p["label"], p["value"]) for p in v["parts"]], [("Social", "48m"), ("Messages", "20m"), ("Everyday", "30m"), ("Other", "2m")])
         self.assertEqual([a["name"] for a in v["apps"]], ["Clips", "App (beta)", "Chat"])
-        self.assertEqual((v["columns"][-1]["chosen"], v["columns"][-1]["level"]), (True, "100%"))
+        self.assertEqual((v["columns"][-2]["chosen"], v["columns"][-2]["level"]), (True, "100%"))
 
     def test_a_day_without_it(self):
         v = screen_data.view(self.b, (TODAY - dt.timedelta(days=3)).isoformat(), TODAY)
@@ -47,7 +52,7 @@ class Day(unittest.TestCase):
 
     def test_against_your_usual(self):
         b = bundle([day(1, 200)] + [day(n, 100) for n in range(2, 9)])
-        self.assertEqual(screen_data.view(b, TODAY.isoformat(), TODAY)["against"], "1h40 more than usual")
+        self.assertEqual(screen_data.view(b, YESTERDAY, TODAY)["against"], "1h40 more than usual")
 
     def test_the_days_alone_are_not_a_check_in_for_the_place(self):
         self.assertTrue(habits_data.only_city({"City": ["Rome"], "Screen time": 50}))

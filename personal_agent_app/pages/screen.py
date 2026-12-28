@@ -53,7 +53,7 @@ def day_card() -> rx.Component:
     s = HabitsState
     return card(rx.vstack(
         rx.text(s.screen_title, size="3", weight="bold"),
-        rx.grid(rx.cond(s.screen_has, one_day(), rx.text("Nothing received for this day", size="2", color="var(--gray-9)")), two_weeks(),
+        rx.grid(rx.cond(s.screen_has, one_day(), rx.text(s.screen_missing, size="2", color="var(--gray-9)")), two_weeks(),
                 grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", md="minmax(0, 1fr) minmax(0, 1fr)"),
                 gap="var(--space-6)", width="100%"),
         spacing="4", width="100%"), width="100%")

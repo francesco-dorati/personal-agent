@@ -543,7 +543,7 @@ def tiles() -> rx.Component:
              rx.foreach(s.sleep_nights, lambda n: bar(n.level, SLEEP, n.chosen))),
         rx.cond(s.screen_any, tile(
             "screen", "smartphone", SCREEN, "Screen time", rx.cond(s.screen_has, s.screen_value, "–"),
-            rx.cond(s.screen_has, s.screen_day, "not received"),
+            rx.cond(s.screen_has, s.screen_note, rx.cond(s.day_is_today, "tomorrow", "not received")),
             rx.cond(s.screen_parts.length() > 0, rx.hstack(rx.foreach(s.screen_parts, part), spacing="0", gap="2px",
                                                            width="100%", max_width="220px")),
             rx.foreach(s.screen_days, lambda n: bar(n.level, SCREEN, n.chosen)))),
