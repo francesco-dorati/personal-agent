@@ -26,6 +26,10 @@ REDS = [C["line"], "#5a3330", "#8a4b45", "#b9605a", C["red"]]
 START = dt.date(2025, 12, 1)            # the history begins here: what's older stays in Notion, unread
 METRICS = [("Life", ("Satisfaction",)), ("Work", ("Work Satisfaction",)), ("Evening energy", ("Evening Energy",)),
            ("Morning energy", ("Morning Energy",))]
+# What kind of day it was (Day type in Daily Check-In), in the order shown: name, lucide icon, colour.
+DAY_TYPES = [("Work", "briefcase", C["azure"]), ("Uni", "graduation-cap", C["amber"]), ("Study", "book-open", C["green"]),
+             ("Vacation", "tree-palm", C["rose"]), ("Free", "coffee", "#87827a")]
+TYPE_COLOUR = {name: colour for name, _, colour in DAY_TYPES}
 LEVEL = {0: ("Quiet", "red"), 1: ("Slipping", "amber"), 2: ("On track", "grass"), 3: ("On track", "grass")}      # 2: not done yet, still in time
 
 # Category name → colour; anything else takes the next free colour.
@@ -281,6 +285,7 @@ def _parse(bundle: dict, today: dt.date):
             continue
         checkins[day] = {label: _number(_get(p, *names)) for label, names in METRICS}
         checkins[day]["_logged"] = is_logged(p)
+        checkins[day]["_types"] = day_types(p)
     return habits, logs, checkins
 
 
@@ -359,6 +364,7 @@ def analyze(bundle: dict | None, today: dt.date | None = None, category: str | N
         "calendar": _calendar(count_on, logged_on, shown, first, today, limits_only,
                               {d for d, c in checkins.items() if c["_logged"]}),
         "calendar_limits": limits_only,
+        "day_types": {d.isoformat(): c["_types"] for d, c in checkins.items() if c["_types"]},
         "done_on": {d.isoformat(): len(names) for d, names in done_on.items() if d <= today},
         "fortnight_heads": [(today - dt.timedelta(days=13 - i)).strftime("%a")[:2] for i in range(7)],
         "weekdays": _weekdays(count_on, first, today, known),
@@ -520,6 +526,31 @@ def _calendar(count_on, logged_on, shown, first: dt.date, today: dt.date, limits
     if weeks and len(weeks) > 1 and weeks[0]["label"] and weeks[1]["label"]:
         weeks[0]["label"] = ""                 # two month names side by side: keep the second
     return weeks
+
+
+def type_calendar(weeks: list[dict], types: dict[str, list[str]]) -> tuple[list[dict], list[dict]]:
+    """The same calendar coloured by the kind of day (two kinds share the square), and how many days of each."""
+    out, totals = [], defaultdict(int)
+    for w in weeks:
+        cells = []
+        for c in w["cells"]:
+            kinds = types.get(c["iso"], [])
+            for k in kinds:
+                totals[k] += 1
+            cells.append(c if c["blank"] else {**c, "typed": True, "colour": _split([TYPE_COLOUR[k] for k in kinds]),
+                                               "count": "" if kinds else "No day type",
+                                               "habits": [{"name": k, "colour": TYPE_COLOUR[k]} for k in kinds]})
+        out.append({**w, "cells": cells})
+    return out, [{"name": n, "colour": c, "days": totals[n]} for n, _, c in DAY_TYPES]
+
+
+def _split(colours: list[str]) -> str:
+    """One background holding all of these colours, side by side on the diagonal."""
+    if len(colours) < 2:
+        return colours[0] if colours else C["line"]
+    step = 100 / len(colours)
+    return "linear-gradient(135deg, " + ", ".join(
+        f"{c} {i * step:.0f}% {(i + 1) * step:.0f}%" for i, c in enumerate(colours)) + ")"
 
 
 TREND_WEEKS = 16
@@ -920,9 +951,15 @@ def _hours_text(value) -> str:
 
 def only_city(p: dict) -> bool:
     """A Daily Check-In row that says just where you were (where_data.py): not a check-in yet."""
-    return bool(_get(p, "City")) and not any(_get(p, *names) not in (None, "", False) for names in (
+    return bool(_get(p, "City")) and not any(_get(p, *names) not in (None, "", False, []) for names in (
         ("Sleep hours",), ("Wake-up time", "Wakeup Time"), ("Morning Energy",), ("Evening Energy",),
-        ("Satisfaction",), ("Work Satisfaction",), ("Note",), ("Log Complete",)))
+        ("Satisfaction",), ("Work Satisfaction",), ("Note",), ("Log Complete",), ("Day type",)))
+
+
+def day_types(p: dict) -> list[str]:
+    """What kind of day it was, in the order of DAY_TYPES; a kind this app doesn't know is left out."""
+    kinds = _names(_get(p, "Day type"))
+    return [name for name, _, _ in DAY_TYPES if name in kinds]
 
 
 def is_logged(p: dict) -> bool:
@@ -961,7 +998,7 @@ def day_view(bundle: dict | None, iso: str, today: dt.date | None = None) -> dic
                    "morning": _number(_get(p, "Morning Energy")), "evening": _number(_get(p, "Evening Energy")),
                    "satisfaction": _number(_get(p, "Satisfaction")),
                    "work": _number(_get(p, "Work Satisfaction")), "note": str(_get(p, "Note") or ""),
-                   "logged": is_logged(p), "url": _url(r)}
+                   "logged": is_logged(p), "types": day_types(p), "url": _url(r)}
         break
 
     def dated(name: str, prop: str):

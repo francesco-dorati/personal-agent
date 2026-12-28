@@ -442,7 +442,7 @@ def _remember_checkin(day: str, fields: dict) -> None:
     names = {"sleep_hours": "Sleep hours", "wakeup_time": "Wake-up time", "morning_energy": "Morning Energy",
              "evening_energy": "Evening Energy", "satisfaction": "Satisfaction",
              "work_satisfaction": "Work Satisfaction", "note": "Note",
-             "log_complete": "Log Complete", "city": "City", "city_until": "City Until",
+             "log_complete": "Log Complete", "day_types": "Day type", "city": "City", "city_until": "City Until",
              "still_there": "Still There"}
     rows = saved.setdefault("rows", {}).setdefault("Daily Check-In", [])
     row = next((r for r in rows if ((r.get("properties", {}).get("Date") or {}).get("start") or "")[:10] == day), None)
@@ -636,6 +636,7 @@ class DayHabit:
 @dataclasses.dataclass
 class Cell:
     blank: bool = False
+    typed: bool = False                   # coloured by the kind of day, not by habits
     checked: bool = False
     iso: str = ""
     colour: str = ""
@@ -658,6 +659,14 @@ class CategoryChip:
     category: str = ""
     icon_kind: str = ""
     icon: str = ""
+
+
+@dataclasses.dataclass
+class TypeCount:
+    """A kind of day, and how many of them the calendar holds."""
+    name: str = ""
+    colour: str = ""
+    days: int = 0
 
 
 @dataclasses.dataclass
@@ -795,6 +804,8 @@ class HabitsState(AppState):
     category: str = ""
     categories: list[CategoryChip] = []
     calendar_limits: bool = False
+    by_type: bool = False                 # the calendar shows the kind of day instead of the habits
+    type_counts: list[TypeCount] = []
     since: str = ""
     subtitle: str = ""
     hints: list[Hint] = []
@@ -838,6 +849,8 @@ class HabitsState(AppState):
     life_level: int = 0                   # the same as taps, 1 (bad) to 5 (great); 0 = not said
     work_level: int = 0
     day_logged: bool = False              # "this day is logged"
+    day_types: list[str] = []             # what kind of day it was
+    _types_wait: dict[str, list[str]] = {}        # day → the kinds you tapped, still to be written
     log_open: bool = False                # a logged habit's window: its note and minutes
     log_id: str = ""
     log_name: str = ""
@@ -970,9 +983,13 @@ class HabitsState(AppState):
         self._done_on = view["done_on"]
         self._fill_insights([habits_data.face(h) for h in view["_judged"]])
         self._fill_day()
+        calendar, self.type_counts = view["calendar"], []
+        if self.by_type:
+            calendar, counts = habits_data.type_calendar(calendar, view["day_types"])
+            self.type_counts = [TypeCount(**x) for x in counts]
         self.weeks = [Week(label=w["label"],
                            cells=[Cell(**{**c, "habits": [DayHabit(**x) for x in c["habits"]]}) for c in w["cells"]])
-                      for w in view["calendar"]]
+                      for w in calendar]
         self.weekdays = view["weekdays"]
         t = view["trends"]
         self.trend_series, self.trend_stacked, self.trend_met = t["series"], t["stacked"], t["met"]
@@ -1214,6 +1231,7 @@ class HabitsState(AppState):
         self.ci_work = num(c.get("work"))
         self.life_level, self.work_level = self._level(self.ci_satisfaction), self._level(self.ci_work)
         self.day_logged, self.ci_url = bool(c.get("logged")), c.get("url", "")
+        self.day_types = c.get("types", [])
         self._fill_sleep()
         self._fill_where()
 
@@ -1540,6 +1558,48 @@ class HabitsState(AppState):
             yield toast.error(problem, title="Couldn't mark the day")
         yield HabitsState.load
 
+    @rx.event(background=True)
+    async def toggle_type(self, name: str):
+        """A kind of day, on or off: shown at once and saved one after the other, so two quick taps both count.
+        Saying what kind of day it was marks the day as logged."""
+        async with self:
+            if not live.configured():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            if self.day_future:
+                return
+            day = self.day_iso
+            wanted = [n for n, _, _ in habits_data.DAY_TYPES if (n in self.day_types) != (n == name)]
+            before = live.load_cache("habits")
+            _remember_checkin(day, {"day_types": wanted or None, **({"log_complete": True} if wanted else {})})
+            self._types_wait = {**self._types_wait, day: wanted}
+            self._fill_day()
+            if "day type" in self._saving:
+                return                                  # the save under way takes this one too
+            self._saving = [*self._saving, "day type"]
+        yield HabitsState.load
+        problem = ""
+        while True:
+            async with self:
+                if problem or not self._types_wait:
+                    self._types_wait = {}
+                    self._saving = [x for x in self._saving if x != "day type"]
+                    break
+                day = next(iter(self._types_wait))
+                kinds = list(self._types_wait[day])         # a plain list: what the state hands out can't be sent
+                self._types_wait = {d: k for d, k in self._types_wait.items() if d != day}
+            try:
+                await live.save_day_types(day, kinds)
+            except live.ServerError as err:
+                problem = str(err)
+        if problem:
+            if before:
+                live.save_cache("habits", before)
+            yield toast.error(problem, title="Couldn't save the kind of day")
+            yield HabitsState.load
+        async for out in self._look_again():
+            yield out
+
     @rx.event
     def show_by_hand(self):
         self.f_by_hand = True
@@ -1617,6 +1677,14 @@ class HabitsState(AppState):
     def set_category(self, name: str):
         """The filter chips: one category, or "" for all."""
         self.category = "" if name == self.category else name
+        self.by_type = False
+        return HabitsState.load
+
+    @rx.event
+    def show_types(self):
+        """The last chip: the calendar shows what kind of day each was (all the habits stay below)."""
+        self.by_type = not self.by_type
+        self.category = self.selected = ""
         return HabitsState.load
 
 

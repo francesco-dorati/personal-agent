@@ -409,6 +409,15 @@ async def set_logged(day: str, logged: bool) -> str:
     return await _write("set_logged", {"days": day, "logged": logged, "source": "me", **_id()}, "The server refused to mark the day")
 
 
+async def save_day_types(day: str, kinds: list[str]) -> None:
+    """What kind of day it was (Day type). Saying it marks the day as logged, which also makes the
+    day's row when there's none; the row is named after its day."""
+    if kinds:
+        await set_logged(day, True)
+    await save_changes([{"operation": "UPDATE", "database": "Daily Check-In", "item": day,
+                         "properties": {"Day type": kinds}}], f"Day type set in the app for {day}")
+
+
 async def log_checkin(day: str, fields: dict) -> str:
     """Write a day's Daily Check-In through the server's log_checkin (only the fields given).
     It's the user's own entry, so the server writes it at once (source "me"). day: YYYY-MM-DD."""

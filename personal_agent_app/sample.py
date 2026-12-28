@@ -81,8 +81,33 @@ def bundle(today: dt.date | None = None) -> dict:
                                         "Time awake": awake, "Sleep quality": rng.randint(62, 94),
                                         "HRV": rng.randint(48, 66), "Breathing rate": round(rng.uniform(13, 15), 1),
                                         "Resting heart rate": rng.randint(54, 60)}})
+    _day_types(checkins, start, today)
     return {"fetched_at": 0, "sample": True, "missing": [], "problems": [],
             "rows": {"Habits": habits, "Habits Log": logs, "Daily Check-In": checkins}}
+
+
+def _day_types(checkins: list[dict], start: dt.date, today: dt.date) -> None:
+    """What kind of day each was: first at university, then a job, with holidays in between and at the end."""
+    rng = random.Random(11)
+    rows = {r["title"]: r for r in checkins}
+    for k in range((today - start).days + 1):
+        day, back = start + dt.timedelta(days=k), (today - start).days - k
+        if 118 <= back <= 135 or 3 <= back <= 7 or back in (45, 46, 47):
+            kinds = ["Vacation"]
+        elif day.weekday() >= 5:
+            kinds = ["Study"] if back > 135 and rng.random() < 0.4 else ["Free"]
+        elif back > 135:
+            kinds = rng.choice([["Uni"], ["Uni"], ["Uni", "Study"], ["Study"]])
+        else:
+            kinds = ["Work", "Study"] if rng.random() < 0.12 else ["Work"]
+        if back > 14 and rng.random() < 0.05:
+            continue                                          # forgotten now and then
+        if day.isoformat() not in rows:
+            rows[day.isoformat()] = {"id": f"DAY-{len(checkins) + 1}", "page_id": f"sample-day-{len(checkins) + 1}",
+                                     "title": day.isoformat(), "last_edited": "",
+                                     "properties": {"Date": {"start": day.isoformat(), "end": None}}}
+            checkins.append(rows[day.isoformat()])
+        rows[day.isoformat()]["properties"].update({"Day type": kinds, "Log Complete": True})
 
 
 # ── About me ───────────────────────────────────────────────────────────────

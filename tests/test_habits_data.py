@@ -80,6 +80,31 @@ class Analysis(unittest.TestCase):
         self.assertTrue(all(len(r["bars"]) == 12 for r in view["habits"]))
 
 
+class DayTypes(unittest.TestCase):
+    def rows(self, **props):
+        return {"rows": {"Habits": [habit("Run")], "Habits Log": [log("Run", d) for d in days_back(0, 3)], "Daily Check-In": [
+            {"title": TODAY.isoformat(), "properties": {"Date": {"start": TODAY.isoformat()}, **props}}]}}
+
+    def test_kinds_of_day_colour_the_calendar(self):
+        view = habits_data.analyze(self.rows(**{"Day type": ["Study", "Uni", "Something else"], "Log Complete": True}), TODAY)
+        self.assertEqual(view["day_types"], {TODAY.isoformat(): ["Uni", "Study"]})
+        weeks, totals = habits_data.type_calendar(view["calendar"], view["day_types"])
+        cells = {c["iso"]: c for w in weeks for c in w["cells"] if not c["blank"]}
+        both = cells[TODAY.isoformat()]
+        self.assertIn(habits_data.TYPE_COLOUR["Uni"] + " 0% 50%", both["colour"])
+        self.assertEqual([h["name"] for h in both["habits"]], ["Uni", "Study"])
+        self.assertEqual({t["name"]: t["days"] for t in totals if t["days"]}, {"Uni": 1, "Study": 1})
+        other = cells[days_back(3)[0].isoformat()]
+        self.assertEqual((other["colour"], other["count"], other["habits"]), (habits_data.C["line"], "No day type", []))
+
+    def test_one_day(self):
+        iso = TODAY.isoformat()
+        self.assertEqual(habits_data.day_view(self.rows(**{"Day type": ["Work"]}), iso, TODAY)["checkin"]["types"], ["Work"])
+        self.assertEqual(habits_data.day_view(self.rows(**{"Day type": None}), iso, TODAY)["checkin"]["types"], [])
+        self.assertTrue(habits_data.only_city({"City": ["Rome"], "Day type": []}))
+        self.assertFalse(habits_data.only_city({"City": ["Rome"], "Day type": ["Free"]}))
+
+
 if __name__ == "__main__":
     unittest.main()
 

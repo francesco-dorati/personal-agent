@@ -4,9 +4,10 @@ Everything shown comes from HabitsState (your data once fetched, invented sample
 import reflex as rx
 
 from ..layout import card, card_title, frame, page_header, sample_badge
+from ..habits_data import DAY_TYPES
 from ..icons import FALLBACKS
 from ..state import (CategoryChip, Cell, DayHabit, DayItem, DayNote, Dot, HabitRow, HabitsState,
-                     SleepStage, Stat, Week)
+                     SleepStage, Stat, TypeCount, Week)
 from ..theme import C
 
 GREENS = [C["line"], "#3f5a3a", "#5b8a4f", "#7bb469", C["green"]]
@@ -29,10 +30,10 @@ def habit_icon(h, size: int = 18) -> rx.Component:
 
 # ── filter ─────────────────────────────────────────────────────────────────
 
-def chip(label, active, c=None) -> rx.Component:
+def chip(label, active, c=None, icon: str = "") -> rx.Component:
     """A filter chip; a category chip shows its category's icon."""
     return rx.hstack(
-        habit_icon(c, 14) if c is not None else rx.fragment(),
+        habit_icon(c, 14) if c is not None else rx.icon(icon, size=14, color="var(--gray-10)") if icon else rx.fragment(),
         rx.text(label, size="2", weight=rx.cond(active, "medium", "regular")),
         align="center", spacing="2", padding="5px 12px", border_radius="999px", cursor="pointer",
         background=rx.cond(active, "var(--gray-a5)", "transparent"),
@@ -47,8 +48,10 @@ def filters() -> rx.Component:
         return rx.box(chip(c.name, HabitsState.category == c.name, c),
                       on_click=HabitsState.set_category(c.name))
     return rx.hstack(
-        rx.box(chip("All", HabitsState.category == ""), on_click=HabitsState.set_category("")),
+        rx.box(chip("All", (HabitsState.category == "") & ~HabitsState.by_type), on_click=HabitsState.set_category("")),
         rx.foreach(HabitsState.categories, one),
+        rx.box(width="1px", height="18px", background=C["line"], margin="0 4px", class_name="pa-wide"),
+        rx.box(chip("Day type", HabitsState.by_type, icon="calendar-days"), on_click=HabitsState.show_types, id="pa-by-type"),
         spacing="2", wrap="wrap", align="center")
 
 
@@ -66,7 +69,7 @@ DOT = "rgba(255,255,255,0.7)"           # on the days marked as logged
 def cell(c: Cell) -> rx.Component:
     focused = HabitsState.day_iso == c.iso
     square = rx.center(
-        rx.cond(c.checked, rx.box(width="4px", height="4px", border_radius="50%", background=DOT)),
+        rx.cond(c.checked & ~c.typed, rx.box(width="4px", height="4px", border_radius="50%", background=DOT)),
         background=c.colour,
         width=SQ, height=SQ, border_radius="3px", cursor="pointer",
         outline=rx.cond(focused, "2px solid var(--gray-12)", "none"), outline_offset="1px",
@@ -128,6 +131,12 @@ def calendar() -> rx.Component:
         *[rx.box(width="11px", height="11px", border_radius="3px",
                  background=rx.cond(s.calendar_limits, r, g)) for g, r in zip(GREENS, REDS)],
         rx.text("More", size="1", color="var(--gray-10)"), spacing="1", align="center")
+    def kind(t: TypeCount):
+        return rx.hstack(rx.box(width="11px", height="11px", border_radius="3px", background=t.colour),
+                         rx.text(t.name, size="1", color="var(--gray-11)"),
+                         rx.text(t.days, size="1", color="var(--gray-9)"), spacing="1", align="center")
+    legend = rx.cond(s.by_type, rx.hstack(rx.foreach(s.type_counts, kind), spacing="3", row_gap="4px", wrap="wrap",
+                                          justify="end"), legend)
     close = rx.hstack(rx.text("All habits", size="1"), rx.icon("x", size=14), id="pa-back", align="center",
                       spacing="1", cursor="pointer", color="var(--gray-10)", padding="3px 8px",
                       border_radius="999px", border=f"1px solid {C['line']}",
@@ -398,6 +407,28 @@ def where_pill() -> rx.Component:
         role="button", aria_label="Where you were")
 
 
+def type_pill() -> rx.Component:
+    """What kind of day it was, next to where you were; click it to say it (more than one is fine)."""
+    s = HabitsState
+    def option(name: str, icon: str, colour: str):
+        on = s.day_types.contains(name)
+        return rx.hstack(rx.icon(icon, size=15, color=colour), rx.text(name, size="2", flex="1"),
+                         rx.cond(on, rx.icon("check", size=14, color=colour)),
+                         align="center", spacing="2", width="100%", padding="6px 8px", border_radius="6px", cursor="pointer",
+                         background=rx.cond(on, "var(--gray-a3)", "transparent"), _hover={"background": "var(--gray-a4)"},
+                         on_click=s.toggle_type(name), role="menuitemcheckbox", custom_attrs={"aria-checked": on})
+    shown = [rx.cond(s.day_types.contains(n), rx.icon(i, size=14, color=c)) for n, i, c in DAY_TYPES]
+    return rx.popover.root(
+        rx.popover.trigger(rx.hstack(
+            rx.cond(s.day_types.length() > 0, rx.fragment(*shown), rx.icon("calendar-days", size=14, color="var(--gray-10)")),
+            rx.text(rx.cond(s.day_types.length() > 0, s.day_types.join(" + "), "Day type"), size="2", white_space="nowrap",
+                    color=rx.cond(s.day_types.length() > 0, "var(--gray-12)", "var(--gray-10)")),
+            align="center", spacing="2", padding="5px 12px", border_radius="999px", background="var(--gray-a3)",
+            cursor="pointer", _hover={"background": "var(--gray-a4)"}, role="button", id="pa-type", aria_label="Day type")),
+        rx.popover.content(rx.vstack(*[option(*t) for t in DAY_TYPES], spacing="0", gap="2px", width="170px"),
+                           side="bottom", align="start", background=C["box"], padding="6px"))
+
+
 def where_dialog() -> rx.Component:
     s = HabitsState
     def pick(c) -> rx.Component:
@@ -452,6 +483,7 @@ def day_panel() -> rx.Component:
                                            on_click=s.go_today)),
         rx.box(class_name="pa-break"),
         rx.cond(~s.day_future, where_pill()),
+        rx.cond(~s.day_future, type_pill()),
         rx.spacer(),
         rx.cond(~s.day_future, logged_box()),
         log_menu(),

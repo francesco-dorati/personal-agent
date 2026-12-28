@@ -32,5 +32,17 @@ class Remembered(unittest.TestCase):
                          {"time": "15:04", "distance": "5.2"})
 
 
+class SavingTheDayType(unittest.IsolatedAsyncioTestCase):
+    async def test_it_marks_the_day_as_logged_unless_it_is_taken_off(self):
+        with mock.patch.object(live, "_write", mock.AsyncMock(return_value="Saved 1.")) as write:
+            await live.save_day_types("2026-12-28", ["Uni", "Study"])
+            await live.save_day_types("2026-12-28", [])
+        calls = [(c.args[0], c.args[1]) for c in write.await_args_list]
+        self.assertEqual([tool for tool, _ in calls], ["set_logged", "save", "save"])
+        self.assertEqual((calls[0][1]["days"], calls[0][1]["logged"]), ("2026-12-28", True))
+        self.assertEqual([c[1]["changes"][0]["properties"] for c in calls[1:]], [{"Day type": ["Uni", "Study"]}, {"Day type": []}])
+        self.assertEqual(calls[1][1]["changes"][0]["item"], "2026-12-28")
+
+
 if __name__ == "__main__":
     unittest.main()
