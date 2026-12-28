@@ -7,9 +7,10 @@ An app has one category everywhere: the one it has on its newest day, which is w
 from __future__ import annotations
 
 import datetime as dt
+import math
 import re
 from collections import defaultdict
-from statistics import mean, median
+from statistics import mean, median, variance
 
 from .habits_data import START, _date_of, _get, _number, _parse, _short, day_types, logged_days
 from .sleep_data import ENOUGH, NIGHTS, _nights, _shift, length
@@ -143,42 +144,77 @@ def insights(bundle: dict | None, today: dt.date | None = None) -> dict:
 
 # ── together with the rest: Analysis ─────────────────────────
 
-def with_habits(bundle: dict | None, faces: list[dict], today: dt.date | None = None) -> list[dict]:
-    """For each habit: the phone on days with it against the other logged days. The biggest first."""
-    today = today or dt.date.today()
-    days, logged = _days(bundle), logged_days(bundle)
+SURE = 2.6                # how far from chance (standard deviations), as for the links in cross_data.py: about 1 in 100
+SEEN = 3                  # days in a place, or of a kind, before its average is shown
+
+
+def against(on: set[dt.date], minutes: dict[dt.date, float], place) -> tuple[float, float] | None:
+    """(minutes more on these days than on the others, how far that is from chance). Days are compared only with days
+    in the same place: at home there's both more phone and more exercise, and neither makes the other."""
+    groups = defaultdict(list)
+    for d in minutes:
+        groups[place(d)].append(d)
+    gap = weight = spread = 0.0
+    for days in groups.values():
+        a, b = [minutes[d] for d in days if d in on], [minutes[d] for d in days if d not in on]
+        if a and b:
+            w = len(a) * len(b) / len(days)
+            gap, weight, spread = gap + w * (mean(a) - mean(b)), weight + w, spread + w * variance([*a, *b])
+    return (gap / weight, gap / math.sqrt(spread)) if spread else None
+
+
+def with_habits(bundle: dict | None, faces: list[dict], place=lambda d: "", today: dt.date | None = None) -> list[dict]:
+    """The habits whose days have clearly more, or less, screen time than the other logged days. The biggest first."""
+    today, logged = today or dt.date.today(), logged_days(bundle)
+    minutes = {d: x["minutes"] for d, x in _days(bundle).items() if d in logged}
     _, logs, _ = _parse(bundle or {}, today)
     out = []
     for face in faces:
-        did = {d for d, v in logs.get(face["name"], []) if v > 0}
-        on, off = [x["minutes"] for d, x in days.items() if d in did], [x["minutes"] for d, x in days.items() if d in logged and d not in did]
-        if min(len(on), len(off)) < ENOUGH or abs(mean(on) - mean(off)) < MATTERS:
-            continue                                          # too few days, or the same
-        out.append({**face, "days": len(on), "_gap": mean(on) - mean(off)})
+        did = {d for d, v in logs.get(face["name"], []) if v > 0} & set(minutes)
+        if min(len(did), len(minutes) - len(did)) < ENOUGH:
+            continue
+        found = against(did, minutes, place)
+        if found and abs(found[1]) >= SURE and abs(found[0]) >= MATTERS:
+            out.append({**face, "days": len(did), "_gap": found[0]})
     out.sort(key=lambda x: -abs(x["_gap"]))
     top = max((abs(x["_gap"]) for x in out), default=1)
     return [{**{k: v for k, v in x.items() if k != "_gap"}, "phone": _shift(x["_gap"], "more", "less", top)} for x in out]
 
 
-def by_type(bundle: dict | None) -> list[dict]:
-    """The average day of each kind (Work, Vacation…), in the order of the day types."""
-    days, kinds = _days(bundle), defaultdict(list)
+def averages(bundle: dict | None, place=lambda d: "") -> dict[str, list[dict]]:
+    """The average day in each place, and of each kind (Work, Vacation…): only with a few days of at least two."""
+    days, places, kinds = _days(bundle), defaultdict(list), defaultdict(list)
+    for d, x in days.items():
+        if name := place(d):
+            places[name].append(x["minutes"])
     for r in ((bundle or {}).get("rows", {}) or {}).get("Daily Check-In", []) or []:
         p = r.get("properties", {}) or {}
-        day = _date_of(_get(p, "Date")) or _date_of(r.get("title"))
-        for kind in day_types(p) if day in days else []:
-            kinds[kind].append(days[day]["minutes"])
-    means = {k: mean(v) for k, v in kinds.items() if len(v) >= 3}
-    top = max(means.values(), default=1)
-    return [] if len(means) < 2 else [{"name": k, "value": length(v / 60), "width": f"{100 * v / top:.0f}%", "days": len(kinds[k])}
-                                      for k, v in sorted(means.items(), key=lambda x: -x[1])]
+        d = _date_of(_get(p, "Date")) or _date_of(r.get("title"))
+        for kind in day_types(p) if d in days else []:
+            kinds[kind].append(days[d]["minutes"])
+    out = {}
+    for name, groups in (("places", places), ("kinds", kinds)):
+        means = {k: mean(v) for k, v in groups.items() if len(v) >= SEEN}
+        out[name] = means if len(means) > 1 else {}
+        out[name + "_days"] = {k: len(v) for k, v in groups.items()}
+    top = max([*out["places"].values(), *out["kinds"].values()], default=1)            # one scale for both lists
+    return {name: [{"name": k, "value": length(v / 60), "width": f"{100 * v / top:.0f}%", "days": out[name + "_days"][k]}
+                   for k, v in sorted(out[name].items(), key=lambda x: -x[1])] for name in ("places", "kinds")}
+
+
+def awake(bundle: dict | None, today: dt.date | None = None) -> int | None:
+    """The share of your waking hours on the phone, last four weeks, in %."""
+    today = today or dt.date.today()
+    recent = [x["minutes"] / 60 for d, x in _days(bundle).items() if 0 <= (today - d).days <= RECENT]
+    slept = [n["hours"] for d, n in _nights(bundle).items() if 0 <= (today - d).days <= RECENT]
+    return round(100 * mean(recent) / (24 - mean(slept))) if len(recent) >= ENOUGH and len(slept) >= ENOUGH else None
 
 
 def nights_after(bundle: dict | None) -> dict:
     """The nights after your heavier phone days against those after the lighter ones."""
     nights = _nights(bundle)
     pairs = [(x["minutes"], nights[d]) for before, x in _days(bundle).items() if (d := before + dt.timedelta(days=1)) in nights]
-    out = {"split": "", "nights": 0, "bed": _shift(None, "", "", 1), "slept": _shift(None, "", "", 1)}
+    out = {"split": "", "nights": len(pairs), "bed": _shift(None, "", "", 1), "slept": _shift(None, "", "", 1)}
     if len(pairs) < 2 * ENOUGH:
         return out
     split = median(m for m, _ in pairs)

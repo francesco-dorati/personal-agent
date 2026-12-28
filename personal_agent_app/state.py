@@ -824,6 +824,47 @@ class YearCell:
 
 
 @dataclasses.dataclass
+class DayCell:
+    """One day in "Day by day": a bar (height) or a square (colour)."""
+    iso: str = ""
+    height: str = "0%"
+    colour: str = ""
+    tip: str = ""
+
+
+@dataclasses.dataclass
+class DayLane:
+    label: str = ""
+    colour: str = ""
+    cells: list[DayCell] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class DayHead:
+    iso: str = ""
+    number: str = ""
+    weekend: bool = False
+
+
+@dataclasses.dataclass
+class DayStay:
+    name: str = ""
+    colour: str = ""
+    days: int = 1
+
+
+@dataclasses.dataclass
+class ScreenDay:
+    """A day with little screen time, or a lot, and what was in it."""
+    iso: str = ""
+    date: str = ""
+    value: str = ""
+    place: str = ""
+    did: list[Mini] = dataclasses.field(default_factory=list)
+    logged: bool = True
+
+
+@dataclasses.dataclass
 class YearLane:
     label: str = ""
     colour: str = ""
@@ -931,7 +972,11 @@ class HabitsState(AppState):
     screen_weekdays: list[dict[str, Any]] = []
     screen_most: list[ScreenApp] = []
     screen_habits: list[ScreenHabit] = []  # in Analysis
+    screen_places: list[ScreenKind] = []
     screen_kinds: list[ScreenKind] = []
+    screen_light: list[ScreenDay] = []
+    screen_heavy: list[ScreenDay] = []
+    screen_waiting: str = ""              # what isn't clear yet, and how far along it is
     screen_split: str = ""
     screen_bed: SleepShift = SleepShift()
     screen_slept: SleepShift = SleepShift()
@@ -944,6 +989,10 @@ class HabitsState(AppState):
     highlights: list[Highlight] = []
     place_heads: list[Stat] = []
     place_rows: list[PlaceRow] = []
+    days_heads: list[DayHead] = []        # the last four weeks, a column a day
+    days_places: list[DayStay] = []
+    days_bars: list[DayLane] = []
+    days_rows: list[DayLane] = []
     year_weeks: list[Stat] = []
     year_places: list[YearStay] = []
     year_lanes: list[YearLane] = []
@@ -1341,7 +1390,7 @@ class HabitsState(AppState):
             yield HabitsState.load
 
     def _fill_insights(self, faces: list[dict]):
-        from . import screen_data, sleep_data
+        from . import screen_data, sleep_data, where_data
         habits = _habits_bundle()
         x = sleep_data.insights(habits, faces)
         self._sleep = {"effects": x["effects"]}
@@ -1357,11 +1406,18 @@ class HabitsState(AppState):
         x = screen_data.insights(habits)
         self.screen_numbers, self.screen_most = [Stat(**i) for i in x["numbers"]], [ScreenApp(**i) for i in x["most"]]
         self.screen_weeks, self.screen_series, self.screen_weekdays = x["weeks"], x["series"], x["weekdays"]
-        self._screen = screen_data.with_habits(habits, faces)
+        at = where_data.finder(habits, _movies_bundle())
+        place = lambda d: at(d.isoformat())["city"]        # noqa: E731
+        self._screen = screen_data.with_habits(habits, faces, place)
         self.screen_habits = [ScreenHabit(**{**_face(e), "days": e["days"], "phone": SleepShift(**e["phone"])}) for e in self._screen[:8]]
-        self.screen_kinds = [ScreenKind(**k) for k in screen_data.by_type(habits)]
+        usual = screen_data.averages(habits, place)
+        self.screen_places, self.screen_kinds = [ScreenKind(**k) for k in usual["places"]], [ScreenKind(**k) for k in usual["kinds"]]
         after = screen_data.nights_after(habits)
         self.screen_split, self.screen_bed, self.screen_slept = after["split"], SleepShift(**after["bed"]), SleepShift(**after["slept"])
+        self.screen_waiting = " ".join(
+            (["No habit goes clearly with more or less screen time yet, comparing days in the same place."] if not self._screen else [])
+            + ([f"What the night after a lot of screen time is like shows up after {2 * sleep_data.ENOUGH} nights: {after['nights']} so far."]
+               if not after["split"] and after["nights"] < 2 * sleep_data.ENOUGH else [])) if x["numbers"] else ""
         self._faces = faces
         self._fill_cross()
 
@@ -1383,6 +1439,12 @@ class HabitsState(AppState):
         self.highlights = [Highlight(**i) for i in x["highlights"]]
         self.place_heads = [Stat(label=f"{c['days']} days", value=c["name"]) for c in x["places"]["cities"]]
         self.place_rows = [PlaceRow(what=_mini(r), cells=[PlaceValue(**v) for v in r["values"]]) for r in x["places"]["rows"]]
+        lane = lambda n: DayLane(label=n["label"], colour=n.get("colour", ""), cells=[DayCell(**c) for c in n["cells"]])      # noqa: E731
+        days = x["days"]
+        self.days_heads, self.days_places = [DayHead(**i) for i in days["heads"]], [DayStay(**i) for i in days["places"]]
+        self.days_bars, self.days_rows = [lane(n) for n in days["bars"]], [lane(n) for n in days["rows"]]
+        ends = [[ScreenDay(**{**i, "did": [_mini(e) for e in i["did"]]}) for i in x["extremes"][k]] for k in ("light", "heavy")]
+        self.screen_light, self.screen_heavy = ends
         self.year_weeks = [Stat(value=w["iso"], label=w["label"]) for w in x["year"]["weeks"]]
         self.year_places = [YearStay(**p) for p in x["year"]["places"]]
         self.year_lanes = [YearLane(label=n["label"], colour=n["colour"], cells=[YearCell(**c) for c in n["cells"]])

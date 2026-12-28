@@ -1,10 +1,10 @@
 """Tracking's Screen time view: the chosen day, the two weeks around it, and what the days say on their own.
-How it goes with the rest is in Analysis (goes_with_phone, by_kind)."""
+How it goes with the rest is in Analysis (goes_with_phone, extremes, averages)."""
 import reflex as rx
 
 from ..layout import card
 from ..screen_data import CATEGORIES, COLOUR
-from ..state import HabitsState, ScreenApp, ScreenHabit, ScreenKind, SleepNight, SleepShift, SleepStage, Stat
+from ..state import HabitsState, ScreenApp, ScreenDay, ScreenHabit, ScreenKind, SleepNight, SleepShift, SleepStage, Stat
 from ..theme import C
 from .habits import TICK, habit_icon
 from .sleep import FIT, head, hours_bars
@@ -137,7 +137,7 @@ def shift(x: SleepShift) -> rx.Component:
 
 
 def goes_with_phone() -> rx.Component:
-    """The phone on days with each habit, against the other logged days."""
+    """The phone on days with each habit, against the others in the same place. Only where chance is unlikely."""
     def row(h: ScreenHabit) -> rx.Component:
         return rx.fragment(
             rx.box(rx.hstack(habit_icon(h, 16), rx.vstack(rx.text(h.name, size="2", line_height="1.2"),
@@ -146,29 +146,47 @@ def goes_with_phone() -> rx.Component:
                    on_click=HabitsState.select(h.slug), cursor="pointer"),
             shift(h.phone))
     return card(rx.vstack(
-        head("Screen time on days with", "against other days"),
+        head("Screen time on days with", "against others in the same place"),
         rx.grid(rx.foreach(HabitsState.screen_habits, row), grid_template_columns="minmax(0, 1fr) minmax(0, 1.4fr)", gap="14px 16px",
                 width="100%", align_items="center"),
         spacing="4", width="100%"), height="100%")
 
 
-def by_kind() -> rx.Component:
-    """The average day of each kind, and the nights after the days with more of it."""
+def extremes() -> rx.Component:
+    """The days with the least and the most of it, and what was in them. Tap one to open it."""
+    s = HabitsState
+    def day(d: ScreenDay) -> rx.Component:
+        return rx.hstack(
+            rx.text(d.value, size="3", weight="bold", width="50px", flex_shrink="0", white_space="nowrap"),
+            rx.vstack(rx.text(d.date, size="2", line_height="1.2", white_space="nowrap"), small(d.place, line_height="1.2"), spacing="0", width="86px",
+                      flex_shrink="0"),
+            rx.cond(d.did.length() > 0,
+                    rx.hstack(rx.foreach(d.did, lambda m: rx.box(habit_icon(m, 16), title=m.name)), spacing="3", row_gap="4px", wrap="wrap"),
+                    small(rx.cond(d.logged, "nothing that day", "day not logged"), color="var(--gray-9)")),
+            align="center", spacing="3", width="100%", padding="6px 8px", margin="0 -8px", border_radius="6px", cursor="pointer",
+            _hover={"background": "var(--gray-a3)"}, on_click=s.open_day(d.iso))
+    part = lambda title, rows: rx.vstack(small(title), rx.foreach(rows, day), spacing="1", width="100%")           # noqa: E731
+    return card(rx.vstack(head("Least and most screen time", "last 4 weeks"), part("Least", s.screen_light), part("Most", s.screen_heavy),
+                          spacing="4", width="100%"), height="100%")
+
+
+def averages() -> rx.Component:
+    """The average day in each place and of each kind, and the nights after the days with more of it."""
     s = HabitsState
     def row(k: ScreenKind) -> rx.Component:
         return rx.hstack(
-            rx.text(k.name, size="2", width="76px", flex_shrink="0"),
+            rx.vstack(rx.text(k.name, size="2", line_height="1.2"), small(k.days.to_string() + " days", color="var(--gray-9)", line_height="1.2"),
+                      spacing="0", width="86px", flex_shrink="0"),
             rx.box(rx.box(height="8px", width=k.width, background=COLOUR, border_radius="3px"), flex="1", background="var(--gray-a3)",
                    border_radius="3px"),
             rx.text(k.value, size="2", weight="medium", width="48px", text_align="right", white_space="nowrap"),
-            align="center", spacing="3", width="100%", title=k.days.to_string() + " days")
+            align="center", spacing="3", width="100%")
+    part = lambda title, rows: rx.cond(rows.length() > 0, rx.vstack(small(title), rx.foreach(rows, row), spacing="2", width="100%"))    # noqa: E731
     return card(rx.vstack(
-        head("By kind of day", "average screen time"),
-        rx.foreach(s.screen_kinds, row),
+        head("Average screen time", "a day"), part("By place", s.screen_places), part("By kind of day", s.screen_kinds),
         rx.cond(s.screen_split != "", rx.vstack(
-            rx.text("The night after more than " + s.screen_split, size="2"),
+            small("The night after more than " + s.screen_split),
             rx.grid(small("Asleep", text_align="center"), small("Slept", text_align="center"), shift(s.screen_bed), shift(s.screen_slept),
                     columns="2", gap="4px 24px", width="100%"),
-            spacing="2", width="100%", padding_top="12px",
-            border_top=rx.cond(s.screen_kinds.length() > 0, f"1px solid {C['line']}", "none"))),
-        spacing="3", width="100%"), height="100%")
+            spacing="2", width="100%")),
+        spacing="4", width="100%"), height="100%")

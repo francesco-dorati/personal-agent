@@ -11,10 +11,10 @@ import datetime as dt
 import math
 import re
 from collections import Counter, defaultdict
-from statistics import mean, variance
+from statistics import mean, median, variance
 
-from .habits_data import START, _date_of, _get, _number, _parse, _short, logged_days
-from .screen_data import COLOUR as PHONE, hours as phone_hours
+from .habits_data import START, TYPE_COLOUR, _date_of, _get, _number, _parse, _short, day_types, logged_days
+from .screen_data import COLOUR as PHONE, awake, hours as phone_hours
 from .sleep_data import _nights, length
 from .theme import C
 
@@ -173,13 +173,24 @@ def _rated(bundle: dict | None, name: str) -> dict[dt.date, float]:
     return out
 
 
+def less_phone(bundle: dict | None) -> list[dict]:
+    """The days with less screen time than your middle one, as something a day can have in it."""
+    hours = phone_hours(bundle)
+    if len(hours) < 2 * RATED:
+        return []
+    half = median(hours.values())
+    return [{"id": "", "name": f"Under {length(half)} of screen", "colour": PHONE, "slug": "", "category": "", "icon_kind": "emoji", "icon": "📱",
+             "domain": "Screen time", "days": {d for d, h in hours.items() if h < half}, "known": set(hours)}]
+
+
 def feel(bundle: dict | None, found: list[dict], logged: set[dt.date]) -> list[dict]:
     """How the days felt with something in them against the others: the biggest differences first."""
     out = []
     for label, name in (("Life", "Satisfaction"), ("Work", "Work Satisfaction"), ("Evening energy", "Evening Energy")):
         rated = {d: v for d, v in _rated(bundle, name).items() if d in logged}
-        for e in found:
-            on, off = [v for d, v in rated.items() if d in e["days"]], [v for d, v in rated.items() if d not in e["days"]]
+        for e in [*found, *less_phone(bundle)]:
+            known = [(d in e["days"], v) for d, v in rated.items() if d in e.get("known", rated)]
+            on, off = [v for with_, v in known if with_], [v for with_, v in known if not with_]
             if min(len(on), len(off)) < RATED:
                 continue
             noise = math.sqrt(variance(on) / len(on) + variance(off) / len(off))
@@ -280,7 +291,63 @@ def week(bundle: dict | None, found: list[dict], where, logged: set[dt.date], is
             "numbers": " · ".join(numbers)}
 
 
-def highlights(same: list[dict], after: list[dict], place: dict, sleep: list[dict]) -> list[dict]:
+DAYS = 28                 # the days side by side: as many as iOS keeps of the screen time
+
+
+def day_by_day(bundle: dict | None, found: list[dict], where, logged: set[dt.date], today: dt.date) -> dict:
+    """The last four weeks, a column a day: where you were, screen time, sleep, what kind of day, and each habit."""
+    days = [today - dt.timedelta(days=DAYS - 1 - i) for i in range(DAYS)]
+    phone, nights = phone_hours(bundle), _nights(bundle)
+    kinds = {}
+    for r in _rows(bundle, "Daily Check-In"):
+        p = r.get("properties", {}) or {}
+        if (d := _date_of(_get(p, "Date")) or _date_of(r.get("title"))) in days:
+            kinds[d] = day_types(p)
+    stays = []
+    for d in days:
+        name = _place(where, d)
+        if stays and stays[-1]["name"] == name:
+            stays[-1]["days"] += 1
+        else:
+            stays.append({"name": name, "days": 1})
+    colours = {name: PLACES[i % len(PLACES)] for i, name in enumerate(dict.fromkeys(s["name"] for s in stays if s["name"]))}
+    stays = [{**s, "colour": colours.get(s["name"], "transparent")} for s in stays]
+
+    def bars(label: str, colour: str, values: dict) -> dict:
+        top = max((values[d] for d in days if d in values), default=1)
+        return {"label": label, "colour": colour, "cells": [
+            {"iso": d.isoformat(), "height": f"{100 * values[d] / top:.0f}%" if d in values else "0%",
+             "tip": f"{d:%a} {_short(d)}: " + (length(values[d]) if d in values else "nothing yet" if d == today else "not logged")} for d in days]}
+    lanes = [x for x in (bars("Screen time", PHONE, phone), bars("Slept", "#5b83d8", {d: n["hours"] for d, n in nights.items()}))
+             if any(c["height"] != "0%" for c in x["cells"])]
+
+    def squares(label: str, colour_of, words) -> dict:
+        return {"label": label, "cells": [{"iso": d.isoformat(), "colour": colour_of(d) or (C["line"] if d in logged else "transparent"),
+                                           "tip": f"{d:%a} {_short(d)}: {words(d)}"} for d in days]}
+    rows = []
+    if any(kinds.values()):
+        rows.append(squares("Day type", lambda d: TYPE_COLOUR[kinds[d][0]] if kinds.get(d) else "", lambda d: ", ".join(kinds.get(d) or ["not said"])))
+    mine = sorted((e for e in found if any(d in e["days"] for d in days)), key=lambda e: -sum(d in e["days"] for d in days))
+    for e in mine[:12]:
+        rows.append(squares(e["name"], lambda d, e=e: e["colour"] if d in e["days"] else "",
+                            lambda d, e=e: e["name"] if d in e["days"] else "no" if d in logged else "not logged"))
+    return {"heads": [{"iso": d.isoformat(), "number": str(d.day), "weekend": d.weekday() >= 5} for d in days], "places": stays, "bars": lanes, "rows": rows}
+
+
+def extremes(bundle: dict | None, found: list[dict], where, logged: set[dt.date], today: dt.date, top: int = 4) -> dict:
+    """The days with the least and the most screen time of the last four weeks, and what was in them."""
+    hours = {d: h for d, h in phone_hours(bundle).items() if (today - d).days < DAYS}
+    if len(hours) < 3 * top:
+        return {"light": [], "heavy": []}
+    order = sorted(hours, key=hours.get)
+
+    def one(d: dt.date) -> dict:
+        return {"iso": d.isoformat(), "date": f"{d:%a} {_short(d)}", "value": length(hours[d]), "place": _place(where, d),
+                "did": [e for e in found if d in e["days"]], "logged": d in logged}
+    return {"light": [one(d) for d in order[:top]], "heavy": [one(d) for d in reversed(order[-top:])]}
+
+
+def highlights(same: list[dict], after: list[dict], place: dict, sleep: list[dict], phone: int | None = None) -> list[dict]:
     """The clearest finding of each kind, as one number and a line."""
     out = []
 
@@ -302,6 +369,8 @@ def highlights(same: list[dict], after: list[dict], place: dict, sleep: list[dic
         size, word = e[kind]["text"].rsplit(" ", 1)
         out.append({"value": size, "head": f"{word} asleep" if kind == "bed" else f"{word} sleep", "colour": "#5b83d8",
                     "text": f"after a day with {e['name']}"})
+    if phone:
+        out.append({"value": f"{phone}%", "head": "of your waking hours", "colour": PHONE, "text": "on the phone, last 4 weeks"})
     if len(out) < 4:
         link(after[0] if after else None, "the day after")
     return out
@@ -320,5 +389,6 @@ def analyze(bundle: dict | None, faces: list[dict], where, sleep: list[dict], to
     same, after = links(found, logged, today), links(found, logged, today, 1)
     place = places(bundle, found, at, logged, today)
     return {"same": same, "after": after, "places": place, "feel": feel(bundle, found, logged), "rated": len(_rated(bundle, "Satisfaction")),
-            "year": year(bundle, found, at, logged, today), "highlights": highlights(same, after, place, sleep),
+            "year": year(bundle, found, at, logged, today), "highlights": highlights(same, after, place, sleep, awake(bundle, today)),
+            "days": day_by_day(bundle, found, at, logged, today), "extremes": extremes(bundle, found, at, logged, today),
             "week": lambda iso: week(bundle, found, at, logged, iso, today)}

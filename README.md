@@ -68,7 +68,10 @@ terminal version is on `tui`.
   night as a calendar, and what the nights say on their own), **Screen time** (`screen_data.py`; only once an iPhone
   sends it, see the server's docs/screen-time.md: the day by category and app, today's from tomorrow morning, two weeks, the most used apps; tap an
   app's category to change it, which needs the server's `set_app_category`) and **Analysis** (`cross_data.py`): different sides of your
-  life together. The year side by side, a column a week (where you were, each kind of habit, films, meetings, sleep,
+  life together. The last four weeks day by day (where you were, screen time, sleep, kind of day, every habit; tap a day
+  to open it), the days with the least and the most screen time and what was in them, its average by place and by kind of
+  day, and the habits that go with more or less of it (against days in the same place, and only when chance is unlikely).
+  The year side by side, a column a week (where you were, each kind of habit, films, meetings, sleep,
   energy, life; tap a week to read it); what comes together or never does on the same day and the day after; days a week
   of everything in each place you logged for two weeks; the night after each habit; the day after a longer night; what
   good days have in common, once enough are rated. A link is shown only if days compared within the same month make chance
