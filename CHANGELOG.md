@@ -5,7 +5,7 @@ Structure and behaviour changes that existing users need to apply.
 ## Unreleased
 
 - Optional, for the References tab of the app's Opportunities page: a select **Referee** in People (TO-ASK, ASKED, AGREED,
-  DECLINED) and a database **Reference Letters** (Person: relation to People, Opportunity: relation to Opportunities, Status:
+  DECLINED), a select **Referee Rank** in People (FIRST, SECOND, BACKUP) and a database **Reference Letters** (Person: relation to People, Opportunity: relation to Opportunities, Status:
   TO-SEND, REQUESTED, SENT, DROPPED, Notes). Run `overview(refresh=true)` after adding them.
 - Screen time from an iPhone: a Shortcut sends each day's apps to `POST /health/screen` (docs/screen-time.md; the
   same token as sleep). To use it, add to Daily Check-In a number **Screen time** and a text **Screen time apps**,

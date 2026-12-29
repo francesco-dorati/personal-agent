@@ -34,6 +34,8 @@ for this year's intake.
 
 - Who can write one is in **People › Referee**: TO-ASK, ASKED, AGREED or DECLINED; empty for everyone else. A professor or a
   researcher has Relationship Academic: many universities want academic referees.
+- Who to write to first is in **People › Referee Rank**: FIRST, SECOND (if a FIRST says no, or for one more letter), BACKUP (only
+  if there's nobody else), empty when not decided. It's the user's choice: suggest it, don't change one they set.
 - **Reference Letters** has one row per person and application (Person, Opportunity, Status, Name "Ada Moss for MPhil Robotics"):
   TO-SEND chosen, REQUESTED asked for this one, SENT sent, DROPPED not used any more. Only the user knows that someone
   agreed or that a letter was sent: never guess it from an email that only asks.
