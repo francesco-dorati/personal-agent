@@ -331,13 +331,15 @@ def network_bundle(today: dt.date | None = None) -> dict:
         *[(f"Internship {i}", {"Status": "REJECTED", "Category": "INTERNSHIP", "Applied On": on(-200 - i), "Channel": way, "Ended At": end})
           for i, (way, end) in enumerate([("PORTAL", "NO-REPLY"), ("PORTAL", "CV"), ("PORTAL", "NO-REPLY"), ("COLD-EMAIL", "NO-REPLY"),
                                           ("REFERRAL", "HR-INTERVIEW")], 1)]]
+    letters = [("Prof. Leoni for MPhil Design Engineering - Northbridge", {
+        "Person": ["Prof. Leoni"], "Opportunity": ["MPhil Design Engineering - Northbridge"], "Status": "REQUESTED"})]
     todo = [("Ask the referees", {"Status": "OPEN", "Due": on(4), "Opportunities": ["MPhil Design Engineering - Northbridge"]}),
             ("Write the statement", {"Status": "OPEN", "Due": on(12), "Opportunities": ["MPhil Design Engineering - Northbridge"]}),
             ("Get the transcripts", {"Status": "DONE", "Opportunities": ["MPhil Design Engineering - Northbridge"]}),
             ("Thank Mia for the introduction", {"Status": "OPEN", "Due": on(-2), "People": ["Mia Novak"]})]
-    people = [("Sam Lee", {"Title": "Researcher", "Organization": ["Example Lab"], "Last Contact": on(-12), "Familiarity": "Call"}),
+    people = [("Sam Lee", {"Title": "Researcher", "Organization": ["Example Lab"], "Last Contact": on(-12), "Familiarity": "Call", "Relationship": "Technical", "Referee": "TO-ASK"}),
               ("Mia Novak", {"Title": "Designer", "Organization": ["Fernway"], "Last Contact": on(-140), "Familiarity": "In-Person"}),
-              ("Prof. Leoni", {"Relationship": "Academic", "Last Contact": on(-30), "Familiarity": "Collaborated"})]
+              ("Prof. Leoni", {"Relationship": "Academic", "Referee": "AGREED", "Last Contact": on(-30), "Familiarity": "Collaborated"})]
     orgs = [("Northbridge University", {"Category": "UNIVERSITY", "Relationship": "TARGET", "Country": ["Norway"]}),
             ("Lakeside Institute", {"Category": "INSTITUTE", "Relationship": "TARGET", "Country": ["Canada"]}),
             ("Harbour College", {"Category": "UNIVERSITY", "Relationship": "TARGET", "Country": ["Portugal"]}),
@@ -345,7 +347,7 @@ def network_bundle(today: dt.date | None = None) -> dict:
             ("Fernway", {"Category": "COMPANY", "Relationship": "TARGET"})]
     talks = [("First interview - Example Lab", {"Date": on(-12), "People": ["Sam Lee"], "Type": "INTERVIEW"})]
     return {"fetched_at": 0, "sample": True, "missing": [], "problems": [], "rows": {
-        "Opportunities": _rows("OPP", today, opps), "Commitments": _rows("COM", today, todo), "People": _rows("PER", today, people),
+        "Opportunities": _rows("OPP", today, opps), "Commitments": _rows("COM", today, todo), "Reference Letters": _rows("REF", today, letters), "People": _rows("PER", today, people),
         "Organizations": _rows("ORG", today, orgs), "Interactions": _rows("INT", today, talks)}}
 
 

@@ -8,7 +8,7 @@ import time
 
 import reflex as rx
 
-from . import live, network_data as nd, page_text, sample, toast
+from . import letters_data, live, network_data as nd, page_text, sample, toast
 from .hobbies_data import _props
 from .state import AppState
 
@@ -246,12 +246,54 @@ def _make(kind, d: dict, **extra):
     return kind(**{k: v for k, v in {**d, **extra}.items() if k in names})
 
 
+@dataclasses.dataclass
+class Referee:
+    id: str = ""
+    name: str = ""
+    initials: str = ""
+    state: str = ""
+    academic: bool = False
+    role: str = ""
+    org: str = ""
+    summary: str = ""
+    chosen: int = 0
+    sent: int = 0
+    could: int = 0                       # applications short of a letter this person can fill
+
+
+@dataclasses.dataclass
+class Letter:
+    id: str = ""
+    name: str = ""
+    state: str = ""
+    label: str = ""
+    colour: str = ""
+
+
+@dataclasses.dataclass
+class Need:
+    """An application and its letters."""
+    id: str = ""
+    name: str = ""
+    org: str = ""
+    org_short: str = ""
+    kind: str = ""
+    kind_colour: str = ""
+    detail: str = ""
+    date_label: str = ""
+    soon: bool = False
+    asks: str = ""
+    say: str = ""
+    say_colour: str = ""
+    letters: list[Letter] = dataclasses.field(default_factory=list)
+    free: list[Pick] = dataclasses.field(default_factory=list)
+
+
 class NetworkState(AppState):
     sample: bool = True
     missing: bool = False
     subtitle: str = "What to apply to"
-    view: str = "university"             # university | jobs | programs | people
-    contacts: str = "people"             # in People: people | orgs
+    view: str = "university"             # university | jobs | programs | references
     counts: dict[str, int] = {}          # open ones in each tab, and "<tab>:apply" the ones to apply to
     intake: str = "?"                    # "?" until one is chosen: the nearest; "" all of them
     intakes: list[Kind] = []
@@ -274,10 +316,16 @@ class NetworkState(AppState):
     ways: list[Way] = []
     # people and organizations
     people_groups: list[PeopleGroup] = []
-    people_count: int = 0
-    to_write: int = 0
+    # reference letters
+    referees: list[Referee] = []
+    needs: list[Need] = []
+    o_need: Need = Need()                # of the application that's open
+    r_names: list[str] = []
+    r_agreed: int = 0
+    r_to_ask: int = 0
+    r_to_find: int = 0
+    r_missing: bool = False
     org_groups: list[OrgGroup] = []
-    org_count: int = 0
     org_names: list[str] = []
     watching_open: bool = False
     # an application's own page (/network/<id>)
@@ -313,6 +361,7 @@ class NetworkState(AppState):
     person_open: bool = False
     p: Person = Person()
     p_todo: list[Todo] = []
+    p_referee: str = ""
     org_open: bool = False
     g: Org = Org()
     new_task: str = ""
@@ -378,12 +427,10 @@ class NetworkState(AppState):
         people = nd.people(bundle, today)
         self.people_groups = [PeopleGroup(key=g["key"], title=g["title"], people=[
             _make(Person, p, talks=[Talk(**t) for t in p["talks"][:12]]) for p in g["people"]]) for g in people]
-        self.people_count = sum(len(g["people"]) for g in people)
-        self.to_write = sum(len(g["people"]) for g in people if g["key"] == "write")
+        self._fill_letters(bundle, opps, texts)
         orgs = nd.organizations(bundle, today)
         self.org_groups = [OrgGroup(key=g["key"], title=g["title"], orgs=[
             _make(Org, x, opps=[_make(Opp, o) for o in x["opps"]]) for x in g["orgs"]]) for g in orgs]
-        self.org_count = sum(len(g["orgs"]) for g in orgs)
         self.org_names = sorted((x["name"] for g in orgs for x in g["orgs"]), key=str.lower)
         # what's open stays open, with the new data
         if self.opp_open:
@@ -419,9 +466,73 @@ class NetworkState(AppState):
             self.kind = ""
             self._again()
 
-    @rx.event
-    def show_contacts(self, which: str):
-        self.contacts = which
+    # ── reference letters ─────────────────────────────────────────────────
+
+    def _fill_letters(self, bundle: dict, opps: list[dict], texts: dict):
+        self.r_missing = letters_data.DATABASE not in (bundle.get("rows") or {})
+        found = letters_data.build(bundle, opps, texts)
+        able = [p for p in found["people"] if p["state"] != "DECLINED"]
+        self.referees = [_make(Referee, p, could=len(letters_data.could_use(found, p))) for p in found["people"]]
+        self.needs = [_make(Need, o, letters=[_make(Letter, x) for x in o["letters"]],
+                            free=[Pick(id=p["id"], name=p["name"]) for p in able if all(x["person"] != p["id"] for x in o["letters"])]) for o in found["needs"]]
+        self.r_names, self.r_agreed, self.r_to_ask, self.r_to_find = found["names"], found["agreed"], found["to_ask"], found["missing"]
+
+    def _letters(self) -> dict:
+        bundle, texts = self._bundle(), self._texts()
+        return letters_data.build(bundle, nd.opportunities(bundle, texts=texts), texts)
+
+    async def _change_letters(self, make, reason: str):
+        """make(): the changes, from the data as it is now. Yields the messages."""
+        async with self:
+            if self.busy:
+                return
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            changes = make(self._letters())
+            if not changes:
+                return
+            self.busy = True
+        problem = await self._save(changes, reason)
+        async with self:
+            self.busy = False
+        if problem:
+            yield toast.error(problem, title="Couldn't save it")
+        yield NetworkState.load
+
+    @rx.event(background=True)
+    async def set_referee(self, person: str, state: str):
+        async for x in self._change_letters(lambda _: [{"operation": "UPDATE", "database": "People", "item": person, "properties": {"Referee": state or None}}], "Referee, in the app"):
+            yield x
+
+    @rx.event(background=True)
+    async def add_referee(self, form: dict):
+        def make(found):
+            change = letters_data.new_referee(found, str(form.get("name") or ""), bool(form.get("academic")))
+            return [change] if change else []
+        async for x in self._change_letters(make, "Added as a referee in the app"):
+            yield x
+
+    @rx.event(background=True)
+    async def set_letter(self, letter: str, state: str):
+        async for x in self._change_letters(lambda _: [{"operation": "UPDATE", "database": letters_data.DATABASE, "item": letter, "properties": {"Status": state}}], "Letter, in the app"):
+            yield x
+
+    @rx.event(background=True)
+    async def choose_referee(self, person: str, opp: str):
+        def make(found):
+            who = next((p for p in found["people"] if p["id"] == person), None)
+            return letters_data.choose(found, who, [o for o in found["needs"] if o["id"] == opp]) if who else []
+        async for x in self._change_letters(make, "Chosen for a letter in the app"):
+            yield x
+
+    @rx.event(background=True)
+    async def use_for_all(self, person: str):
+        def make(found):
+            who = next((p for p in found["people"] if p["id"] == person), None)
+            return letters_data.choose(found, who, letters_data.could_use(found, who)) if who else []
+        async for x in self._change_letters(make, "Chosen for the applications that need a letter, in the app"):
+            yield x
 
     @rx.event
     def pick_intake(self, key: str):
@@ -446,6 +557,7 @@ class NetworkState(AppState):
             return False
         self.o = _make(Opp, found)
         self.o_questions = found["questions"]
+        self.o_need = next((x for x in self.needs if x.id == item), Need())
         texts = self._texts()
         more = nd.about(bundle, found, self._page_now(item), dt.date.today())
         self._draw(more["sections"], self._page_now(item))
@@ -463,6 +575,7 @@ class NetworkState(AppState):
             self.person_open = False
             return False
         self.p = found
+        self.p_referee = next((x.state for x in self.referees if x.id == item), "")
         self.p_todo = [_make(Todo, t) for t in nd.tasks(bundle, dt.date.today()) if found.name in t["people"]]
         return True
 
@@ -574,7 +687,7 @@ class NetworkState(AppState):
         for c in changes:
             if c["operation"] == "UPDATE":
                 values = {k: ({"start": v, "end": None} if k in ("Apply By", "Applied On", "Deadline", "Due") and v else v)
-                          for k, v in c["properties"].items() if not (c["database"] == "Commitments" and isinstance(v, list))}      # (IDs, where names go)
+                          for k, v in c["properties"].items() if not (c["database"] in ("Commitments", letters_data.DATABASE) and isinstance(v, list))}      # (IDs, where names go)
                 live.patch_row(c["database"], c["item"], values, "network")
         try:
             await live.save_changes(changes, reason)

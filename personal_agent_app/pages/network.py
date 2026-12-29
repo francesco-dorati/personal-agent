@@ -5,7 +5,9 @@ import reflex as rx
 from ..layout import card, frame, page_header, sample_badge
 from ..network_data import CATEGORIES, CLOSED, COLOUR, PRIORITIES, STAGES
 from ..network_state import Ahead, Kind, Mark, Month, NetworkState, Opp, OppGroup, Org, OrgGroup, PeopleGroup, Person, Talk, Todo, Way
+from ..letters_data import ASKED
 from ..theme import C, soft
+from .references import references
 
 S = NetworkState
 PEACH = C["peach"]
@@ -104,7 +106,7 @@ def tiles() -> rx.Component:
         area("university", "graduation-cap", PEACH, "University"),
         area("jobs", "briefcase", C["green"], "Jobs and internships"),
         area("programs", "award", C["amber"], "Programs"),
-        tile("people", "users", C["azure"], "People", S.people_count, rx.cond(S.to_write > 0, S.to_write.to_string() + " to write to", "")),
+        tile("references", "mail-check", C["azure"], "References", S.r_agreed, "agreed" + rx.cond(S.r_to_find > 0, ", " + S.r_to_find.to_string() + " to find", "")),
         columns=rx.breakpoints(initial="2", md="4"), width="100%", role="tablist", class_name="pa-tiles", gap="12px")
 
 
@@ -254,7 +256,7 @@ def applications() -> rx.Component:
         rx.foreach(S.stages, stage), sent(), spacing="4", width="100%", align="stretch")
 
 
-# ── people and organizations ──────────────────────────────────────────────
+# ── people ──────────────────────────────────────────────
 
 def face(p) -> rx.Component:
     return rx.center(rx.text(p.initials, size="1", weight="bold", color=C["azure"]), width="34px", height="34px", border_radius="50%",
@@ -271,46 +273,6 @@ def person(p: Person) -> rx.Component:
                   spacing="0", min_width="0", flex="1"),
         small(rx.cond(p.task_when != "", p.task_when, p.last), white_space="nowrap", color=rx.cond(p.quiet, C["amber"], "var(--gray-10)")),
         on_click=S.open_person(p.id))
-
-
-def group_card(title, count, body) -> rx.Component:
-    return card(rx.vstack(rx.hstack(rx.text(title, size="3", weight="bold"), small(count), align="center", spacing="2", padding_x="10px"),
-                          rx.grid(body, grid_template_columns="repeat(auto-fill, minmax(min(100%, 300px), 1fr))", width="100%", column_gap="12px"),
-                          spacing="2", width="100%"), padding="14px 10px", width="100%")
-
-
-def people() -> rx.Component:
-    def one(g: PeopleGroup) -> rx.Component:
-        return group_card(g.title, g.people.length(), rx.foreach(g.people, person))
-    return rx.vstack(rx.foreach(S.people_groups, one), small("Orange date: someone you know, and more than three months without a word"),
-                     spacing="4", width="100%", align="stretch")
-
-
-def org(x: Org) -> rx.Component:
-    return line(
-        rx.cond(x.flag != "", rx.text(x.flag, font_size="22px", line_height="1", flex_shrink="0"),
-                rx.icon("building-2", size=18, color="var(--gray-9)", flex_shrink="0", margin_x="2px")),
-        rx.vstack(rx.text(x.name, size="2", weight="medium", truncate=True, width="100%"),
-                  rx.hstack(
-                      rx.cond(x.open > 0, small(x.open.to_string() + " open", color=PEACH)),
-                      rx.cond(x.sent > 0, small(x.sent.to_string() + " sent, " + x.history, color=rx.cond(x.won, C["green"], "var(--gray-10)"))),
-                      rx.cond(x.people.length() > 0, small("you know " + x.people.length().to_string(), color=C["azure"])),
-                      rx.cond((x.open == 0) & (x.sent == 0) & (x.people.length() == 0), small(x.kind)),
-                      column_gap="10px", row_gap="0", wrap="wrap"), spacing="0", min_width="0", flex="1"),
-        on_click=S.open_org(x.id))
-
-
-def organizations() -> rx.Component:
-    def one(g: OrgGroup) -> rx.Component:
-        return group_card(g.title, g.orgs.length(), rx.foreach(g.orgs, org))
-    return rx.vstack(rx.foreach(S.org_groups, one), spacing="4", width="100%", align="stretch")
-
-
-def contacts() -> rx.Component:
-    return rx.vstack(
-        switch(rx.fragment(choice("People", S.people_count, S.contacts == "people", S.show_contacts("people")),
-                           choice("Organizations", S.org_count, S.contacts == "orgs", S.show_contacts("orgs")))),
-        rx.cond(S.contacts == "orgs", organizations(), people()), spacing="4", width="100%", align="stretch")
 
 
 # ── the windows ───────────────────────────────────────────────────────────
@@ -450,6 +412,9 @@ def person_window() -> rx.Component:
                                                  href="mailto:" + p.email, color=C["azure"])), column_gap="18px", row_gap="6px", wrap="wrap"),
         rx.cond(p.helps.length() > 0, rx.vstack(rx.text("Could help with", size="2", weight="bold"), rx.foreach(p.helps, lambda h: rx.text(
             h, size="2", color=PEACH, cursor="pointer", _hover={"text_decoration": "underline"}, on_click=S.open_opp_named(h))), spacing="1", width="100%")),
+        rx.vstack(label("Can write you a reference letter?"), rx.hstack(*[rx.button(t, size="1", variant=rx.cond(S.p_referee == k, "solid", "soft"), color_scheme=rx.cond(S.p_referee == k, "orange", "gray"),
+                                                                           on_click=S.set_referee(p.id, rx.cond(S.p_referee == k, "", k)), disabled=S.busy) for k, t, _ in ASKED], spacing="1", wrap="wrap"),
+                  spacing="1"),
         tasks(S.p_todo, "person"),
         rx.cond(p.talks.length() > 0, rx.vstack(rx.text("You and them", size="2", weight="bold"), rx.foreach(p.talks, talk), spacing="2", width="100%")),
         spacing="4", width="100%"), max_width="520px", background=C["box"], on_open_auto_focus=rx.prevent_default),
@@ -502,5 +467,5 @@ def network() -> rx.Component:
         rx.cond(S.missing, rx.text("Couldn't find Opportunities in Notion: refresh the app, and share the page with the server", size="2", color=C["amber"])),
         rx.el.datalist(rx.foreach(S.org_names, lambda x: rx.el.option(value=x)), id="pa-orgs"),
         top(), tiles(),
-        rx.match(S.view, ("people", contacts()), applications()),
+        rx.match(S.view, ("references", references()), applications()),
         person_window(), org_window(), form_window(), task_window())

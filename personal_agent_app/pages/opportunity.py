@@ -6,6 +6,7 @@ from ..layout import card, frame, sample_badge
 from ..network_data import CATEGORIES, PRIORITIES
 from ..network_state import Line, NetworkState, Opp, Section
 from ..theme import C, soft
+from .references import its_letters
 from .network import PEACH, bars, date_box, label, org_window, person, person_window, pill, priority_buttons, progress, small, stage_buttons, task_window, tasks
 
 S = NetworkState
@@ -292,7 +293,7 @@ def decides() -> rx.Component:
 
 def opportunity() -> rx.Component:
     left = page_text()
-    right = rx.vstack(when(), todo(), helpers(), decides(), happened(), before(), notes(), spacing="4", width="100%", min_width="0")
+    right = rx.vstack(when(), its_letters(), todo(), helpers(), decides(), happened(), before(), notes(), spacing="4", width="100%", min_width="0")
     return frame("network", head(), numbers(),
                  rx.grid(left, right, gap="var(--space-4)", width="100%", align_items="start",
                          grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", md="minmax(0, 3fr) minmax(0, 2fr)")),
