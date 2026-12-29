@@ -252,6 +252,8 @@ class Referee:
     name: str = ""
     initials: str = ""
     state: str = ""
+    rank: str = ""
+    heading: str = ""
     academic: bool = False
     role: str = ""
     org: str = ""
@@ -318,6 +320,7 @@ class NetworkState(AppState):
     people_groups: list[PeopleGroup] = []
     # reference letters
     referees: list[Referee] = []
+    r_can_rank: bool = False
     needs: list[Need] = []
     o_need: Need = Need()                # of the application that's open
     r_names: list[str] = []
@@ -475,6 +478,7 @@ class NetworkState(AppState):
         self.referees = [_make(Referee, p, could=len(letters_data.could_use(found, p))) for p in found["people"]]
         self.needs = [_make(Need, o, letters=[_make(Letter, x) for x in o["letters"]],
                             free=[Pick(id=p["id"], name=p["name"]) for p in able if all(x["person"] != p["id"] for x in o["letters"])]) for o in found["needs"]]
+        self.r_can_rank = found["can_rank"]
         self.r_names, self.r_agreed, self.r_to_ask, self.r_to_find = found["names"], found["agreed"], found["to_ask"], found["missing"]
 
     def _letters(self) -> dict:
@@ -503,6 +507,11 @@ class NetworkState(AppState):
     @rx.event(background=True)
     async def set_referee(self, person: str, state: str):
         async for x in self._change_letters(lambda _: [{"operation": "UPDATE", "database": "People", "item": person, "properties": {"Referee": state or None}}], "Referee, in the app"):
+            yield x
+
+    @rx.event(background=True)
+    async def rank_referee(self, person: str, rank: str):
+        async for x in self._change_letters(lambda _: [{"operation": "UPDATE", "database": "People", "item": person, "properties": {"Referee Rank": rank or None}}], "Who to ask first, in the app"):
             yield x
 
     @rx.event(background=True)

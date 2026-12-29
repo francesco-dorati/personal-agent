@@ -2,7 +2,7 @@
 import reflex as rx
 
 from ..layout import card
-from ..letters_data import ASKED, LETTERS
+from ..letters_data import ASKED, LETTERS, RANKS
 from ..network_state import Letter, Need, NetworkState, Referee
 from ..theme import C, soft
 
@@ -24,7 +24,25 @@ def asked(p: Referee) -> rx.Component:
     return rx.hstack(*[one(k, t, c) for k, t, c in ASKED], spacing="1", padding="3px", border_radius="9px", background="var(--gray-a2)", flex_shrink="0")
 
 
+def rank(p: Referee) -> rx.Component:
+    """Who to write to first."""
+    names = {k: (short, colour) for k, _, short, colour in RANKS}
+    return rx.dropdown_menu.root(
+        rx.dropdown_menu.trigger(rx.el.button(
+            rx.match(p.rank, *[(k, rx.text.span(short, style={"color": colour if colour != C["muted"] else "var(--gray-11)"})) for k, (short, colour) in names.items()], rx.text.span("When?")),
+            rx.icon("chevron-down", size=12), type="button", disabled=S.busy, aria_label="When to ask " + p.name,
+            style={"display": "inline-flex", "alignItems": "center", "justifyContent": "space-between", "gap": "4px", "width": "82px", "padding": "6px 10px", "borderRadius": "9px", "border": "none",
+                   "cursor": "pointer", "fontSize": "12px", "color": "var(--gray-10)", "background": "var(--gray-a2)", "flexShrink": "0"})),
+        rx.dropdown_menu.content(
+            *[rx.dropdown_menu.item(title, on_click=S.rank_referee(p.id, k)) for k, title, _, _ in RANKS],
+            rx.dropdown_menu.separator(), rx.dropdown_menu.item("Not decided", on_click=S.rank_referee(p.id, ""))))
+
+
 def referee(p: Referee) -> rx.Component:
+    return rx.box(rx.cond(p.heading != "", rx.text(p.heading, size="1", weight="medium", color="var(--gray-11)", padding="14px 0 6px")), row(p), width="100%")
+
+
+def row(p: Referee) -> rx.Component:
     return rx.hstack(
         rx.center(rx.text(p.initials, size="1", weight="bold", color=C["azure"]), width="34px", height="34px", border_radius="50%",
                   background=soft(C["azure"], "22"), flex_shrink="0", class_name="pa-wide"),
@@ -37,6 +55,7 @@ def referee(p: Referee) -> rx.Component:
         rx.cond(p.chosen > 0, small(p.chosen.to_string() + rx.cond(p.chosen == 1, " letter, ", " letters, ") + p.sent.to_string() + " sent", white_space="nowrap")),
         rx.cond((p.could > 0) & ((p.state == "AGREED") | (p.state == "ASKED")), rx.button("Use for the " + p.could.to_string() + " that need one", size="1", variant="soft", color_scheme="orange",
                                                                    on_click=S.use_for_all(p.id), disabled=S.busy)),
+        rx.cond(S.r_can_rank, rank(p)),
         asked(p),
         rx.icon_button(rx.icon("x", size=14), size="1", variant="ghost", color_scheme="gray", on_click=S.set_referee(p.id, ""), title="Not a referee", aria_label="Take " + p.name + " off"),
         align="center", column_gap="14px", row_gap="8px", wrap="wrap", width="100%", padding="10px 0", border_top=f"1px solid {C['line']}")
@@ -91,7 +110,7 @@ def need(o: Need) -> rx.Component:
 def references() -> rx.Component:
     return rx.cond(S.r_missing, card(rx.text("The database Reference Letters isn't in Notion yet, or the server hasn't seen it: refresh in a minute.", size="2", color=C["amber"]), width="100%"), rx.vstack(
         card(rx.vstack(
-            rx.vstack(rx.text("Who can write you a letter", size="3", weight="bold"), small("Tell the app where you are with each of them"), spacing="0"),
+            rx.vstack(rx.text("Who can write you a letter", size="3", weight="bold"), small("Who to write to first, and where you are with each of them"), spacing="0"),
             rx.box(rx.foreach(S.referees, referee), width="100%"),
             rx.cond(S.referees.length() == 0, rx.text("Nobody yet. Add the ones you could ask.", size="2", color="var(--gray-10)")),
             add_someone(), spacing="3", width="100%"), width="100%"),

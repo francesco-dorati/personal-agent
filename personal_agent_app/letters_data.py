@@ -10,6 +10,9 @@ from .theme import C
 DATABASE = "Reference Letters"
 # where you are with a person: the option in Notion, its name, colour; in the order they're shown
 ASKED = [("TO-ASK", "To ask", C["muted"]), ("ASKED", "Asked", C["amber"]), ("AGREED", "Agreed", C["green"]), ("DECLINED", "Said no", C["red"])]
+# who to write to first (People › Referee Rank): the option, its heading, its short name, colour
+RANKS = [("FIRST", "Ask first", "First", C["green"]), ("SECOND", "Then", "Then", C["amber"]), ("BACKUP", "As backup", "Backup", C["muted"])]
+_RANK = {k: i for i, (k, _, _, _) in enumerate(RANKS)}
 LETTERS = [("TO-SEND", "Chosen", C["muted"]), ("REQUESTED", "Requested", C["azure"]), ("SENT", "Sent", C["green"])]
 _ASKED = {k: (t, c) for k, t, c in ASKED}
 _LETTERS = {k: (t, c) for k, t, c in LETTERS}
@@ -67,9 +70,9 @@ def build(bundle: dict | None, opps: list[dict], texts: dict | None = None) -> d
     folks = {}
     for r in rows(bundle, "People"):
         p = _props(r)
-        state = str(p.get("Referee") or "").upper()
+        state, rank = str(p.get("Referee") or "").upper(), str(p.get("Referee Rank") or "").upper()
         folks[r.get("title") or ""] = {
-            "id": _key(r), "name": r.get("title") or "Untitled", "state": state if state in _ASKED else "", "academic": p.get("Relationship") == "Academic",
+            "id": _key(r), "name": r.get("title") or "Untitled", "state": state if state in _ASKED else "", "rank": rank if rank in _RANK else "", "academic": p.get("Relationship") == "Academic",
             "role": str(p.get("Title") or ""), "org": ", ".join(_names(p.get("Organization"))), "email": str(p.get("E-Mail") or ""), "summary": str(p.get("Summary") or ""),
             "initials": "".join(w[0] for w in (r.get("title") or "?").split()[:2]).upper(), "chosen": 0, "sent": 0}
     given: dict[str, list[dict]] = {}
@@ -105,8 +108,12 @@ def build(bundle: dict | None, opps: list[dict], texts: dict | None = None) -> d
             + (", optional" if want["optional"] else "")
         one["say"], one["say_colour"] = _say(one)
         needs.append(one)
-    people = sorted((p for p in folks.values() if p["state"]), key=lambda p: (_ORDER[p["state"]], not p["academic"], p["name"].lower()))
-    return {"people": people, "needs": needs, "dropped": dropped, "names": sorted((p["name"] for p in folks.values()), key=str.lower), "ids": {n: p["id"] for n, p in folks.items()},
+    people = sorted((p for p in folks.values() if p["state"]), key=lambda p: (p["state"] == "DECLINED", _RANK.get(p["rank"], len(RANKS)), _ORDER[p["state"]], not p["academic"], p["name"].lower()))
+    ranked, last = any(p["rank"] for p in people), None
+    for p in people:                                     # a heading above the first of each group, once anyone has a rank
+        group = "Said no" if p["state"] == "DECLINED" else next((t for k, t, _, _ in RANKS if k == p["rank"]), "Not decided")
+        p["heading"], last = group if ranked and group != last else "", group
+    return {"people": people, "can_rank": any("Referee Rank" in _props(r) for r in rows(bundle, "People")), "needs": needs, "dropped": dropped, "names": sorted((p["name"] for p in folks.values()), key=str.lower), "ids": {n: p["id"] for n, p in folks.items()},
             "agreed": sum(p["state"] == "AGREED" for p in people), "to_ask": sum(p["state"] == "TO-ASK" for p in people), "missing": sum(o["missing"] for o in needs)}
 
 

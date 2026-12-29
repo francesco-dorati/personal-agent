@@ -32,6 +32,18 @@ class Letters(unittest.TestCase):
         self.assertEqual((one["n"], one["missing"], one["say"], one["letters"][0]["label"]), (2, 1, "1 to find", "requested"))
         self.assertNotIn("Graduate programme - Fernway", [o["name"] for o in found["needs"]])
 
+    def test_who_to_ask_first(self):
+        def shown():
+            return [(p["name"], p["heading"]) for p in self.build()["people"]]
+        self.assertEqual(shown(), [("Prof. Leoni", "Ask first"), ("Sam Lee", "As backup")])
+        self.person("Mia Novak")["properties"]["Referee"] = "AGREED"
+        self.assertEqual(shown()[-1], ("Mia Novak", "Not decided"))
+        self.person("Prof. Leoni")["properties"]["Referee"] = "DECLINED"            # a no goes last, whatever the rank
+        self.assertEqual(shown(), [("Sam Lee", "As backup"), ("Mia Novak", "Not decided"), ("Prof. Leoni", "Said no")])
+        for name in ("Sam Lee", "Prof. Leoni"):
+            self.person(name)["properties"].pop("Referee Rank")
+        self.assertEqual(({h for _, h in shown()}, self.build()["can_rank"]), ({""}, False))
+
     def test_a_no_counts_for_nothing(self):
         self.person("Prof. Leoni")["properties"]["Referee"] = "DECLINED"
         one = next(o for o in self.build()["needs"] if o["name"].startswith("MPhil Design"))

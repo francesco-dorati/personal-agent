@@ -337,9 +337,9 @@ def network_bundle(today: dt.date | None = None) -> dict:
             ("Write the statement", {"Status": "OPEN", "Due": on(12), "Opportunities": ["MPhil Design Engineering - Northbridge"]}),
             ("Get the transcripts", {"Status": "DONE", "Opportunities": ["MPhil Design Engineering - Northbridge"]}),
             ("Thank Mia for the introduction", {"Status": "OPEN", "Due": on(-2), "People": ["Mia Novak"]})]
-    people = [("Sam Lee", {"Title": "Researcher", "Organization": ["Example Lab"], "Last Contact": on(-12), "Familiarity": "Call", "Relationship": "Technical", "Referee": "TO-ASK"}),
+    people = [("Sam Lee", {"Title": "Researcher", "Organization": ["Example Lab"], "Last Contact": on(-12), "Familiarity": "Call", "Relationship": "Technical", "Referee": "TO-ASK", "Referee Rank": "BACKUP"}),
               ("Mia Novak", {"Title": "Designer", "Organization": ["Fernway"], "Last Contact": on(-140), "Familiarity": "In-Person"}),
-              ("Prof. Leoni", {"Relationship": "Academic", "Referee": "AGREED", "Last Contact": on(-30), "Familiarity": "Collaborated"})]
+              ("Prof. Leoni", {"Relationship": "Academic", "Referee": "AGREED", "Referee Rank": "FIRST", "Last Contact": on(-30), "Familiarity": "Collaborated"})]
     orgs = [("Northbridge University", {"Category": "UNIVERSITY", "Relationship": "TARGET", "Country": ["Norway"]}),
             ("Lakeside Institute", {"Category": "INSTITUTE", "Relationship": "TARGET", "Country": ["Canada"]}),
             ("Harbour College", {"Category": "UNIVERSITY", "Relationship": "TARGET", "Country": ["Portugal"]}),
