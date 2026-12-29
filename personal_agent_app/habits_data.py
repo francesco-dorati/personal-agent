@@ -28,7 +28,7 @@ METRICS = [("Life", ("Satisfaction",)), ("Work", ("Work Satisfaction",)), ("Even
            ("Morning energy", ("Morning Energy",))]
 # What kind of day it was (Day type in Daily Check-In), in the order shown: name, lucide icon, colour.
 DAY_TYPES = [("Work", "briefcase", C["azure"]), ("Uni", "graduation-cap", C["amber"]), ("Study", "book-open", C["green"]),
-             ("Vacation", "tree-palm", C["rose"]), ("Free", "coffee", "#87827a")]
+             ("Planning", "map", C["teal"]), ("Vacation", "tree-palm", C["rose"]), ("Free", "coffee", "#87827a")]
 TYPE_COLOUR = {name: colour for name, _, colour in DAY_TYPES}
 LEVEL = {0: ("Quiet", "red"), 1: ("Slipping", "amber"), 2: ("On track", "grass"), 3: ("On track", "grass")}      # 2: not done yet, still in time
 

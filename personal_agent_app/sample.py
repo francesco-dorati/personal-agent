@@ -116,7 +116,7 @@ def _day_types(checkins: list[dict], start: dt.date, today: dt.date) -> None:
         elif back > 135:
             kinds = rng.choice([["Uni"], ["Uni"], ["Uni", "Study"], ["Study"]])
         else:
-            kinds = ["Work", "Study"] if rng.random() < 0.12 else ["Work"]
+            kinds = ["Work", "Study"] if rng.random() < 0.12 else ["Work", "Planning"] if back % 9 == 1 else ["Work"]
         if back > 14 and rng.random() < 0.05:
             continue                                          # forgotten now and then
         if day.isoformat() not in rows:
