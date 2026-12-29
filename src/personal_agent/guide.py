@@ -30,6 +30,17 @@ for this year's intake.
 {SHAPE}
 ```
 
+## Reference letters
+
+- Who can write one is in **People › Referee**: TO-ASK, ASKED, AGREED or DECLINED; empty for everyone else. A professor or a
+  researcher has Relationship Academic: many universities want academic referees.
+- **Reference Letters** has one row per person and application (Person, Opportunity, Status, Name "Ada Moss for MPhil Robotics"):
+  TO-SEND chosen, REQUESTED asked for this one, SENT sent, DROPPED not used any more. Only the user knows that someone
+  agreed or that a letter was sent: never guess it from an email that only asks.
+- How many an application needs is in its page, under Documents (`- [ ] 2 referees`), and in its Notes when they have to be academic
+  ("2 academic referees"). The app reads it from there and shows what's still to find.
+(Without these in Notion, skip this part.)
+
 ## The to-do list for applications
 
 The app shows it at the top of Opportunities. It isn't a database of its own: it's the open **commitments**
