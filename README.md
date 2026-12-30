@@ -1,56 +1,47 @@
 # Personal Agent
 
-A personal life-management system: **Notion** holds the data, an **AI assistant** reads and
-updates it. Your goals, people, meetings, tasks and habits stay in pages you can open and
-edit yourself; the assistant finds what it needs and proposes changes, which you approve.
+**A human-in-the-loop LLM agent that works on a user's own knowledge base.** It reads a Notion workspace through typed [MCP](https://modelcontextprotocol.io) tools, answers from the user's data, and proposes changes that are applied only after approval.
 
-It is made for one person per copy. You can run it on your computer, or on an always-on
-machine for yourself and a few people you trust.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/architecture-dark.svg">
+  <img src="docs/img/architecture-light.svg" alt="System architecture: the agent reads through schema discovery and entity resolution, and writes through proposal, validation, user approval and apply">
+</picture>
 
-## Start here
+## The problem
 
-| You want to | Read |
+An assistant with write access to personal data can be confidently wrong: it can update the wrong person, invent a field, or overwrite something the user has just edited. This project looks at how to give an LLM agent useful write access while the user stays in control.
+
+## Design
+
+| Component | Approach |
 |---|---|
-| Use it, on your computer or hosted by someone you know | **[QUICKSTART.md](QUICKSTART.md)** |
-| Keep it always on, or host it for others | [HOSTING.md](HOSTING.md) |
-| See every tool, command and setting | [docs/reference.md](docs/reference.md) |
-| Bring in sleep from an Apple Watch | [docs/apple-watch.md](docs/apple-watch.md) |
-| Bring in screen time from an iPhone | [docs/screen-time.md](docs/screen-time.md) |
-| Know what is in the Notion template | [notion/README.md](notion/README.md) |
-| Change how it works | [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) |
+| **Grounding** | The server discovers the databases, fields and relations of the workspace from one root page, so nothing about its structure is hard-coded |
+| **Entity resolution** | People and items are matched by ID, title or approximate name. When a name is ambiguous, the agent gets the candidates and asks |
+| **Constrained actions** | Every change is typed and checked against the live schema. Unknown fields, invalid options and duplicates are refused, and one bad change rejects the whole batch |
+| **Human approval** | Proposals wait in a queue with a preview and the evidence behind them. The user can edit, approve or reject each one |
+| **Conflict detection** | An update is refused if the value changed after it was proposed |
+| **Evaluation** | Mistakes seen in real conversations become [regression cases](evals/README.md): a question, the expected tool calls, and what the results must contain |
 
-## How it works
+Habits and check-ins that the user reports directly are saved at once, because there is nothing to infer.
 
+## Get started
+
+You need a Notion account, a Claude account and about half an hour. The **[quick start](QUICKSTART.md)** includes a Notion template to copy.
+
+The tests run offline, against a simulated Notion:
+
+```bash
+uv run python -m unittest discover -s tests
 ```
-Claude  ⇄  personal-agent (MCP server)  ⇄  your Notion workspace
-```
 
-- **Your Notion** has the structure: a template with databases for areas, goals, people,
-  interactions, commitments, habits and more.
-- **The server** (`src/personal_agent/`) discovers that structure from one root page and gives
-  the assistant fast, precise tools: find, search, agenda, weekly review, log a habit…
-- **`AGENT.md`** is the guide the assistant reads first. It explains the system and contains
-  no personal data.
-- **You decide.** Changes wait in the Assistant Queue until you approve them. Only habits and
-  check-ins you report yourself are written at once. The assistant can't delete your items.
+## Documentation
 
-An optional desktop app lives on the
-[`app` branch](https://github.com/francesco-dorati/personal-agent/tree/app).
+- [Quick start](QUICKSTART.md): set it up on your computer, or use one hosted by someone you trust
+- [Hosting](HOSTING.md): keep it always on, for yourself or a few people
+- [Reference](docs/reference.md): every tool, command and setting
+- [Notion template](notion/README.md): what the workspace contains
+- [Contributing](CONTRIBUTING.md) and [changelog](CHANGELOG.md)
 
-## Without the server
+---
 
-An assistant that has its own Notion connection can use the guide alone: run
-`python3 setup.py`, skip the token, and give it the `AGENT.local.md` it writes. Run
-`python3 setup.py --render` again after pulling a new `AGENT.md`.
-
-## Roadmap
-
-1. Agent guide + Notion template: done.
-2. MCP server: read tools, write path, domain shortcuts, habits, review,
-   conversations: done.
-3. Remote access: HTTP behind an HTTPS tunnel with OAuth, so the server works from
-   the phone and claude.ai without the desktop app: done.
-4. Always-on host (Jetson): runs the server and a worker (`AGENT_MODE=worker`)
-   that proposes updates from email and calendar, plus check-in prompts.
-5. Guided setup for new users and for people you host: done. Next: structure export,
-   so an existing workspace can receive template changes, and a Docker image.
+Designed by [Francesco Dorati](https://francesco-dorati.github.io/?ref=github) and developed with the help of Claude.
