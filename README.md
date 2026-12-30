@@ -1,6 +1,8 @@
 # Personal Agent
 
-**A human-in-the-loop LLM agent that works on a user's own knowledge base.** It reads a Notion workspace through typed [MCP](https://modelcontextprotocol.io) tools, answers from the user's data, and proposes changes that are applied only after approval.
+**A human-in-the-loop LLM agent that works on a user's own knowledge base.**  
+
+It reads a Notion workspace through typed [MCP](https://modelcontextprotocol.io) tools, answers from the user's data, and proposes changes that are applied only after approval.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/architecture-dark.svg">
@@ -26,7 +28,8 @@ Habits and check-ins that the user reports directly are saved at once, because t
 
 ## Get started
 
-You need a Notion account, a Claude account and about half an hour. The **[quick start](QUICKSTART.md)** includes a Notion template to copy.
+You need a Notion account, a Claude account and about half an hour.  
+The **[quick start](QUICKSTART.md)** includes a Notion template to copy.
 
 The tests run offline, against a simulated Notion:
 
@@ -42,6 +45,3 @@ uv run python -m unittest discover -s tests
 - [Notion template](notion/README.md): what the workspace contains
 - [Contributing](CONTRIBUTING.md) and [changelog](CHANGELOG.md)
 
----
-
-Designed by [Francesco Dorati](https://francesco-dorati.github.io/?ref=github) and developed with the help of Claude.
