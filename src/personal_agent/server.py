@@ -133,7 +133,7 @@ def find(
         'Filters as {property: value}. A value may start with an operator: "!=DONE", "~word" (contains), '
         '">=2026-10-01", "<=+7d", ">5", "empty", "not empty"; plain text equals (text: contains). '
         "Dates: YYYY-MM-DD, today, yesterday, tomorrow, +Nd, -Nd. Links: a name or ID, "
-        'e.g. {"People": "Acar Cihan"}.'))] = None,
+        'e.g. {"People": "John Doe"}.'))] = None,
     search: Annotated[str | None, Field(description="Text the title contains.")] = None,
     sort: Annotated[str | None, Field(description='Property name, "-" prefix for descending, e.g. "-Due". '
                                                   "Default: recently edited.")] = None,
