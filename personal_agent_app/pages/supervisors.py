@@ -3,16 +3,13 @@ import reflex as rx
 
 from ..layout import bars, card
 from ..network_state import NetworkState, Opp, Supervisor, SupervisorGroup
-from ..supervisors_data import HARD, MATCH, MPHILS, PRIORITY, STATES
+from ..supervisors_data import HARD, MATCH, MPHILS, PRIORITY, SORTS, STATES
 from ..theme import C, soft
+from .papers import small, word
 
 S = NetworkState
 PEACH = C["peach"]
 STOP = rx.stop_propagation
-
-
-def small(text, **kw) -> rx.Component:
-    return rx.text(text, **{"size": "1", "color": "var(--gray-10)", **kw})
 
 
 def states(s: Supervisor) -> rx.Component:
@@ -28,10 +25,11 @@ def states(s: Supervisor) -> rx.Component:
 
 def facts(s: Supervisor) -> rx.Component:
     """How close, how hard, and if they take MPhils."""
-    return rx.cond((s.match_label != "") | (s.effort > 0) | (s.mphils != ""), rx.flex(
+    return rx.cond((s.match_label != "") | (s.effort > 0) | (s.mphils != "") | (s.would != ""), rx.flex(
         rx.cond(s.match_label != "", small(s.match_label + " match", color=s.match_colour, weight="medium")),
         rx.cond(s.effort > 0, rx.hstack(bars(s.effort), small(s.hard_label), align="center", spacing="2", title="How hard it is to get in")),
         rx.match(s.mphils, ("YES", small("Takes MPhils", color=C["green"])), ("ASK", small("Ask about MPhils", color=C["amber"])), ("NO", small("No MPhils", color=C["red"])), rx.fragment()),
+        rx.cond(s.would != "", small("Would do it " + s.would, color=C["green"], weight="medium", title="The average of your scores on their papers")),
         wrap="wrap", column_gap="16px", row_gap="4px", align="center"))
 
 
@@ -39,6 +37,12 @@ def tag(o: Opp) -> rx.Component:
     """An application they're for."""
     return rx.box(rx.text(rx.cond(o.detail != "", o.kind + " " + o.detail, o.kind), size="1", color=o.kind_colour, truncate=True), padding="2px 9px", border_radius="999px", max_width="100%",
                   border="1px solid", border_color=o.kind_colour, cursor="pointer", title=o.name, _hover={"background": "var(--gray-a3)"}, on_click=S.open_opp(o.id).stop_propagation)
+
+
+def said(icon: str, colour: str, title: str, text) -> rx.Component:
+    """What they ask for, with its name in front."""
+    return rx.cond(text != "", rx.hstack(rx.icon(icon, size=14, color=colour, flex_shrink="0", margin_top="2px"), rx.text(rx.text.span(title + " ", color="var(--gray-10)"), text, size="2", color="var(--gray-12)",
+                   line_height="1.4", white_space="pre-line", overflow_wrap="anywhere"), align="start", spacing="2"))
 
 
 def one(s: Supervisor, tags: bool = True) -> rx.Component:
@@ -53,10 +57,7 @@ def one(s: Supervisor, tags: bool = True) -> rx.Component:
             align="start", spacing="3", width="100%"),
         facts(s),
         rx.cond(s.why != "", rx.text(s.why, size="2", line_height="1.5", style={"display": "-webkit-box", "WebkitLineClamp": "4", "WebkitBoxOrient": "vertical", "overflow": "hidden"})),
-        rx.cond(s.openings != "", rx.hstack(rx.icon("door-open", size=14, color=C["green"], flex_shrink="0", margin_top="2px"), rx.text(s.openings, size="2", color="var(--gray-12)", line_height="1.4"),
-                                             align="start", spacing="2")),
-        rx.cond(s.notes != "", rx.hstack(rx.icon("notebook-pen", size=14, color=C["amber"], flex_shrink="0", margin_top="2px"),
-                                         rx.text(s.notes, size="2", color="var(--gray-12)", line_height="1.4", white_space="pre-line", overflow_wrap="anywhere"), align="start", spacing="2", title="Your notes")),
+        said("door-open", C["green"], "Places:", s.openings), said("list-checks", C["amber"], "To apply:", s.notes),
         rx.cond(tags & (s.opps.length() > 0), rx.flex(rx.foreach(s.opps, tag), wrap="wrap", gap="6px", width="100%")),
         rx.spacer(),
         rx.flex(states(s),
@@ -67,7 +68,7 @@ def one(s: Supervisor, tags: bool = True) -> rx.Component:
                 wrap="wrap", align="center", column_gap="14px", row_gap="8px", width="100%"),
         spacing="3", width="100%", height="100%"),
         class_name="pa-sup", padding="14px 16px", min_width="0", height="100%", cursor="pointer", opacity=rx.cond((s.state == "DECLINED") | (s.state == "NO-REPLY"), "0.6", "1"), _hover={"border_color": "var(--gray-7)"},
-        on_click=S.open_supervisor(s.id))
+        on_click=S.open_supervisor_page(s.id))
 
 
 def grid(found, tags: bool = True) -> rx.Component:
@@ -91,9 +92,10 @@ def supervisors(kinds: rx.Component) -> rx.Component:
         rx.flex(rx.hstack(pick("", "All"), *[pick(k, t) for k, t, _ in STATES], class_name="pa-switch", role="tablist", spacing="1", padding="4px", border_radius="10px", background="var(--gray-a2)",
                           border=f"1px solid {C['line']}", width="fit-content", max_width="100%", overflow_x="auto"),
                 kinds, rx.spacer(),
-                rx.hstack(*[rx.text(t, size="2", weight=rx.cond(S.s_by_org == v, "medium", "regular"), color=rx.cond(S.s_by_org == v, "var(--gray-12)", "var(--gray-10)"), cursor="pointer", role="button",
-                                    title=h, on_click=S.group_supervisors(v)) for t, v, h in (("Ranked", False, "Your priority, then match, then the easiest to get in"), ("By university", True, "The nearest deadline first"))],
-                          spacing="3", align="center"),
+                rx.dropdown_menu.root(
+                    rx.dropdown_menu.trigger(rx.button(rx.icon("arrow-up-down", size=14), rx.match(S.s_sort, *[(k, t) for k, t, _ in SORTS], ""), size="2", variant="soft", color_scheme="gray", aria_label="Sort", title="Sort")),
+                    rx.dropdown_menu.content(*[rx.dropdown_menu.item(rx.box(rx.cond(S.s_sort == k, rx.icon("check", size=14)), width="14px"), t, title=h, on_click=S.sort_supervisors(k)) for k, t, h in SORTS])),
+                word("By university", S.s_by_org, S.group_supervisors(~S.s_by_org), "In groups, the nearest deadline first"),
                 new(), wrap="wrap", gap="10px", width="100%", align="center"),
         rx.foreach(S.s_groups, group),
         rx.cond(S.s_groups.length() == 0, rx.text("Nobody here yet. Add the professors and labs you'd like to work with.", size="2", color="var(--gray-10)")),
@@ -144,8 +146,8 @@ def supervisor_window() -> rx.Component:
             two(text("Department", "department", placeholder="CSE"), text("Lab", "lab", placeholder="Its name")),
             text("Works on", "works", placeholder="Robot learning, manipulation"),
             lines("Why them", "why", "3", "A paper or a project of theirs, and how it fits your work"),
-            text("Openings", "openings", placeholder="Looking for PhDs for fall 2027"),
-            lines("Notes", "notes", "3", "What to put in the email, how long they take to answer"),
+            lines("Places and requirements", "openings", "2", "Looking for PhDs for fall 2027, with a first author paper"),
+            lines("How to apply to them", "notes", "3", "What to put in the email, how long they take to answer"),
             picks("Where you are", "state", STATES),
             two(picks("Match: how close their topics are", "match", MATCH), picks("How hard to get in", "hard", HARD),
                 picks("Takes MPhils", "mphils", MPHILS), picks("Your priority", "priority", PRIORITY)),

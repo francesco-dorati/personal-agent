@@ -340,6 +340,12 @@ def network_bundle(today: dt.date | None = None) -> dict:
         ("Tom Reed", {"Status": "FOUND", "Match": "MEDIUM", "Difficulty": "EASY", "Takes MPhils": "ASK", "Works On": "Walking robots", "Organization": ["Lakeside Institute"], "Opportunities": ["PhD Soft Robotics - Lakeside"]}),
         ("Ines Vidal", {"Status": "REPLIED", "Works On": "Materials that change shape", "Last Contact": on(-3), "Organization": ["Lakeside Institute"],
                         "Opportunities": ["PhD Soft Robotics - Lakeside"]})]
+    papers = [
+        ("A gripper that feels what it holds", {"Supervisor": ["Prof. Ada Moss"], "Link": "https://example.org/gripper", "Direction": "ROBOT-LEARNING", "Cool": 5, "Would Do It": 4, "My Reaction": "I'd build this tomorrow",
+            "In Simple Words": "Robots crush soft things because they can't feel them. A thin skin of sensors tells the hand when to stop.", "Daily Work": "Collecting grasps on a real hand, training small networks, a lot of broken sensors."}),
+        ("Which touch matters", {"Supervisor": ["Prof. Ada Moss"], "Direction": "UNDERSTAND", "Cool": 2, "Would Do It": 1, "My Reaction": "Boring",
+            "In Simple Words": "Which of the hundred sensors does the robot really use? They switch them off one at a time.", "Daily Work": "Running the same test many times and reading plots."}),
+        ("Walking on sand", {"Supervisor": ["Tom Reed"], "Direction": "ROBOT-LEARNING", "In Simple Words": "Legs that work on a floor sink in sand. The robot imagines the ground before each step.", "Daily Work": "Simulation most days, one day a week outside."})]
     todo = [("Ask the referees", {"Status": "OPEN", "Due": on(4), "Opportunities": ["MPhil Design Engineering - Northbridge"]}),
             ("Write the statement", {"Status": "OPEN", "Due": on(12), "Opportunities": ["MPhil Design Engineering - Northbridge"]}),
             ("Get the transcripts", {"Status": "DONE", "Opportunities": ["MPhil Design Engineering - Northbridge"]}),
@@ -354,8 +360,14 @@ def network_bundle(today: dt.date | None = None) -> dict:
             ("Fernway", {"Category": "COMPANY", "Relationship": "TARGET"})]
     talks = [("First interview - Example Lab", {"Date": on(-12), "People": ["Sam Lee"], "Type": "INTERVIEW"})]
     return {"fetched_at": 0, "sample": True, "missing": [], "problems": [], "rows": {
-        "Opportunities": _rows("OPP", today, opps), "Commitments": _rows("COM", today, todo), "Reference Letters": _rows("REF", today, letters), "Supervisors": _rows("SUP", today, supervisors), "People": _rows("PER", today, people),
+        "Opportunities": _rows("OPP", today, opps), "Commitments": _rows("COM", today, todo), "Reference Letters": _rows("REF", today, letters), "Supervisors": _rows("SUP", today, supervisors), "Papers": _rows("PAPER", today, papers), "People": _rows("PER", today, people),
         "Organizations": _rows("ORG", today, orgs), "Interactions": _rows("INT", today, talks)}}
+
+
+SUPERVISOR_TEXT = """## What the group does
+Hands that feel what they hold. Six people, half of them build and half of them train.
+## A normal week
+One meeting on Monday, then the workshop."""
 
 
 def network_texts() -> dict:

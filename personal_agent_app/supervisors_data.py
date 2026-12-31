@@ -6,6 +6,7 @@ import datetime as dt
 import re
 import unicodedata
 
+from . import papers_data
 from .network_data import PRIORITIES, _date, _key, _names, _props, _url, away, day, rows, short
 from .theme import C
 
@@ -22,6 +23,8 @@ _LAST = {"NO-REPLY": 1, "DECLINED": 2}  # shown after everyone else
 QUIET = 21                              # days without an answer after which it's worth writing again
 FIELDS = {"name": "Name", "works": "Works On", "why": "Why", "openings": "Openings", "notes": "Notes", "email": "E-Mail", "link": "Website", "contacted": "Last Contact",
           "department": "Department", "lab": "Lab", "match": "Match", "hard": "Difficulty", "mphils": "Takes MPhils", "priority": "Priority", "state": "Status"}
+SORTS = [("", "My ranking", "Your priority, then match, then the easiest to get in"), ("would", "Would do it", "Your scores on their papers"), ("match", "Match", "The closest first"),
+         ("hard", "Easiest", "The easiest to get in first"), ("mphils", "Takes MPhils", "Yes, then ask"), ("contacted", "Last contact", "The latest first"), ("name", "Name", "A to Z")]
 CHOICES = {"match": MATCH, "hard": HARD, "mphils": MPHILS, "priority": PRIORITY}      # a second tap takes them off
 
 
@@ -42,7 +45,7 @@ def build(bundle: dict | None, opps: list[dict], today: dt.date | None = None) -
     """All of them, ranked: your priority, then the closest match, then the easiest to get in. No answer and a no last."""
     today = today or dt.date.today()
     known, people = {o["name"]: o for o in opps}, {r.get("title") or "": _key(r) for r in rows(bundle, "People")}
-    out = []
+    out, papers = [], papers_data.build(bundle)
     for r in rows(bundle, DATABASE):
         p = _props(r)
         state = str(p.get("Status") or "").upper()
@@ -60,10 +63,19 @@ def build(bundle: dict | None, opps: list[dict], today: dt.date | None = None) -
             "match_label": said["match"][0], "match_colour": said["match"][1], "hard_label": said["hard"][0], "rank": said["priority"][0], "rank_colour": said["priority"][1],
             "works": str(p.get("Works On") or ""), "why": str(p.get("Why") or ""), "openings": str(p.get("Openings") or ""), "notes": str(p.get("Notes") or ""), "email": str(p.get("E-Mail") or ""),
             "link": str(p.get("Website") or ""), "org": orgs[0] if orgs else "", "org_short": short(orgs[0]) if orgs else "",
+            "papers": len(written := papers_data.of(papers, _key(r))), "score": (score := papers_data.average(written, "would")), "would": papers_data.shown(score),
             "contacted": wrote.isoformat() if wrote else "", "wrote": f"{day(wrote, today)}, {away(wrote, today)}" if wrote else "", "quiet": wait >= QUIET,
             "opps": mine, "person": people.get(person, ""), "person_name": person,
             "could_know": state == "REPLIED" and not person})
     return sorted(out, key=lambda s: (_LAST.get(s["state"], 0), _rank("priority", s["priority"]), _rank("match", s["match"]), _rank("hard", s["hard"]), s["name"].lower()))
+
+
+def ordered(found: list[dict], by: str = "") -> list[dict]:
+    """In another order; whoever is equal stays in your ranking."""
+    last = lambda s: _LAST.get(s["state"], 0)
+    keys = {"would": lambda s: (last(s), -s["score"]), "contacted": lambda s: -int(s["contacted"].replace("-", "") or 0), "name": lambda s: plain(s["name"]),
+            **{k: lambda s, k=k: (last(s), _rank(k, s[k])) for k in ("match", "hard", "mphils")}}
+    return sorted(found, key=keys[by]) if by in keys else found
 
 
 def groups(found: list[dict], state: str = "", kind: str = "", names: set[str] | None = None, by_org: bool = True) -> list[dict]:

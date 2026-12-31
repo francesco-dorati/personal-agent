@@ -8,7 +8,7 @@ import time
 
 import reflex as rx
 
-from . import letters_data, live, network_data as nd, page_text, sample, supervisors_data as sd, toast
+from . import letters_data, live, network_data as nd, page_text, papers_data as papers, sample, supervisors_data as sd, toast
 from .hobbies_data import _props
 from .state import AppState
 
@@ -316,6 +316,9 @@ class Supervisor:
     link: str = ""
     org: str = ""
     org_short: str = ""
+    priority: str = ""
+    papers: int = 0
+    would: str = ""                      # the average of your scores on their papers
     wrote: str = ""
     quiet: bool = False
     person: str = ""
@@ -327,6 +330,37 @@ class Supervisor:
 class SupervisorGroup:
     title: str = ""
     found: list[Supervisor] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class Paper:
+    """A paper of one of them, and what you think of it."""
+    id: str = ""
+    name: str = ""
+    url: str = ""
+    link: str = ""
+    idea: str = ""
+    work: str = ""
+    label: str = ""
+    colour: str = ""
+    cool: int = 0
+    would: int = 0
+    reaction: str = ""
+    prof: str = ""
+    prof_id: str = ""
+
+
+@dataclasses.dataclass
+class PaperGroup:
+    key: str = ""
+    title: str = ""
+    colour: str = ""
+    cool: str = ""
+    would: str = ""
+    rated: int = 0
+    total: int = 0
+    priority: str = ""                   # of the professor
+    papers: list[Paper] = dataclasses.field(default_factory=list)
 
 
 class NetworkState(AppState):
@@ -367,10 +401,11 @@ class NetworkState(AppState):
     r_to_find: int = 0
     r_missing: bool = False
     # possible supervisors
-    showing: str = "applications"        # in University: applications | supervisors
+    showing: str = "applications"        # in University: applications | supervisors | papers
     s_groups: list[SupervisorGroup] = []
     s_counts: dict[str, int] = {}
     s_by_org: bool = False               # grouped by university, or one list by rank
+    s_sort: str = ""                     # supervisors_data.SORTS
     s_state: str = ""                    # only the ones with this status
     s_missing: bool = False
     s_open: bool = False                 # the window of one: "" for a new one
@@ -380,6 +415,30 @@ class NetworkState(AppState):
     s_opps: list[str] = []
     s_others: int = 0                    # linked applications that are closed
     s_problem: str = ""
+    # the page of one (/network/supervisor/<id>)
+    v: Supervisor = Supervisor()
+    v_open: bool = False
+    v_papers: list[Paper] = []
+    v_text: str = ""                     # its page in Notion
+    v_reading: bool = False
+    v_editing: bool = False
+    v_draft: str = ""
+    v_writing: bool = False
+    # their papers
+    k_missing: bool = False
+    k_by: str = "direction"              # direction | professor
+    k_to_rate: bool = False              # only the ones without your scores
+    k_total: int = 0
+    k_left: int = 0
+    k_groups: list[PaperGroup] = []
+    k_open: bool = False                 # the window of one: "" for a new one
+    k_id: str = ""
+    k_url: str = ""
+    k_form: dict[str, str] = {}
+    k_problem: str = ""
+    k_profs: list[Pick] = []
+    _scores: dict[str, dict] = {}        # yours, on their way to Notion
+    _scoring: bool = False
     study: list[Opp] = []                # what one can be for
     o_supervisors: list[Supervisor] = [] # of the application that's open
     p_supervises: list[Opp] = []         # what the open person could supervise
@@ -495,6 +554,8 @@ class NetworkState(AppState):
         # what's open stays open, with the new data
         if self.opp_open:
             self._show_opp(self.o.id, opps, bundle)
+        if self.v_open:
+            self._show_supervisor(self.v.id)
         if self.person_open:
             self._show_person(self.p.id, bundle)
         if self.org_open:
@@ -520,7 +581,8 @@ class NetworkState(AppState):
             self.kinds = [*self.kinds, Kind(key=self.kind, label=nd.CATEGORIES.get(self.kind, self.kind))]
         fit = [s for s in everyone if not self.kind or any(o["category"] == self.kind for o in s["opps"])]
         self.s_counts = sd.counts(fit)
-        self.s_groups = [SupervisorGroup(title=g["title"], found=[self._supervisor(s) for s in g["found"]]) for g in sd.groups(everyone, self.s_state, self.kind, by_org=self.s_by_org)]
+        self.s_groups = [SupervisorGroup(title=g["title"], found=[self._supervisor(s) for s in g["found"]]) for g in sd.groups(sd.ordered(everyone, self.s_sort), self.s_state, self.kind, by_org=self.s_by_org)]
+        self._fill_papers(everyone)
         self.stages = [OppGroup(key=g["key"], title=g["title"], colour=g["colour"], opps=[_make(Opp, o) for o in g["opps"]])
                        for g in nd.groups(chosen, self.kind)]
         mine = [o for o in opps if o["stage"]]                               # the timeline has all of them, whatever the filters
@@ -559,6 +621,222 @@ class NetworkState(AppState):
     def group_supervisors(self, by_org: bool):
         self.s_by_org = by_org
         self._again()
+
+    @rx.event
+    def sort_supervisors(self, by: str):
+        self.s_sort = by
+        self._again()
+
+    @rx.event
+    def open_supervisor_page(self, item: str):
+        self.person_open = self.org_open = False
+        return rx.redirect(f"/network/supervisor/{item}")
+
+    def _show_supervisor(self, item: str) -> bool:
+        found = next((s for s in self._supervisors() if s["id"] == item), None)
+        self.v_open = found is not None
+        if found:
+            self.v = self._supervisor(found)
+            self.v_papers = [_make(Paper, p) for p in papers.of(papers.build(self._bundle()), item)]
+        return self.v_open
+
+    @rx.event
+    def open_supervisor_route(self):
+        """/network/supervisor/<id> was opened."""
+        item = str(self.router.page.params.get("supervisor", "") or "")
+        self.opp_open = self.person_open = self.org_open = False
+        if item != self.v.id:
+            self.v_editing, self.v_text = False, ((live.load_cache("supervisor-pages") or {}).get(item) or "") if live.configured() else ""
+        if not self._show_supervisor(item):
+            return rx.redirect("/network")
+        if self.sample:
+            self.v_text = sample.SUPERVISOR_TEXT if self.v.lab else ""
+            return None
+        self.v_reading = True
+        return NetworkState.read_supervisor
+
+    @rx.event(background=True)
+    async def read_supervisor(self):
+        """What its page in Notion says."""
+        async with self:
+            item = self.v.id
+        try:
+            text = ((await live.fetch_item(item)) or {}).get("content") or ""
+        except live.ServerError:
+            text = None                                                     # (what was read last time stays)
+        if text is not None:
+            live.save_cache("supervisor-pages", {**(live.load_cache("supervisor-pages") or {}), item: text})
+        async with self:
+            if self.v.id == item:
+                self.v_reading = False
+                if text is not None and not self.v_editing:
+                    self.v_text = text
+
+    @rx.event
+    def edit_supervisor_text(self, on: bool):
+        self.v_editing, self.v_draft = on, self.v_text
+
+    @rx.event
+    def set_v_draft(self, text: str):
+        self.v_draft = text
+
+    @rx.event(background=True)
+    async def save_supervisor_text(self):
+        async with self:
+            if self.v_writing:
+                return
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            item, text, was = self.v.id, self.v_draft.strip(), self.v_text
+            if text == was.strip():
+                self.v_editing = False
+                return
+            self.v_writing = True
+        problem = ""
+        try:
+            await live.write_page(item, sd.DATABASE, text, was)
+        except live.ServerError as err:
+            problem = str(err)[:400]
+        async with self:
+            self.v_writing = False
+            if not problem:
+                live.save_cache("supervisor-pages", {**(live.load_cache("supervisor-pages") or {}), item: text})
+                if self.v.id == item:
+                    self.v_editing, self.v_text = False, text
+        if problem:
+            yield toast.error(problem, title="Couldn't save it")
+        else:
+            yield NetworkState.read_supervisor
+
+    @rx.event(background=True)
+    async def rank_supervisor(self, item: str, rank: str):
+        """Your priority; the same one again takes it off."""
+        async for x in self._change_supervisor(item, lambda s, _: [{"operation": "UPDATE", "database": sd.DATABASE, "item": item,
+                                                                    "properties": {"Priority": None if s["priority"] == rank else rank}}], "Priority, in the app"):
+            yield x
+
+    # ── their papers ──────────────────────────────────────────────────────
+
+    def _fill_papers(self, everyone: list[dict]):
+        bundle = self._bundle()
+        self.k_missing, found = papers.DATABASE not in (bundle.get("rows") or {}), papers.build(bundle)
+        self.k_total, self.k_left = len(found), sum(not p["would"] for p in found)
+        rank = {s["id"]: s["priority"] for s in everyone}
+        self.k_groups = [_make(PaperGroup, g, priority=rank.get(g["key"], ""), papers=[_make(Paper, p) for p in g["papers"]])
+                         for g in papers.groups(found, self.k_by, self.k_to_rate and self.k_left > 0)]
+        self.k_profs = sorted((Pick(id=s["id"], name=s["name"]) for s in everyone), key=lambda x: x.name.lower())
+
+    @rx.event
+    def group_papers(self, by: str):
+        self.k_by = by
+        self._again()
+
+    @rx.event
+    def only_to_rate(self):
+        self.k_to_rate = not self.k_to_rate
+        self._again()
+
+    @rx.event
+    def rate(self, item: str, name: str, value: int | str):
+        """Your score (the same one again takes it off) or your reaction. It shows at once; `send_scores` takes it to Notion."""
+        old = next((p for p in papers.build(self._bundle()) if p["id"] == item), None)
+        if old is None or name not in papers.YOURS:
+            return None
+        value = value.strip() if isinstance(value, str) else value
+        if value == old[name]:
+            if name == "reaction":
+                return None
+            value = 0
+        if not self._can_save():
+            return toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+        change = {papers.YOURS[name]: value or None}
+        self._scores = {**self._scores, item: {**self._scores.get(item, {}), **change}}
+        live.patch_row(papers.DATABASE, item, change, "network")
+        self._after_score()
+        return NetworkState.send_scores
+
+    def _after_score(self):
+        self._again()
+        if self.v_open:
+            self._show_supervisor(self.v.id)
+
+    @rx.event(background=True)
+    async def send_scores(self):
+        """One writer, that goes on until there's nothing new: you can score the next one meanwhile."""
+        async with self:
+            if self._scoring:
+                return
+            self._scoring = True
+        problem = ""
+        while True:
+            async with self:
+                todo, self._scores = {k: dict(v) for k, v in self._scores.items()}, {}          # (plain ones: the state's own can't leave it)
+                if not todo or problem:
+                    break
+            try:
+                await live.save_changes([{"operation": "UPDATE", "database": papers.DATABASE, "item": k, "properties": v} for k, v in list(todo.items())[:25]], "My scores, in the app")
+            except Exception as err:                                        # (whatever it is, you hear of it, and the next score isn't stuck behind it)
+                problem = str(err)[:400] or type(err).__name__
+            async with self:                                                # (more than one save can hold, or new ones: the next round)
+                self._scores = {**dict(list(todo.items())[25:]), **self._scores}
+        try:
+            fresh = (await live.fetch_all(["network"]))["network"]
+        except live.ServerError:
+            fresh = None
+        async with self:
+            self._scoring = False
+            again = bool(self._scores)
+            if fresh:
+                live.save_cache("network", fresh)
+                for k, v in self._scores.items():                           # given while it was being read
+                    live.patch_row(papers.DATABASE, k, v, "network")
+        if problem:
+            yield toast.error(problem, title="Couldn't save your score")
+        yield NetworkState.load
+        if again:
+            yield NetworkState.send_scores
+
+    @rx.event
+    def open_paper(self, item: str, prof: str = ""):
+        """Its window; "" a new one, of this professor."""
+        old = next((p for p in papers.build(self._bundle()) if p["id"] == item), None)
+        if item and old is None:
+            return
+        self.k_id, self.k_url, self.k_problem = item, old["url"] if old else "", ""
+        self.k_form = {k: old[k] for k in [*papers.FIELDS, "prof_id"]} if old else {**dict.fromkeys(papers.FIELDS, ""), "prof_id": prof}
+        self.k_open = True
+
+    @rx.event
+    def set_k_open(self, value: bool):
+        self.k_open = value
+
+    @rx.event
+    def set_k(self, name: str, value: str):
+        if name in self.k_form:
+            self.k_form, self.k_problem = {**self.k_form, name: "" if name == "direction" and value == self.k_form[name] else value}, ""
+
+    @rx.event(background=True)
+    async def save_paper(self):
+        async with self:
+            if self.busy:
+                return
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            old = next((p for p in papers.build(self._bundle()) if p["id"] == self.k_id), None)
+            changes, self.k_problem = papers.change(self.k_form, old)
+            if self.k_problem:
+                return
+            if not changes:
+                self.k_open = False
+                return
+            self.busy = True
+        problem = await self._save(changes, "A paper, in the app")
+        async with self:
+            self.busy = False
+            self.k_problem, self.k_open = problem, bool(problem)
+        yield NetworkState.load
 
     @rx.event
     def open_supervisor(self, item: str):
@@ -803,7 +1081,7 @@ class NetworkState(AppState):
             self.open_parts, self.new_task, self.new_due = [], "", ""
             self.editing, self.line, self.part, self._undo, self.can_undo = False, "", -1, [], False
             self.deleting = False
-        self.person_open = self.org_open = False
+        self.person_open = self.org_open = self.v_open = False
         self.opp_open = self._show_opp(item, nd.opportunities(bundle, texts=self._texts()), bundle)
         return NetworkState.read_pages if self.opp_open else rx.redirect("/network")
 
@@ -897,7 +1175,7 @@ class NetworkState(AppState):
         for c in changes:
             if c["operation"] == "UPDATE":
                 values = {k: ({"start": v, "end": None} if k in ("Apply By", "Applied On", "Deadline", "Due", "Last Contact") and v else v)
-                          for k, v in c["properties"].items() if not (c["database"] in ("Commitments", letters_data.DATABASE, sd.DATABASE) and isinstance(v, list))}      # (IDs, where names go)
+                          for k, v in c["properties"].items() if not (c["database"] in ("Commitments", letters_data.DATABASE, sd.DATABASE, papers.DATABASE) and isinstance(v, list))}      # (IDs, where names go)
                 live.patch_row(c["database"], c["item"], values, "network")
         try:
             await live.save_changes(changes, reason)

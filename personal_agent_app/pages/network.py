@@ -8,6 +8,7 @@ from ..network_state import Ahead, Kind, Mark, Month, NetworkState, Opp, OppGrou
 from ..letters_data import ASKED
 from ..theme import C, soft
 from .references import references
+from .papers import paper_window, papers
 from .supervisors import supervisor_window, supervisors
 
 S = NetworkState
@@ -253,9 +254,9 @@ def university() -> rx.Component:
                          small(count), align="center", spacing="2", padding="4px 2px 9px", cursor="pointer", role="tab", custom_attrs={"aria-selected": on}, id=f"pa-show-{key}",
                          border_bottom=rx.cond(on, f"2px solid {PEACH}", "2px solid transparent"), margin_bottom="-1px", on_click=S.show_in_university(key))
     return rx.vstack(
-        rx.hstack(one("applications", "send", "Applications", S.counts["university"]), one("supervisors", "users", "Supervisors", S.s_counts[""]),
+        rx.hstack(one("applications", "send", "Applications", S.counts["university"]), one("supervisors", "users", "Supervisors", S.s_counts[""]), one("papers", "file-text", "Papers", S.k_total),
                   spacing="5", role="tablist", width="100%", border_bottom=f"1px solid {C['line']}"),
-        rx.cond(S.showing == "supervisors", supervisors(kinds()), applications()), spacing="4", width="100%", align="stretch")
+        rx.match(S.showing, ("supervisors", supervisors(kinds())), ("papers", papers()), applications()), spacing="4", width="100%", align="stretch")
 
 
 # ── people ──────────────────────────────────────────────
@@ -472,4 +473,4 @@ def network() -> rx.Component:
         rx.el.datalist(rx.foreach(S.org_names, lambda x: rx.el.option(value=x)), id="pa-orgs"),
         top(), tiles(),
         rx.match(S.view, ("references", references()), ("university", university()), applications()),
-        person_window(), org_window(), form_window(), task_window(), supervisor_window())
+        person_window(), org_window(), form_window(), task_window(), supervisor_window(), paper_window())
