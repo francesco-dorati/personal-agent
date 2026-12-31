@@ -22,7 +22,7 @@ SECTIONS = [
     ("Requirements", "todo", "- [ ] Bachelor degree (second class or B average)"),
     ("Documents", "todo", "- [ ] Transcripts (year 1 to now)"),
     ("Admission", "list", "- Interview in English, then a professor has to accept you"),
-    ("People to contact", "todo", "- [ ] [Ada Moss](https://example.org): robot grasping"),
+    ("People to contact", "todo", "- [ ] Admissions: admissions@example.org"),
     ("Money", "list", "- Stipend: 2,000 / month"),
     ("To find out", "todo", "- [ ] Is my grade enough?"),
     ("Links", "links", "- [Apply](https://example.org/apply)"),

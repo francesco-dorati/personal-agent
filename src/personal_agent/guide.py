@@ -43,6 +43,18 @@ for this year's intake.
   ("2 academic referees"). The app reads it from there and shows what's still to find.
 (Without these in Notion, skip this part.)
 
+## Possible supervisors
+
+- Professors and labs the user could work with are in **Supervisors**, one row each, linked to every application they're for
+  (Opportunities). They are not People: People is for those the user really knows. Search Supervisors before adding one: the same
+  professor for a second application is the same row with one more link.
+- Works On: their topics in a few words. Why: one or two lines, what of theirs fits the user's work (a paper, a project), never
+  general praise. Openings: what they say about places, with the year. Only what their own site says: no guesses.
+- Status: TO-CONTACT, CONTACTED (written to, no answer), REPLIED, DECLINED. Last Contact is the last email or call. Interest is the user's.
+- When they reply or the user talks with them, propose their row in People and link it in Person. Not before.
+- In an application's page, People to contact is only for offices and admissions: don't write there who is in Supervisors.
+(Without this database in Notion, professors go under People to contact.)
+
 ## The to-do list for applications
 
 The app shows it at the top of Opportunities. It isn't a database of its own: it's the open **commitments**
