@@ -50,7 +50,11 @@ for this year's intake.
   professor for a second application is the same row with one more link.
 - Works On: their topics in a few words. Why: one or two lines, what of theirs fits the user's work (a paper, a project), never
   general praise. Openings: what they say about places, with the year. Only what their own site says: no guesses.
-- Status: TO-CONTACT, CONTACTED (written to, no answer), REPLIED, DECLINED. Last Contact is the last email or call. Interest is the user's.
+- Lab: its name. Match: how close their topics are to what the user wants (HIGH, MEDIUM, LOW). Difficulty: how hard it is to get in (EASY, MEDIUM,
+  HARD). Takes MPhils: YES, ASK (they don't say), NO. Say what these rest on in the proposal's reason.
+- Priority (FIRST, SECOND, BACKUP) is the user's final ranking: suggest it only when asked, never change one they set.
+- Status: FOUND (a name you found: always start here), TO-CONTACT (the user chose them), CONTACTED (written to, waiting), NO-REPLY, REPLIED, DECLINED.
+  Last Contact is the last email or call.
 - When they reply or the user talks with them, propose their row in People and link it in Person. Not before.
 - In an application's page, People to contact is only for offices and admissions: don't write there who is in Supervisors.
 (Without this database in Notion, professors go under People to contact.)
