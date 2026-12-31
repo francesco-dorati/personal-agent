@@ -21,11 +21,14 @@ _STATE = {k: i for i, (k, _, _) in enumerate(STATES)}
 _LAST = {"NO-REPLY": 1, "DECLINED": 2}  # shown after everyone else
 QUIET = 21                              # days without an answer after which it's worth writing again
 FIELDS = {"name": "Name", "works": "Works On", "why": "Why", "openings": "Openings", "email": "E-Mail", "link": "Website", "contacted": "Last Contact",
-          "lab": "Lab", "match": "Match", "hard": "Difficulty", "mphils": "Takes MPhils", "priority": "Priority", "state": "Status"}
+          "department": "Department", "lab": "Lab", "match": "Match", "hard": "Difficulty", "mphils": "Takes MPhils", "priority": "Priority", "state": "Status"}
 CHOICES = {"match": MATCH, "hard": HARD, "mphils": MPHILS, "priority": PRIORITY}      # a second tap takes them off
 
 
 def _rank(key: str, value: str) -> int:
+    """Its place among the choices. No priority yet is better than a backup; no match or difficulty goes last."""
+    if key == "priority":
+        return {"FIRST": 0, "SECOND": 1, "BACKUP": 3}.get(value, 2)
     return next((i for i, (k, _, _) in enumerate(CHOICES[key]) if k == value), 9)
 
 
@@ -36,7 +39,7 @@ def plain(name: str) -> str:
 
 
 def build(bundle: dict | None, opps: list[dict], today: dt.date | None = None) -> list[dict]:
-    """All of them: your priorities first, then the closest match; no answer and a no last."""
+    """All of them, ranked: your priority, then the closest match, then the easiest to get in. No answer and a no last."""
     today = today or dt.date.today()
     known, people = {o["name"]: o for o in opps}, {r.get("title") or "": _key(r) for r in rows(bundle, "People")}
     out = []
@@ -51,7 +54,8 @@ def build(bundle: dict | None, opps: list[dict], today: dt.date | None = None) -
         mine = [known[n] for n in _names(p.get("Opportunities")) if n in known]
         orgs = _names(p.get("Organization"))
         out.append({
-            "id": _key(r), "name": r.get("title") or "Untitled", "url": _url(r), "state": state, "lab": str(p.get("Lab") or ""),
+            "id": _key(r), "name": r.get("title") or "Untitled", "url": _url(r), "state": state, "lab": str(p.get("Lab") or ""), "department": str(p.get("Department") or ""),
+            "place": " · ".join(x for x in (short(orgs[0]) if orgs else "", str(p.get("Department") or "")) if x),
             **{k: v if said[k][0] else "" for k, v in picked.items()}, "effort": _rank("hard", picked["hard"]) + 1 if said["hard"][0] else 0,
             "match_label": said["match"][0], "match_colour": said["match"][1], "hard_label": said["hard"][0], "rank": said["priority"][0], "rank_colour": said["priority"][1],
             "works": str(p.get("Works On") or ""), "why": str(p.get("Why") or ""), "openings": str(p.get("Openings") or ""), "email": str(p.get("E-Mail") or ""),
@@ -59,17 +63,17 @@ def build(bundle: dict | None, opps: list[dict], today: dt.date | None = None) -
             "contacted": wrote.isoformat() if wrote else "", "wrote": f"{day(wrote, today)}, {away(wrote, today)}" if wrote else "", "quiet": wait >= QUIET,
             "opps": mine, "person": people.get(person, ""), "person_name": person,
             "could_know": state == "REPLIED" and not person})
-    return sorted(out, key=lambda s: (_LAST.get(s["state"], 0), _rank("priority", s["priority"]), s["state"] == "FOUND", _rank("match", s["match"]), s["name"].lower()))
+    return sorted(out, key=lambda s: (_LAST.get(s["state"], 0), _rank("priority", s["priority"]), _rank("match", s["match"]), _rank("hard", s["hard"]), s["name"].lower()))
 
 
-def groups(found: list[dict], state: str = "", kind: str = "", names: set[str] | None = None) -> list[dict]:
-    """By university, the ones with the nearest date first. `kind` MPHIL or PHD; `names`: only for these applications."""
+def groups(found: list[dict], state: str = "", kind: str = "", names: set[str] | None = None, by_org: bool = True) -> list[dict]:
+    """By university, the ones with the nearest date first; or all together, in their rank. `kind` MPHIL or PHD; `names`: only for these applications."""
     out: dict[str, dict] = {}
     for s in found:
         mine = [o for o in s["opps"] if (not kind or o["category"] == kind) and (names is None or o["name"] in names)]
         if state and s["state"] != state or (kind or names is not None) and not mine:
             continue
-        g = out.setdefault(s["org"], {"title": s["org_short"] or "Somewhere else", "date": "9999", "found": []})
+        g = out.setdefault(s["org"] if by_org else "", {"title": (s["org_short"] or "Somewhere else") if by_org else "", "date": "9999", "found": []})
         g["date"] = min([g["date"], *[o["date"] for o in mine if o["date"] and o["stage"]]])
         g["found"].append(s)
     return sorted(out.values(), key=lambda g: (g["date"], g["title"].lower()))

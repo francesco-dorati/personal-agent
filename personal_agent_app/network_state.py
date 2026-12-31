@@ -299,6 +299,7 @@ class Supervisor:
     name: str = ""
     url: str = ""
     state: str = ""
+    place: str = ""                      # university · department
     lab: str = ""
     match_label: str = ""
     match_colour: str = ""
@@ -368,6 +369,7 @@ class NetworkState(AppState):
     showing: str = "applications"        # in University: applications | supervisors
     s_groups: list[SupervisorGroup] = []
     s_counts: dict[str, int] = {}
+    s_by_org: bool = False               # grouped by university, or one list by rank
     s_state: str = ""                    # only the ones with this status
     s_missing: bool = False
     s_open: bool = False                 # the window of one: "" for a new one
@@ -517,7 +519,7 @@ class NetworkState(AppState):
             self.kinds = [*self.kinds, Kind(key=self.kind, label=nd.CATEGORIES.get(self.kind, self.kind))]
         fit = [s for s in everyone if not self.kind or any(o["category"] == self.kind for o in s["opps"])]
         self.s_counts = sd.counts(fit)
-        self.s_groups = [SupervisorGroup(title=g["title"], found=[self._supervisor(s) for s in g["found"]]) for g in sd.groups(everyone, self.s_state, self.kind)]
+        self.s_groups = [SupervisorGroup(title=g["title"], found=[self._supervisor(s) for s in g["found"]]) for g in sd.groups(everyone, self.s_state, self.kind, by_org=self.s_by_org)]
         self.stages = [OppGroup(key=g["key"], title=g["title"], colour=g["colour"], opps=[_make(Opp, o) for o in g["opps"]])
                        for g in nd.groups(chosen, self.kind)]
         mine = [o for o in opps if o["stage"]]                               # the timeline has all of them, whatever the filters
@@ -550,6 +552,11 @@ class NetworkState(AppState):
     @rx.event
     def pick_state(self, state: str):
         self.s_state = state
+        self._again()
+
+    @rx.event
+    def group_supervisors(self, by_org: bool):
+        self.s_by_org = by_org
         self._again()
 
     @rx.event

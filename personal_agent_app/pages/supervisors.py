@@ -45,7 +45,7 @@ def one(s: Supervisor, tags: bool = True) -> rx.Component:
     """What they do, why them, if they have places, and where you are with them."""
     return card(rx.vstack(
         rx.hstack(
-            rx.vstack(rx.text(s.name, size="3", weight="bold", line_height="1.25"), rx.cond(s.lab != "", small(s.lab)), rx.cond(s.works != "", rx.text(s.works, size="2", color="var(--gray-11)", line_height="1.4")),
+            rx.vstack(rx.text(s.name, size="3", weight="bold", line_height="1.25"), rx.cond(s.place != "", rx.text(s.place, size="1", weight="medium", color="var(--gray-11)")), rx.cond(s.lab != "", small(s.lab)), rx.cond(s.works != "", rx.text(s.works, size="2", color="var(--gray-11)", line_height="1.4")),
                       spacing="1", min_width="0", flex="1"),
             rx.cond(s.rank != "", rx.box(rx.text(s.rank, size="1", weight="medium", color=s.rank_colour), padding="1px 9px", border_radius="999px", border="1px solid", border_color=s.rank_colour, title="Your priority")),
             rx.cond(s.email != "", rx.link(rx.icon("mail", size=15), href="mailto:" + s.email, color="var(--gray-11)", title=s.email, display="flex", padding_top="3px", on_click=STOP)),
@@ -84,11 +84,15 @@ def supervisors(kinds: rx.Component) -> rx.Component:
                          on_click=S.pick_state(key)))
 
     def group(g: SupervisorGroup) -> rx.Component:
-        return rx.vstack(rx.hstack(rx.text(g.title, size="3", weight="bold"), small(g.found.length()), align="baseline", spacing="2"), grid(g.found), spacing="3", width="100%", padding_top="6px")
+        return rx.vstack(rx.cond(g.title != "", rx.hstack(rx.text(g.title, size="3", weight="bold"), small(g.found.length()), align="baseline", spacing="2")), grid(g.found), spacing="3", width="100%", padding_top="6px")
     return rx.cond(S.s_missing, card(rx.text("The database Supervisors isn't in Notion yet, or the server hasn't seen it: refresh in a minute.", size="2", color=C["amber"]), width="100%"), rx.vstack(
         rx.flex(rx.hstack(pick("", "All"), *[pick(k, t) for k, t, _ in STATES], class_name="pa-switch", role="tablist", spacing="1", padding="4px", border_radius="10px", background="var(--gray-a2)",
                           border=f"1px solid {C['line']}", width="fit-content", max_width="100%", overflow_x="auto"),
-                kinds, rx.spacer(), new(), wrap="wrap", gap="10px", width="100%", align="center"),
+                kinds, rx.spacer(),
+                rx.hstack(*[rx.text(t, size="2", weight=rx.cond(S.s_by_org == v, "medium", "regular"), color=rx.cond(S.s_by_org == v, "var(--gray-12)", "var(--gray-10)"), cursor="pointer", role="button",
+                                    title=h, on_click=S.group_supervisors(v)) for t, v, h in (("Ranked", False, "Your priority, then match, then the easiest to get in"), ("By university", True, "The nearest deadline first"))],
+                          spacing="3", align="center"),
+                new(), wrap="wrap", gap="10px", width="100%", align="center"),
         rx.foreach(S.s_groups, group),
         rx.cond(S.s_groups.length() == 0, rx.text("Nobody here yet. Add the professors and labs you'd like to work with.", size="2", color="var(--gray-10)")),
         spacing="4", width="100%", align="stretch"))
@@ -135,7 +139,8 @@ def supervisor_window() -> rx.Component:
                   align="center", width="100%", padding_bottom="14px"),
         rx.vstack(
             two(text("Name", "name", placeholder="A professor"), text("Where", "org", list="pa-orgs-s", placeholder="University")),
-            two(text("Lab", "lab", placeholder="Its name"), text("Works on", "works", placeholder="Robot learning, manipulation")),
+            two(text("Department", "department", placeholder="CSE"), text("Lab", "lab", placeholder="Its name")),
+            text("Works on", "works", placeholder="Robot learning, manipulation"),
             lines("Why them", "why", "3", "A paper or a project of theirs, and how it fits your work"),
             text("Openings", "openings", placeholder="Looking for PhDs for fall 2027"),
             picks("Where you are", "state", STATES),
