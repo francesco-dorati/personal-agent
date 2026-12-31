@@ -8,7 +8,7 @@ import time
 
 import reflex as rx
 
-from . import letters_data, live, network_data as nd, page_text, sample, toast
+from . import letters_data, live, network_data as nd, page_text, sample, supervisors_data as sd, toast
 from .hobbies_data import _props
 from .state import AppState
 
@@ -52,6 +52,7 @@ class Opp:
     stage_label: str = ""
     colour: str = ""
     category: str = ""
+    area: str = ""
     kind: str = ""
     kind_colour: str = ""
     org: str = ""
@@ -291,6 +292,36 @@ class Need:
     free: list[Pick] = dataclasses.field(default_factory=list)
 
 
+@dataclasses.dataclass
+class Supervisor:
+    """A professor or a lab you could work with."""
+    id: str = ""
+    name: str = ""
+    url: str = ""
+    state: str = ""
+    interest: str = ""
+    interest_label: str = ""
+    interest_colour: str = ""
+    works: str = ""
+    why: str = ""
+    openings: str = ""
+    email: str = ""
+    link: str = ""
+    org: str = ""
+    org_short: str = ""
+    wrote: str = ""
+    quiet: bool = False
+    person: str = ""
+    could_know: bool = False
+    opps: list[Opp] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class SupervisorGroup:
+    title: str = ""
+    found: list[Supervisor] = dataclasses.field(default_factory=list)
+
+
 class NetworkState(AppState):
     sample: bool = True
     missing: bool = False
@@ -328,6 +359,22 @@ class NetworkState(AppState):
     r_to_ask: int = 0
     r_to_find: int = 0
     r_missing: bool = False
+    # possible supervisors
+    showing: str = "applications"        # in University: applications | supervisors
+    s_groups: list[SupervisorGroup] = []
+    s_counts: dict[str, int] = {}
+    s_state: str = ""                    # only the ones with this status
+    s_missing: bool = False
+    s_open: bool = False                 # the window of one: "" for a new one
+    s_id: str = ""
+    s_url: str = ""
+    s_form: dict[str, str] = {}
+    s_opps: list[str] = []
+    s_others: int = 0                    # linked applications that are closed
+    s_problem: str = ""
+    study: list[Opp] = []                # what one can be for
+    o_supervisors: list[Supervisor] = [] # of the application that's open
+    p_supervises: list[Opp] = []         # what the open person could supervise
     org_groups: list[OrgGroup] = []
     org_names: list[str] = []
     watching_open: bool = False
@@ -431,6 +478,8 @@ class NetworkState(AppState):
         self.people_groups = [PeopleGroup(key=g["key"], title=g["title"], people=[
             _make(Person, p, talks=[Talk(**t) for t in p["talks"][:12]]) for p in g["people"]]) for g in people]
         self._fill_letters(bundle, opps, texts)
+        self.s_missing = sd.DATABASE not in (bundle.get("rows") or {})
+        self.study = [_make(Opp, o) for o in opps if o["stage"] and o["area"] == "university"]
         orgs = nd.organizations(bundle, today)
         self.org_groups = [OrgGroup(key=g["key"], title=g["title"], orgs=[
             _make(Org, x, opps=[_make(Opp, o) for o in x["opps"]]) for x in g["orgs"]]) for g in orgs]
@@ -447,17 +496,26 @@ class NetworkState(AppState):
         opps = [o for o in opps if o["area"] == self.view]
         past = nd.past(opps)
         self.sent, self.answers, self.offers, self.ways = past["sent"], past["answers"], past["offers"], [Way(**w) for w in past["ways"]]
-        self.kinds = [Kind(**k) for k in nd.categories(opps)]
-        if self.kind not in {k.key for k in self.kinds}:
+        if self.kind not in {k["key"] for k in nd.categories(opps)}:
             self.kind = ""
         found = nd.intakes([o for o in opps if self.kind in ("", o["category"])]) if self.view == "university" else []
         self.intakes = [Kind(**x) for x in found]
         if self.intake and self.intake not in {x["key"] for x in found} and found:
             self.intake = found[0]["key"]
         chosen = nd.for_intake(opps, self.intake if found else "", today)
+        both = self.view == "university" and self.showing == "supervisors"
+        everyone = sd.build(self._bundle(), opps, today)
+        self.kinds = [Kind(**k) for k in nd.categories(opps if both else chosen)]
+        if both:                                                             # (here it's how many supervisors)
+            self.kinds = [dataclasses.replace(k, count=sum(any(o["category"] == k.key for o in s["opps"]) for s in everyone)) for k in self.kinds]
+        if self.kind and self.kind not in {k.key for k in self.kinds}:       # (none in this intake: it stays, at zero)
+            self.kinds = [*self.kinds, Kind(key=self.kind, label=nd.CATEGORIES.get(self.kind, self.kind))]
+        fit = [s for s in everyone if not self.kind or any(o["category"] == self.kind for o in s["opps"])]
+        self.s_counts = sd.counts(fit)
+        self.s_groups = [SupervisorGroup(title=g["title"], found=[self._supervisor(s) for s in g["found"]]) for g in sd.groups(everyone, self.s_state, self.kind)]
         self.stages = [OppGroup(key=g["key"], title=g["title"], colour=g["colour"], opps=[_make(Opp, o) for o in g["opps"]])
                        for g in nd.groups(chosen, self.kind)]
-        mine = [o for o in opps if o["stage"] and self.kind in ("", o["category"])]
+        mine = [o for o in opps if o["stage"]]                               # the timeline has all of them, whatever the filters
         self.months = [Month(label=m["label"], year=m["year"], now=m["now"], marks=[Mark(**x) for x in m["marks"]])
                        for m in nd.road(mine, today)]
         self.dated = any(m.marks for m in self.months)
@@ -466,8 +524,136 @@ class NetworkState(AppState):
     def show(self, view: str):
         self.view = view
         if view in nd.AREAS:
-            self.kind = ""
+            self.kind, self.showing = "", "applications"
             self._again()
+
+    # ── possible supervisors ──────────────────────────────────────────────
+
+    @staticmethod
+    def _supervisor(s: dict) -> Supervisor:
+        return _make(Supervisor, s, opps=[_make(Opp, o) for o in s["opps"] if o["stage"]])
+
+    def _supervisors(self) -> list[dict]:
+        bundle = self._bundle()
+        return sd.build(bundle, nd.opportunities(bundle, texts=self._texts()))
+
+    @rx.event
+    def show_in_university(self, what: str):
+        self.showing = what
+        self._again()
+
+    @rx.event
+    def pick_state(self, state: str):
+        self.s_state = state
+        self._again()
+
+    @rx.event
+    def open_supervisor(self, item: str):
+        """Its window; "" a new one, for the application that's open."""
+        old = next((s for s in self._supervisors() if s["id"] == item), None)
+        if item and old is None:
+            return
+        self.person_open = False
+        self.s_id, self.s_url, self.s_problem = item, old["url"] if old else "", ""
+        here = self.o if self.opp_open else Opp()
+        self.s_form = {k: old[k] for k in [*sd.FIELDS, "org"]} if old else {**dict.fromkeys(sd.FIELDS, ""), "state": "TO-CONTACT", "org": here.org.split(", ")[0]}
+        self.s_opps = [o["id"] for o in old["opps"]] if old else [here.id] if here.id else []
+        self.s_others = len(set(self.s_opps) - {o.id for o in self.study})
+        self.s_open = True
+
+    @rx.event
+    def set_s_open(self, value: bool):
+        self.s_open = value
+
+    @rx.event
+    def set_s(self, name: str, value: str):
+        if name in self.s_form:
+            self.s_form = {**self.s_form, name: "" if name == "interest" and value == self.s_form[name] else value}
+            self.s_problem = ""
+
+    @rx.event
+    def toggle_s_opp(self, item: str):
+        self.s_opps = [x for x in self.s_opps if x != item] if item in self.s_opps else [*self.s_opps, item]
+
+    @rx.event(background=True)
+    async def save_supervisor(self):
+        async with self:
+            if self.busy:
+                return
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            old = next((s for s in self._supervisors() if s["id"] == self.s_id), None)
+            orgs = {r.get("title") or "": nd._key(r) for r in nd.rows(self._bundle(), "Organizations")}
+            changes, self.s_problem = sd.change({**self.s_form, "opps": list(self.s_opps)}, old, orgs)
+            if self.s_problem:
+                return
+            if not changes:
+                self.s_open = False
+                return
+            self.busy = True
+        problem = await self._save(changes, "A possible supervisor, in the app")
+        async with self:
+            self.busy = False
+            self.s_problem = problem
+            self.s_open = bool(problem)
+        yield NetworkState.load
+
+    async def _change_supervisor(self, item: str, make, reason: str):
+        """make(the supervisor, your People): the changes. Yields the messages."""
+        async with self:
+            if self.busy:
+                return
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            found = next((s for s in self._supervisors() if s["id"] == item), None)
+            if found is None:
+                return
+            changes, self.busy = make(found, nd.rows(self._bundle(), "People")), True
+        problem = await self._save(changes, reason)
+        async with self:
+            self.busy = False
+        if problem:
+            yield toast.error(problem, title="Couldn't save it")
+        yield NetworkState.load
+
+    @rx.event(background=True)
+    async def set_supervisor(self, item: str, state: str):
+        async for x in self._change_supervisor(item, lambda s, _: [sd.set_state(s, state)], "Supervisor, in the app"):
+            yield x
+
+    @rx.event(background=True)
+    async def supervisor_to_people(self, item: str):
+        """They answered: they're in your People from now on."""
+        async for x in self._change_supervisor(item, sd.into_people, "They replied: into People, in the app"):
+            yield x
+
+    @rx.event(background=True)
+    async def line_to_supervisor(self, key: str):
+        """A name written under "People to contact", into Supervisors (or the one you have there, for this application too)."""
+        async with self:
+            line = next((r for x in self.sections for r in x.lines if r.key == key), None)
+            if self.busy or line is None:
+                return
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            name, _, rest = line.text.partition(":")
+            name = re.split(r"\s*(?:,|\(|\s[-–—·]\s)", name)[0].strip()
+            old = next((s for s in self._supervisors() if sd.plain(s["name"]) == sd.plain(name)), None)
+            here = self.o
+            change = {"operation": "UPDATE", "database": sd.DATABASE, "item": old["id"], "properties": {"Opportunities": [*(o["id"] for o in old["opps"]), here.id]}} if old else \
+                {"operation": "CREATE", "database": sd.DATABASE, "properties": {k: v for k, v in {
+                    "Name": name, "Status": "TO-CONTACT", "Works On": rest.strip(), "Website": line.url if line.url.startswith("http") else "",
+                    "Organization": here.org.split(", ")[:1] if here.org else "", "Opportunities": [here.id]}.items() if v}}
+            self.busy = True
+        problem = await self._save([change], f"A possible supervisor for {here.name}")
+        async with self:
+            self.busy = False
+        if problem:
+            yield toast.error(problem, title="Couldn't add them")
+        yield NetworkState.load
 
     # ── reference letters ─────────────────────────────────────────────────
 
@@ -568,6 +754,7 @@ class NetworkState(AppState):
         self.o_questions = found["questions"]
         self.o_need = next((x for x in self.needs if x.id == item), Need())
         texts = self._texts()
+        self.o_supervisors = [self._supervisor(s) for s in sd.of(sd.build(bundle, opps), item)]
         more = nd.about(bundle, found, self._page_now(item), dt.date.today())
         self._draw(more["sections"], self._page_now(item))
         self.names = sorted({x["name"] for x in nd.pages(bundle) if x["name"]}, key=str.lower)
@@ -586,6 +773,7 @@ class NetworkState(AppState):
         self.p = found
         self.p_referee = next((x.state for x in self.referees if x.id == item), "")
         self.p_todo = [_make(Todo, t) for t in nd.tasks(bundle, dt.date.today()) if found.name in t["people"]]
+        self.p_supervises = [_make(Opp, o) for s in self._supervisors() if s["person"] == item for o in s["opps"] if o["stage"]]
         return True
 
     @rx.event
@@ -695,8 +883,8 @@ class NetworkState(AppState):
         before = live.load_cache("network")
         for c in changes:
             if c["operation"] == "UPDATE":
-                values = {k: ({"start": v, "end": None} if k in ("Apply By", "Applied On", "Deadline", "Due") and v else v)
-                          for k, v in c["properties"].items() if not (c["database"] in ("Commitments", letters_data.DATABASE) and isinstance(v, list))}      # (IDs, where names go)
+                values = {k: ({"start": v, "end": None} if k in ("Apply By", "Applied On", "Deadline", "Due", "Last Contact") and v else v)
+                          for k, v in c["properties"].items() if not (c["database"] in ("Commitments", letters_data.DATABASE, sd.DATABASE) and isinstance(v, list))}      # (IDs, where names go)
                 live.patch_row(c["database"], c["item"], values, "network")
         try:
             await live.save_changes(changes, reason)
@@ -800,6 +988,8 @@ class NetworkState(AppState):
         return self._want if self._want_for == item else (self._texts().get(item) or {}).get("text") or ""
 
     def _draw(self, found: list[dict], text: str):
+        them = [{"name": s.name} for s in self.o_supervisors]                # they have their own place above
+        found = [{**x, "rows": [r for r in x["rows"] if not sd.named_in(r["text"], them)]} if x["key"] == "people" else x for x in found]
         self.sections = [_make(Section, x, done=sum(r["done"] for r in x["rows"]), total=sum(r["tick"] for r in x["rows"]),
                                lines=[_make(Line, r, key=f"{x['at']}:{r['at']}") for r in x["rows"]]) for x in found]
         self.could_have, self.in_order = [Name(**x) for x in page_text.missing(text)], page_text.tidy(text)

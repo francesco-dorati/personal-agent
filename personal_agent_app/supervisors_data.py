@@ -1,0 +1,121 @@
+"""Possible supervisors: professors and labs, one row each in Supervisors, linked to every application they're for.
+They aren't your People: someone goes there only after a real exchange, and then `Person` links the two."""
+from __future__ import annotations
+
+import datetime as dt
+import re
+import unicodedata
+
+from .network_data import _date, _key, _names, _props, _url, away, day, rows, short
+from .theme import C
+
+DATABASE = "Supervisors"
+# the option in Notion, its name, colour; in the order they're shown
+STATES = [("TO-CONTACT", "To contact", C["muted"]), ("CONTACTED", "Contacted", C["amber"]), ("REPLIED", "Replied", C["green"]), ("DECLINED", "Said no", C["red"])]
+INTEREST = [("HIGH", "High", C["green"]), ("MEDIUM", "Medium", C["amber"]), ("LOW", "Low", C["muted"])]
+_STATE = {k: i for i, (k, _, _) in enumerate(STATES)}
+_INTEREST = {k: i for i, (k, _, _) in enumerate(INTEREST)}
+QUIET = 21                              # days without an answer after which it's worth writing again
+FIELDS = {"name": "Name", "works": "Works On", "why": "Why", "openings": "Openings", "email": "E-Mail", "link": "Website", "contacted": "Last Contact",
+          "interest": "Interest", "state": "Status"}
+
+
+def plain(name: str) -> str:
+    """'Prof. Zoë Hart' and 'zoe hart' are the same name."""
+    text = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    return " ".join(re.sub(r"\b(prof|professor|dr)\b\.?", " ", re.sub(r"[^a-z. ]", " ", text)).replace(".", " ").split())
+
+
+def build(bundle: dict | None, opps: list[dict], today: dt.date | None = None) -> list[dict]:
+    """All of them: the ones you want most first, a no last."""
+    today = today or dt.date.today()
+    known, people = {o["name"]: o for o in opps}, {r.get("title") or "": _key(r) for r in rows(bundle, "People")}
+    out = []
+    for r in rows(bundle, DATABASE):
+        p = _props(r)
+        state, interest = str(p.get("Status") or "").upper(), str(p.get("Interest") or "").upper()
+        wrote, person = _date(p.get("Last Contact")), next(iter(_names(p.get("Person"))), "")
+        state = state if state in _STATE else "TO-CONTACT"
+        wait = (today - wrote).days if wrote and state == "CONTACTED" else 0
+        mine = [known[n] for n in _names(p.get("Opportunities")) if n in known]
+        orgs = _names(p.get("Organization"))
+        out.append({
+            "id": _key(r), "name": r.get("title") or "Untitled", "url": _url(r), "state": state, "interest": interest if interest in _INTEREST else "",
+            "interest_label": next((t for k, t, _ in INTEREST if k == interest), ""), "interest_colour": next((c for k, _, c in INTEREST if k == interest), ""),
+            "works": str(p.get("Works On") or ""), "why": str(p.get("Why") or ""), "openings": str(p.get("Openings") or ""), "email": str(p.get("E-Mail") or ""),
+            "link": str(p.get("Website") or ""), "org": orgs[0] if orgs else "", "org_short": short(orgs[0]) if orgs else "",
+            "contacted": wrote.isoformat() if wrote else "", "wrote": f"{day(wrote, today)}, {away(wrote, today)}" if wrote else "", "quiet": wait >= QUIET,
+            "opps": mine, "person": people.get(person, ""), "person_name": person,
+            "could_know": state == "REPLIED" and not person})
+    return sorted(out, key=lambda s: (s["state"] == "DECLINED", _INTEREST.get(s["interest"], len(INTEREST)), -_STATE[s["state"]], s["name"].lower()))
+
+
+def groups(found: list[dict], state: str = "", kind: str = "", names: set[str] | None = None) -> list[dict]:
+    """By university, the ones with the nearest date first. `kind` MPHIL or PHD; `names`: only for these applications."""
+    out: dict[str, dict] = {}
+    for s in found:
+        mine = [o for o in s["opps"] if (not kind or o["category"] == kind) and (names is None or o["name"] in names)]
+        if state and s["state"] != state or (kind or names is not None) and not mine:
+            continue
+        g = out.setdefault(s["org"], {"title": s["org_short"] or "Somewhere else", "date": "9999", "found": []})
+        g["date"] = min([g["date"], *[o["date"] for o in mine if o["date"] and o["stage"]]])
+        g["found"].append(s)
+    return sorted(out.values(), key=lambda g: (g["date"], g["title"].lower()))
+
+
+def counts(found: list[dict]) -> dict[str, int]:
+    return {k: sum(s["state"] == k for s in found) for k, _, _ in STATES} | {"": len(found)}
+
+
+def of(found: list[dict], opp: str) -> list[dict]:
+    """The ones for an application."""
+    return [s for s in found if any(o["id"] == opp for o in s["opps"])]
+
+
+def named_in(line: str, found: list[dict]) -> bool:
+    """Is this line of "People to contact" one of them? Then the page doesn't say it twice."""
+    who = plain(re.split(r"\s*(?:,|:|\(|\s[-–—·]\s)", line)[0])
+    return bool(who) and any(who == plain(s["name"]) for s in found)
+
+
+def set_state(s: dict, state: str, today: dt.date | None = None) -> dict:
+    """Writing to them for the first time also says when."""
+    props: dict = {"Status": state}
+    if state in ("CONTACTED", "REPLIED") and not s["contacted"]:
+        props["Last Contact"] = (today or dt.date.today()).isoformat()
+    return {"operation": "UPDATE", "database": DATABASE, "item": s["id"], "properties": props}
+
+
+def change(form: dict, old: dict | None, orgs: dict[str, str]) -> tuple[list[dict], str]:
+    """(the changes, what's wrong): a new one, or only what's different in one you have. `orgs`: {name: id}."""
+    form = {k: v.strip() if isinstance(v, str) else v for k, v in form.items()}
+    if not form["name"]:
+        return [], "Write a name"
+    if form["contacted"] and not "2000" <= form["contacted"] < "2100":
+        return [], "The date isn't complete"
+    if form["link"] and "://" not in form["link"]:
+        form["link"] = "https://" + form["link"]
+    out: list[dict] = []
+    props = {FIELDS[k]: form[k] or None for k in FIELDS if old is None or form[k] != old[k]}
+    if old is None or form["org"] != old["org"]:
+        org = next((n for n in orgs if n.lower() == form["org"].lower()), "")
+        if form["org"] and not org:
+            out.append({"operation": "CREATE", "database": "Organizations", "properties": {"Name": form["org"], "Relationship": "TARGET"}})
+        props["Organization"] = [orgs[org]] if org else ["$1"] if form["org"] else None
+    if old is None or set(form["opps"]) != {o["id"] for o in old["opps"]}:
+        props["Opportunities"] = form["opps"] or None
+    if old is None:
+        props = {k: v for k, v in props.items() if v}
+        return [*out, {"operation": "CREATE", "database": DATABASE, "properties": props}], ""
+    return [*out, {"operation": "UPDATE", "database": DATABASE, "item": old["id"], "properties": props}] if props else [], ""
+
+
+def into_people(s: dict, people: list[dict]) -> list[dict]:
+    """They're a contact now: their row in People (the one you have, or a new one), linked to this one."""
+    have = next((_key(r) for r in people if plain(r.get("title") or "") == plain(s["name"])), "")
+    link = {"operation": "UPDATE", "database": DATABASE, "item": s["id"], "properties": {"Person": [have or "$1"]}}
+    if have:
+        return [link]
+    props = {"Name": s["name"], "Relationship": "Academic", "E-Mail": s["email"], "Summary": s["works"], "Organization": [s["org"]] if s["org"] else []}
+    fields = {"Name", *(k for r in people for k in _props(r))}               # (not every workspace has all of them)
+    return [{"operation": "CREATE", "database": "People", "properties": {k: v for k, v in props.items() if v and k in fields}}, link]

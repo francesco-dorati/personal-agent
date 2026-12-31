@@ -37,7 +37,7 @@ BUNDLES: dict[str, dict] = {
     "habits": {"rows": ["Habits", "Habit Categories", "Journaling", "Interactions", "Movies"],
                "dated": {"Habits Log": "Date", "Daily Check-In": "Date"}},
     "hobbies": {"rows": ["Hobbies", "Books", "Movies", "Experiences", "Countries", "Cities", "People"]},
-    "network": {"rows": ["Opportunities", "People", "Organizations", "Commitments", "Interactions", "Reference Letters"]},
+    "network": {"rows": ["Opportunities", "People", "Organizations", "Commitments", "Interactions", "Reference Letters", "Supervisors"]},
     "direction": {"rows": ["Open Questions", "Goals", "Areas"]},
     # the Assistant Queue: what's waiting (rows, and the server's own preview of each), and
     # what was applied lately

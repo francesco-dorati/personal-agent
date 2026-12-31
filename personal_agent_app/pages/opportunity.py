@@ -7,6 +7,7 @@ from ..network_data import CATEGORIES, PRIORITIES
 from ..network_state import Line, NetworkState, Opp, Section
 from ..theme import C, soft
 from .references import its_letters
+from .supervisors import its_supervisors, supervisor_window
 from .network import PEACH, bars, date_box, label, org_window, person, person_window, pill, priority_buttons, progress, small, stage_buttons, task_window, tasks
 
 S = NetworkState
@@ -113,7 +114,9 @@ def one_line(x: Line, shape) -> rx.Component:
         rx.cond((shape == "links") & (x.url != ""), link, rx.cond(shape == "people", someone, words)),
         rx.cond((shape != "links") & (x.url != ""), rx.link(rx.icon("external-link", size=13), href=x.url, is_external=True, color=PEACH, display="flex", title=x.url)),
         rx.cond((shape != "people") & (x.who != ""), quiet("user-round", "Open", S.open_named(x.kind, x.who))),
-        rx.cond((shape == "people") & (x.who == ""), rx.button(rx.icon("user-plus", size=13), "Add to People", size="1", variant="ghost", color_scheme="orange",
+        rx.cond((shape == "people") & (x.who == "") & (S.o.area == "university"), rx.button(rx.icon("graduation-cap", size=13), "Possible supervisor", size="1", variant="ghost",
+                                                                                            color_scheme="orange", on_click=S.line_to_supervisor(x.key), loading=S.busy, flex_shrink="0")),
+        rx.cond((shape == "people") & (x.who == "") & (S.o.area != "university"), rx.button(rx.icon("user-plus", size=13), "Add to People", size="1", variant="ghost", color_scheme="orange",
                                                                 on_click=S.add_person(x.key), loading=S.busy, flex_shrink="0")),
         quiet("pencil", "Change", S.edit_line(x.key), class_name="pa-quiet"),
         align=rx.cond(shape == "people", "center", "start"), spacing="3", width="100%", padding="4px 0", class_name="pa-line")
@@ -294,7 +297,7 @@ def decides() -> rx.Component:
 def opportunity() -> rx.Component:
     left = page_text()
     right = rx.vstack(when(), its_letters(), todo(), helpers(), decides(), happened(), before(), notes(), spacing="4", width="100%", min_width="0")
-    return frame("network", head(), numbers(),
+    return frame("network", head(), numbers(), its_supervisors(),
                  rx.grid(left, right, gap="var(--space-4)", width="100%", align_items="start",
                          grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", md="minmax(0, 3fr) minmax(0, 2fr)")),
-                 person_window(), org_window(), edit_window(), delete_window(), task_window())
+                 person_window(), org_window(), edit_window(), delete_window(), task_window(), supervisor_window())

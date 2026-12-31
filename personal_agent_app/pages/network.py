@@ -8,6 +8,7 @@ from ..network_state import Ahead, Kind, Mark, Month, NetworkState, Opp, OppGrou
 from ..letters_data import ASKED
 from ..theme import C, soft
 from .references import references
+from .supervisors import supervisor_window, supervisors
 
 S = NetworkState
 PEACH = C["peach"]
@@ -112,16 +113,6 @@ def tiles() -> rx.Component:
 
 # ── applications ──────────────────────────────────────────────────────────
 
-def kinds() -> rx.Component:
-    def one(k: Kind) -> rx.Component:
-        on = S.kind == k.key
-        return rx.hstack(rx.box(width="8px", height="8px", border_radius="50%", background=k.colour), rx.text(k.label, size="2"), small(k.count),
-                         align="center", spacing="2", padding="6px 14px", border_radius="999px", cursor="pointer", border="1px solid",
-                         border_color=rx.cond(on, k.colour, C["line"]), background=rx.cond(on, "var(--gray-a3)", "transparent"),
-                         on_click=S.pick_kind(k.key))
-    return rx.cond(S.kinds.length() > 1, rx.hstack(rx.foreach(S.kinds, one), spacing="2", wrap="wrap"))
-
-
 def switch(options) -> rx.Component:
     """A row of choices, one at a time."""
     return rx.hstack(options, class_name="pa-switch", role="tablist", spacing="1", padding="4px", border_radius="10px", background="var(--gray-a2)",
@@ -139,6 +130,12 @@ def intakes() -> rx.Component:
     return rx.cond(S.intakes.length() > 0, switch(rx.fragment(
         rx.foreach(S.intakes, lambda k: choice(k.label, k.count, S.intake == k.key, S.pick_intake(k.key))),
         choice("All", S.counts["university"], S.intake == "", S.pick_intake("")))))
+
+
+def kinds() -> rx.Component:
+    """MPhil or PhD. A second tap shows all of them again."""
+    return rx.cond((S.kinds.length() > 1) | (S.kind != ""), switch(rx.fragment(
+        rx.foreach(S.kinds, lambda k: choice(k.label, k.count, S.kind == k.key, S.pick_kind(k.key))))))
 
 
 def month(m: Month) -> rx.Component:
@@ -249,11 +246,23 @@ def sent() -> rx.Component:
 
 def applications() -> rx.Component:
     return rx.vstack(
-        kinds(),
         rx.cond(S.dated, card(rx.hstack(rx.foreach(S.months, month), spacing="2", align="start", width="100%", overflow_x="auto"), width="100%", padding="14px 16px")),
-        intakes(),
+        rx.flex(intakes(), kinds(), wrap="wrap", gap="10px", width="100%"),
         rx.cond(S.stages.length() == 0, rx.text("Nothing open here. New adds one.", size="2", color="var(--gray-10)")),
         rx.foreach(S.stages, stage), sent(), spacing="4", width="100%", align="stretch")
+
+
+def university() -> rx.Component:
+    """The applications, or everyone who could supervise you there."""
+    def one(key: str, icon: str, title: str, count) -> rx.Component:
+        on = S.showing == key
+        return rx.hstack(rx.icon(icon, size=15, color=rx.cond(on, PEACH, "var(--gray-10)")), rx.text(title, size="3", weight=rx.cond(on, "bold", "regular"), color=rx.cond(on, "var(--gray-12)", "var(--gray-11)")),
+                         small(count), align="center", spacing="2", padding="4px 2px 9px", cursor="pointer", role="tab", custom_attrs={"aria-selected": on}, id=f"pa-show-{key}",
+                         border_bottom=rx.cond(on, f"2px solid {PEACH}", "2px solid transparent"), margin_bottom="-1px", on_click=S.show_in_university(key))
+    return rx.vstack(
+        rx.hstack(one("applications", "send", "Applications", S.counts["university"]), one("supervisors", "users", "Supervisors", S.s_counts[""]),
+                  spacing="5", role="tablist", width="100%", border_bottom=f"1px solid {C['line']}"),
+        rx.cond(S.showing == "supervisors", supervisors(kinds()), applications()), spacing="4", width="100%", align="stretch")
 
 
 # ── people ──────────────────────────────────────────────
@@ -412,6 +421,8 @@ def person_window() -> rx.Component:
                                                  href="mailto:" + p.email, color=C["azure"])), column_gap="18px", row_gap="6px", wrap="wrap"),
         rx.cond(p.helps.length() > 0, rx.vstack(rx.text("Could help with", size="2", weight="bold"), rx.foreach(p.helps, lambda h: rx.text(
             h, size="2", color=PEACH, cursor="pointer", _hover={"text_decoration": "underline"}, on_click=S.open_opp_named(h))), spacing="1", width="100%")),
+        rx.cond(S.p_supervises.length() > 0, rx.vstack(rx.text("Could supervise you", size="2", weight="bold"), rx.foreach(S.p_supervises, lambda o: rx.text(
+            o.name, size="2", color=PEACH, cursor="pointer", _hover={"text_decoration": "underline"}, on_click=S.open_opp(o.id))), spacing="1", width="100%")),
         rx.vstack(label("Can write you a reference letter?"), rx.hstack(*[rx.button(t, size="1", variant=rx.cond(S.p_referee == k, "solid", "soft"), color_scheme=rx.cond(S.p_referee == k, "orange", "gray"),
                                                                            on_click=S.set_referee(p.id, rx.cond(S.p_referee == k, "", k)), disabled=S.busy) for k, t, _ in ASKED], spacing="1", wrap="wrap"),
                   spacing="1"),
@@ -467,5 +478,5 @@ def network() -> rx.Component:
         rx.cond(S.missing, rx.text("Couldn't find Opportunities in Notion: refresh the app, and share the page with the server", size="2", color=C["amber"])),
         rx.el.datalist(rx.foreach(S.org_names, lambda x: rx.el.option(value=x)), id="pa-orgs"),
         top(), tiles(),
-        rx.match(S.view, ("references", references()), applications()),
-        person_window(), org_window(), form_window(), task_window())
+        rx.match(S.view, ("references", references()), ("university", university()), applications()),
+        person_window(), org_window(), form_window(), task_window(), supervisor_window())
