@@ -6,7 +6,7 @@ Structure and behaviour changes that existing users need to apply.
 
 - Optional, for the Supervisors view of the app's Opportunities page: a database **Supervisors** (Status: FOUND, TO-CONTACT, CONTACTED,
   NO-REPLY, REPLIED, DECLINED; Match: HIGH, MEDIUM, LOW; Difficulty: EASY, MEDIUM, HARD; Takes MPhils: YES, ASK, NO; Priority: FIRST,
-  SECOND, BACKUP; Lab, Works On, Why, Openings, E-Mail: text; Website: URL; Last Contact: date;
+  SECOND, BACKUP; Department, Lab, Works On, Why, Openings, E-Mail: text; Website: URL; Last Contact: date;
   Organization, Opportunities, Person: relations, the last one to People). Run `overview(refresh=true)` after adding it.
 - Optional, for the References tab of the app's Opportunities page: a select **Referee** in People (TO-ASK, ASKED, AGREED,
   DECLINED), a select **Referee Rank** in People (FIRST, SECOND, BACKUP) and a database **Reference Letters** (Person: relation to People, Opportunity: relation to Opportunities, Status:

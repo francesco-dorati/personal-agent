@@ -50,7 +50,7 @@ for this year's intake.
   professor for a second application is the same row with one more link.
 - Works On: their topics in a few words. Why: one or two lines, what of theirs fits the user's work (a paper, a project), never
   general praise. Openings: what they say about places, with the year. Only what their own site says: no guesses.
-- Lab: its name. Match: how close their topics are to what the user wants (HIGH, MEDIUM, LOW). Difficulty: how hard it is to get in (EASY, MEDIUM,
+- Department: its short name (CSE, ECE), the main one first. Lab: its name. Match: how close their topics are to what the user wants (HIGH, MEDIUM, LOW). Difficulty: how hard it is to get in (EASY, MEDIUM,
   HARD). Takes MPhils: YES, ASK (they don't say), NO. Say what these rest on in the proposal's reason.
 - Priority (FIRST, SECOND, BACKUP) is the user's final ranking: suggest it only when asked, never change one they set.
 - Status: FOUND (a name you found: always start here), TO-CONTACT (the user chose them), CONTACTED (written to, waiting), NO-REPLY, REPLIED, DECLINED.
