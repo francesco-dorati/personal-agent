@@ -8,6 +8,9 @@ Structure and behaviour changes that existing users need to apply.
   NO-REPLY, REPLIED, DECLINED; Match: HIGH, MEDIUM, LOW; Difficulty: EASY, MEDIUM, HARD; Takes MPhils: YES, ASK, NO; Priority: FIRST,
   SECOND, BACKUP; Department, Lab, Works On, Why, Openings, Notes, E-Mail: text; Website: URL; Last Contact: date;
   Organization, Opportunities, Person: relations, the last one to People). Run `overview(refresh=true)` after adding it.
+- Optional, for the Papers view there: a database **Papers** (Supervisor: relation to Supervisors, called Papers on the other side; Link: URL;
+  In Simple Words, Daily Work, My Reaction: text; Direction: UNDERSTAND, WORLD-MODELS, ROBOT-LEARNING, FEEDBACK, REASONING; Cool, Would Do It:
+  numbers from 1 to 5), and in Supervisors a rollup **Would Do It**, the average of theirs. Run `overview(refresh=true)` after adding it.
 - Optional, for the References tab of the app's Opportunities page: a select **Referee** in People (TO-ASK, ASKED, AGREED,
   DECLINED), a select **Referee Rank** in People (FIRST, SECOND, BACKUP) and a database **Reference Letters** (Person: relation to People, Opportunity: relation to Opportunities, Status:
   TO-SEND, REQUESTED, SENT, DROPPED, Notes). Run `overview(refresh=true)` after adding them.

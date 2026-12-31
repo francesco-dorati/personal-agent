@@ -52,12 +52,18 @@ for this year's intake.
   general praise. Openings: what they say about places, with the year. Only what their own site says: no guesses.
 - Department: its short name (CSE, ECE), the main one first. Lab: its name. Match: how close their topics are to what the user wants (HIGH, MEDIUM, LOW). Difficulty: how hard it is to get in (EASY, MEDIUM,
   HARD). Takes MPhils: YES, ASK (they don't say), NO. Say what these rest on in the proposal's reason.
-- Notes: what to remember when writing to them, only what they say themselves: what they want in the email (subject, documents, nationality),
-  how long they take to answer. Read it before drafting an email to them.
+- Openings also says who they take (a first author paper, only PhDs). Notes: how to apply to them, only what they say themselves: what they
+  want in the email (subject, documents, nationality), how long they take to answer. Read it before drafting an email to them.
 - Priority (FIRST, SECOND, BACKUP) is the user's final ranking: suggest it only when asked, never change one they set.
 - Status: FOUND (a name you found: always start here), TO-CONTACT (the user chose them), CONTACTED (written to, waiting), NO-REPLY, REPLIED, DECLINED.
   Last Contact is the last email or call.
 - When they reply or the user talks with them, propose their row in People and link it in Person. Not before.
+- The page of a supervisor (its `body`) is for more about them: what the group does, who is in it, what former students do now. Short.
+- **Papers**: 2 or 3 for each supervisor worth it, linked in Supervisor, so the user finds out which work they would like. You fill Name, Link
+  (the video or project page if there is one), In Simple Words (the problem and the idea, 2 lines, no jargon), Daily Work (what a student on it
+  really does all day) and Direction (UNDERSTAND, WORLD-MODELS, ROBOT-LEARNING, FEEDBACK, REASONING). Only papers you opened: never from memory.
+  Cool, Would Do It (1 to 5) and My Reaction are the user's: never fill or suggest them. Read them to learn what they like. The average
+  Would Do It in Supervisors fills itself.
 - In an application's page, People to contact is only for offices and admissions: don't write there who is in Supervisors.
 (Without this database in Notion, professors go under People to contact.)
 
