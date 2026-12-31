@@ -26,6 +26,7 @@ class Supervisors(unittest.TestCase):
 
     def test_what_you_said_of_them(self):
         ada, ines = self.one("Prof. Ada Moss"), self.one("Ines Vidal")
+        self.assertIn("transcript", ada["notes"])
         self.assertEqual(ada["place"], "Northbridge University · Design")
         self.assertEqual((ada["lab"], ada["match_label"], ada["hard_label"], ada["effort"], ada["mphils"], ada["rank"]), ("Touch Lab", "High", "Hard", 3, "YES", "First"))
         self.assertEqual((ines["match"], ines["effort"], ines["mphils"], ines["rank"]), ("", 0, "", ""))

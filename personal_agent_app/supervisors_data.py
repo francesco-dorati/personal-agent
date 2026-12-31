@@ -20,7 +20,7 @@ PRIORITY = [(k, t, c) for k, t, _, c in PRIORITIES]
 _STATE = {k: i for i, (k, _, _) in enumerate(STATES)}
 _LAST = {"NO-REPLY": 1, "DECLINED": 2}  # shown after everyone else
 QUIET = 21                              # days without an answer after which it's worth writing again
-FIELDS = {"name": "Name", "works": "Works On", "why": "Why", "openings": "Openings", "email": "E-Mail", "link": "Website", "contacted": "Last Contact",
+FIELDS = {"name": "Name", "works": "Works On", "why": "Why", "openings": "Openings", "notes": "Notes", "email": "E-Mail", "link": "Website", "contacted": "Last Contact",
           "department": "Department", "lab": "Lab", "match": "Match", "hard": "Difficulty", "mphils": "Takes MPhils", "priority": "Priority", "state": "Status"}
 CHOICES = {"match": MATCH, "hard": HARD, "mphils": MPHILS, "priority": PRIORITY}      # a second tap takes them off
 
@@ -58,7 +58,7 @@ def build(bundle: dict | None, opps: list[dict], today: dt.date | None = None) -
             "place": " · ".join(x for x in (short(orgs[0]) if orgs else "", str(p.get("Department") or "")) if x),
             **{k: v if said[k][0] else "" for k, v in picked.items()}, "effort": _rank("hard", picked["hard"]) + 1 if said["hard"][0] else 0,
             "match_label": said["match"][0], "match_colour": said["match"][1], "hard_label": said["hard"][0], "rank": said["priority"][0], "rank_colour": said["priority"][1],
-            "works": str(p.get("Works On") or ""), "why": str(p.get("Why") or ""), "openings": str(p.get("Openings") or ""), "email": str(p.get("E-Mail") or ""),
+            "works": str(p.get("Works On") or ""), "why": str(p.get("Why") or ""), "openings": str(p.get("Openings") or ""), "notes": str(p.get("Notes") or ""), "email": str(p.get("E-Mail") or ""),
             "link": str(p.get("Website") or ""), "org": orgs[0] if orgs else "", "org_short": short(orgs[0]) if orgs else "",
             "contacted": wrote.isoformat() if wrote else "", "wrote": f"{day(wrote, today)}, {away(wrote, today)}" if wrote else "", "quiet": wait >= QUIET,
             "opps": mine, "person": people.get(person, ""), "person_name": person,

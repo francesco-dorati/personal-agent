@@ -335,7 +335,7 @@ def network_bundle(today: dt.date | None = None) -> dict:
         "Person": ["Prof. Leoni"], "Opportunity": ["MPhil Design Engineering - Northbridge"], "Status": "REQUESTED"})]
     supervisors = [
         ("Prof. Ada Moss", {"Status": "CONTACTED", "Department": "Design", "Lab": "Touch Lab", "Match": "HIGH", "Difficulty": "HARD", "Takes MPhils": "YES", "Priority": "FIRST", "Works On": "Soft grippers, touch", "Why": "Her gripper paper starts where my project stopped: the same task, with touch.",
-                            "Openings": "Two places from September", "Last Contact": on(-30), "Website": "https://example.org/moss", "E-Mail": "ada@example.org",
+                            "Openings": "Two places from September", "Notes": "Wants the transcript in the first email. Answers in a week or two", "Last Contact": on(-30), "Website": "https://example.org/moss", "E-Mail": "ada@example.org",
                             "Organization": ["Northbridge University"], "Opportunities": ["MPhil Design Engineering - Northbridge"]}),
         ("Tom Reed", {"Status": "FOUND", "Match": "MEDIUM", "Difficulty": "EASY", "Takes MPhils": "ASK", "Works On": "Walking robots", "Organization": ["Lakeside Institute"], "Opportunities": ["PhD Soft Robotics - Lakeside"]}),
         ("Ines Vidal", {"Status": "REPLIED", "Works On": "Materials that change shape", "Last Contact": on(-3), "Organization": ["Lakeside Institute"],

@@ -311,6 +311,7 @@ class Supervisor:
     works: str = ""
     why: str = ""
     openings: str = ""
+    notes: str = ""
     email: str = ""
     link: str = ""
     org: str = ""
