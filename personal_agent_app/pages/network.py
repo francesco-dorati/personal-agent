@@ -2,7 +2,7 @@
 what's under it: applications, people, organizations. Each opens in a window."""
 import reflex as rx
 
-from ..layout import card, frame, page_header, sample_badge
+from ..layout import bars, card, frame, page_header, sample_badge
 from ..network_data import CATEGORIES, CLOSED, COLOUR, PRIORITIES, STAGES
 from ..network_state import Ahead, Kind, Mark, Month, NetworkState, Opp, OppGroup, Org, OrgGroup, PeopleGroup, Person, Talk, Todo, Way
 from ..letters_data import ASKED
@@ -170,13 +170,6 @@ def progress(done, total, colour) -> rx.Component:
 
 def clamp(lines: int) -> dict:
     return {"display": "-webkit-box", "WebkitLineClamp": str(lines), "WebkitBoxOrient": "vertical", "overflow": "hidden"}
-
-
-def bars(n) -> rx.Component:
-    """How hard to get in: one bar easy, two medium, three hard."""
-    colour = rx.match(n, (1, C["green"]), (2, C["amber"]), (3, C["red"]), "var(--gray-8)")
-    return rx.hstack(*[rx.box(width="4px", height=f"{4 + 3 * i}px", border_radius="1px", background=rx.cond(n >= i, colour, "var(--gray-a5)"))
-                       for i in (1, 2, 3)], spacing="1", align="end", flex_shrink="0")
 
 
 def square(o: Opp) -> rx.Component:

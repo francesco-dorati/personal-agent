@@ -19,18 +19,25 @@ class Supervisors(unittest.TestCase):
         return next(s for s in self.found() if s["name"] == name)
 
     def test_order_and_waiting(self):
-        self.assertEqual([s["name"] for s in self.found()], ["Prof. Ada Moss", "Tom Reed", "Ines Vidal"])
+        self.assertEqual([s["name"] for s in self.found()], ["Prof. Ada Moss", "Ines Vidal", "Tom Reed"])                     # your first, then the ones you chose, then only found
         ada = self.one("Prof. Ada Moss")
         self.assertEqual((ada["quiet"], ada["wrote"], ada["org_short"], [o["kind"] for o in ada["opps"]]), (True, "11 Dec, 30 days ago", "Northbridge University", ["MPhil"]))
         self.assertEqual((self.one("Ines Vidal")["could_know"], ada["could_know"]), (True, False))
 
+    def test_what_you_said_of_them(self):
+        ada, ines = self.one("Prof. Ada Moss"), self.one("Ines Vidal")
+        self.assertEqual((ada["lab"], ada["match_label"], ada["hard_label"], ada["effort"], ada["mphils"], ada["rank"]), ("Touch Lab", "High", "Hard", 3, "YES", "First"))
+        self.assertEqual((ines["match"], ines["effort"], ines["mphils"], ines["rank"]), ("", 0, "", ""))
+        next(r for r in self.b["rows"]["Supervisors"] if r["title"] == "Prof. Ada Moss")["properties"]["Status"] = "NO-REPLY"
+        self.assertEqual(self.found()[-1]["name"], "Prof. Ada Moss")
+
     def test_groups(self):
         def shown(**kw):
             return [(g["title"], [s["name"] for s in g["found"]]) for g in sd.groups(self.found(), **kw)]
-        self.assertEqual(shown(), [("Northbridge University", ["Prof. Ada Moss"]), ("Lakeside Institute", ["Tom Reed", "Ines Vidal"])])
+        self.assertEqual(shown(), [("Northbridge University", ["Prof. Ada Moss"]), ("Lakeside Institute", ["Ines Vidal", "Tom Reed"])])
         self.assertEqual(shown(kind="PHD", state="REPLIED"), [("Lakeside Institute", ["Ines Vidal"])])
-        self.assertEqual(sd.counts(self.found()), {"": 3, "TO-CONTACT": 1, "CONTACTED": 1, "REPLIED": 1, "DECLINED": 0})
-        self.assertEqual([s["name"] for s in sd.of(self.found(), next(o["id"] for o in self.opps if o["name"].startswith("PhD Soft")))], ["Tom Reed", "Ines Vidal"])
+        self.assertEqual(sd.counts(self.found()), {"": 3, "FOUND": 1, "TO-CONTACT": 0, "CONTACTED": 1, "NO-REPLY": 0, "REPLIED": 1, "DECLINED": 0})
+        self.assertEqual([s["name"] for s in sd.of(self.found(), next(o["id"] for o in self.opps if o["name"].startswith("PhD Soft")))], ["Ines Vidal", "Tom Reed"])
 
     def test_first_email_says_when(self):
         self.assertEqual(sd.set_state(self.one("Tom Reed"), "CONTACTED", TODAY)["properties"], {"Status": "CONTACTED", "Last Contact": "2027-01-10"})

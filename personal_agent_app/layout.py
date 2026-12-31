@@ -200,6 +200,13 @@ def card(*children, **props) -> rx.Component:
     return rx.box(*children, **style)
 
 
+def bars(n) -> rx.Component:
+    """How hard to get in: one bar easy, two medium, three hard."""
+    colour = rx.match(n, (1, C["green"]), (2, C["amber"]), (3, C["red"]), "var(--gray-8)")
+    return rx.hstack(*[rx.box(width="4px", height=f"{4 + 3 * i}px", border_radius="1px", background=rx.cond(n >= i, colour, "var(--gray-a5)"))
+                       for i in (1, 2, 3)], spacing="1", align="end", flex_shrink="0")
+
+
 def card_title(text: str, color: str | None = None, *right) -> rx.Component:
     return rx.hstack(rx.text(text, size="3", weight="bold", color=color or "var(--gray-12)"),
                      rx.spacer(), *right, width="100%", align="center")

@@ -6,18 +6,27 @@ import datetime as dt
 import re
 import unicodedata
 
-from .network_data import _date, _key, _names, _props, _url, away, day, rows, short
+from .network_data import PRIORITIES, _date, _key, _names, _props, _url, away, day, rows, short
 from .theme import C
 
 DATABASE = "Supervisors"
 # the option in Notion, its name, colour; in the order they're shown
-STATES = [("TO-CONTACT", "To contact", C["muted"]), ("CONTACTED", "Contacted", C["amber"]), ("REPLIED", "Replied", C["green"]), ("DECLINED", "Said no", C["red"])]
-INTEREST = [("HIGH", "High", C["green"]), ("MEDIUM", "Medium", C["amber"]), ("LOW", "Low", C["muted"])]
+STATES = [("FOUND", "Found", C["muted"]), ("TO-CONTACT", "To contact", C["azure"]), ("CONTACTED", "Contacted", C["amber"]), ("NO-REPLY", "No reply", C["sand"]),
+          ("REPLIED", "Replied", C["green"]), ("DECLINED", "Said no", C["red"])]
+MATCH = [("HIGH", "High", C["green"]), ("MEDIUM", "Medium", C["amber"]), ("LOW", "Low", C["muted"])]
+HARD = [("EASY", "Easy", C["green"]), ("MEDIUM", "Medium", C["amber"]), ("HARD", "Hard", C["red"])]
+MPHILS = [("YES", "Yes", C["green"]), ("ASK", "Ask", C["amber"]), ("NO", "No", C["red"])]
+PRIORITY = [(k, t, c) for k, t, _, c in PRIORITIES]
 _STATE = {k: i for i, (k, _, _) in enumerate(STATES)}
-_INTEREST = {k: i for i, (k, _, _) in enumerate(INTEREST)}
+_LAST = {"NO-REPLY": 1, "DECLINED": 2}  # shown after everyone else
 QUIET = 21                              # days without an answer after which it's worth writing again
 FIELDS = {"name": "Name", "works": "Works On", "why": "Why", "openings": "Openings", "email": "E-Mail", "link": "Website", "contacted": "Last Contact",
-          "interest": "Interest", "state": "Status"}
+          "lab": "Lab", "match": "Match", "hard": "Difficulty", "mphils": "Takes MPhils", "priority": "Priority", "state": "Status"}
+CHOICES = {"match": MATCH, "hard": HARD, "mphils": MPHILS, "priority": PRIORITY}      # a second tap takes them off
+
+
+def _rank(key: str, value: str) -> int:
+    return next((i for i, (k, _, _) in enumerate(CHOICES[key]) if k == value), 9)
 
 
 def plain(name: str) -> str:
@@ -27,27 +36,30 @@ def plain(name: str) -> str:
 
 
 def build(bundle: dict | None, opps: list[dict], today: dt.date | None = None) -> list[dict]:
-    """All of them: the ones you want most first, a no last."""
+    """All of them: your priorities first, then the closest match; no answer and a no last."""
     today = today or dt.date.today()
     known, people = {o["name"]: o for o in opps}, {r.get("title") or "": _key(r) for r in rows(bundle, "People")}
     out = []
     for r in rows(bundle, DATABASE):
         p = _props(r)
-        state, interest = str(p.get("Status") or "").upper(), str(p.get("Interest") or "").upper()
+        state = str(p.get("Status") or "").upper()
+        picked = {k: str(p.get(FIELDS[k]) or "").upper() for k in CHOICES}
+        said = {k: next(((t, c) for o, t, c in CHOICES[k] if o == v), ("", "")) for k, v in picked.items()}
         wrote, person = _date(p.get("Last Contact")), next(iter(_names(p.get("Person"))), "")
-        state = state if state in _STATE else "TO-CONTACT"
+        state = state if state in _STATE else "FOUND"
         wait = (today - wrote).days if wrote and state == "CONTACTED" else 0
         mine = [known[n] for n in _names(p.get("Opportunities")) if n in known]
         orgs = _names(p.get("Organization"))
         out.append({
-            "id": _key(r), "name": r.get("title") or "Untitled", "url": _url(r), "state": state, "interest": interest if interest in _INTEREST else "",
-            "interest_label": next((t for k, t, _ in INTEREST if k == interest), ""), "interest_colour": next((c for k, _, c in INTEREST if k == interest), ""),
+            "id": _key(r), "name": r.get("title") or "Untitled", "url": _url(r), "state": state, "lab": str(p.get("Lab") or ""),
+            **{k: v if said[k][0] else "" for k, v in picked.items()}, "effort": _rank("hard", picked["hard"]) + 1 if said["hard"][0] else 0,
+            "match_label": said["match"][0], "match_colour": said["match"][1], "hard_label": said["hard"][0], "rank": said["priority"][0], "rank_colour": said["priority"][1],
             "works": str(p.get("Works On") or ""), "why": str(p.get("Why") or ""), "openings": str(p.get("Openings") or ""), "email": str(p.get("E-Mail") or ""),
             "link": str(p.get("Website") or ""), "org": orgs[0] if orgs else "", "org_short": short(orgs[0]) if orgs else "",
             "contacted": wrote.isoformat() if wrote else "", "wrote": f"{day(wrote, today)}, {away(wrote, today)}" if wrote else "", "quiet": wait >= QUIET,
             "opps": mine, "person": people.get(person, ""), "person_name": person,
             "could_know": state == "REPLIED" and not person})
-    return sorted(out, key=lambda s: (s["state"] == "DECLINED", _INTEREST.get(s["interest"], len(INTEREST)), -_STATE[s["state"]], s["name"].lower()))
+    return sorted(out, key=lambda s: (_LAST.get(s["state"], 0), _rank("priority", s["priority"]), s["state"] == "FOUND", _rank("match", s["match"]), s["name"].lower()))
 
 
 def groups(found: list[dict], state: str = "", kind: str = "", names: set[str] | None = None) -> list[dict]:

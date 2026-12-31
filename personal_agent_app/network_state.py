@@ -299,9 +299,14 @@ class Supervisor:
     name: str = ""
     url: str = ""
     state: str = ""
-    interest: str = ""
-    interest_label: str = ""
-    interest_colour: str = ""
+    lab: str = ""
+    match_label: str = ""
+    match_colour: str = ""
+    effort: int = 0
+    hard_label: str = ""
+    mphils: str = ""
+    rank: str = ""
+    rank_colour: str = ""
     works: str = ""
     why: str = ""
     openings: str = ""
@@ -556,7 +561,7 @@ class NetworkState(AppState):
         self.person_open = False
         self.s_id, self.s_url, self.s_problem = item, old["url"] if old else "", ""
         here = self.o if self.opp_open else Opp()
-        self.s_form = {k: old[k] for k in [*sd.FIELDS, "org"]} if old else {**dict.fromkeys(sd.FIELDS, ""), "state": "TO-CONTACT", "org": here.org.split(", ")[0]}
+        self.s_form = {k: old[k] for k in [*sd.FIELDS, "org"]} if old else {**dict.fromkeys(sd.FIELDS, ""), "state": "FOUND", "org": here.org.split(", ")[0]}
         self.s_opps = [o["id"] for o in old["opps"]] if old else [here.id] if here.id else []
         self.s_others = len(set(self.s_opps) - {o.id for o in self.study})
         self.s_open = True
@@ -568,7 +573,7 @@ class NetworkState(AppState):
     @rx.event
     def set_s(self, name: str, value: str):
         if name in self.s_form:
-            self.s_form = {**self.s_form, name: "" if name == "interest" and value == self.s_form[name] else value}
+            self.s_form = {**self.s_form, name: "" if name in sd.CHOICES and value == self.s_form[name] else value}
             self.s_problem = ""
 
     @rx.event
@@ -645,7 +650,7 @@ class NetworkState(AppState):
             here = self.o
             change = {"operation": "UPDATE", "database": sd.DATABASE, "item": old["id"], "properties": {"Opportunities": [*(o["id"] for o in old["opps"]), here.id]}} if old else \
                 {"operation": "CREATE", "database": sd.DATABASE, "properties": {k: v for k, v in {
-                    "Name": name, "Status": "TO-CONTACT", "Works On": rest.strip(), "Website": line.url if line.url.startswith("http") else "",
+                    "Name": name, "Status": "FOUND", "Works On": rest.strip(), "Website": line.url if line.url.startswith("http") else "",
                     "Organization": here.org.split(", ")[:1] if here.org else "", "Opportunities": [here.id]}.items() if v}}
             self.busy = True
         problem = await self._save([change], f"A possible supervisor for {here.name}")
