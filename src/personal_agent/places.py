@@ -1,4 +1,4 @@
-"""Removing a city, a country or an opportunity: the user's own action in an app."""
+"""Removing something for good, to Notion's trash: the user's own action in an app."""
 from __future__ import annotations
 
 from . import proposals
@@ -6,6 +6,7 @@ from .query import QueryError, resolve_database
 from .workspace import Workspace
 
 DATABASES = ("Cities", "Countries")
+REMOVABLE = proposals.REMOVABLE
 
 
 def remove_place(ws: Workspace, place: str, database: str = "Cities", source: str = "me") -> str:
@@ -31,6 +32,16 @@ def remove_paper(ws: Workspace, item: str, source: str = "me") -> str:
     if source != "me":
         raise QueryError("Only the user can delete a paper: ask them to do it in the app or in Notion.")
     return _trash(ws, item, "Papers")
+
+
+def remove_item(ws: Workspace, item: str, database: str, source: str = "me") -> str:
+    """Move an item of one of REMOVABLE to Notion's trash. Only the user's own action (source "me").
+    What was linked to it stays, without the link."""
+    if source != "me":
+        raise QueryError("Only the user can delete it: ask them to do it in the app or in Notion.")
+    if database not in REMOVABLE:
+        raise QueryError(f"remove_item doesn't delete from {database}, only from {', '.join(REMOVABLE)}.")
+    return _trash(ws, item, database)
 
 
 def _trash(ws: Workspace, item: str, database: str) -> str:

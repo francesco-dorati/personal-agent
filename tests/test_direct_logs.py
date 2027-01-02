@@ -152,7 +152,7 @@ class UnlogTests(unittest.TestCase):
         from personal_agent import server
         offered = {t.name for t in asyncio.run(server.mcp.list_tools())}
         self.assertLessEqual({"snapshot", "data", "queue", "log_habit", "unlog_habit", "set_logged", "set_app_category", "log_checkin", "save",
-                              "save_book", "remove_place", "remove_opportunity", "remove_paper", "tick_todo", "write_page", "approve", "apply", "reject", "sync_letterboxd"}, offered)
+                              "save_book", "remove_place", "remove_opportunity", "remove_paper", "remove_item", "tick_todo", "write_page", "approve", "apply", "reject", "sync_letterboxd"}, offered)
 
     def setUp(self):
         self.ws = FakeWS()

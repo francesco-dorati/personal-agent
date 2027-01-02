@@ -42,13 +42,26 @@ class DeletePaper(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "trash"):
             proposals.revert(self.ws, n)
 
-    def test_nothing_else_can_be_deleted(self):
-        with self.assertRaisesRegex(Exception, "only for Papers"):
+    def test_what_cannot_be_deleted(self):
+        with self.assertRaisesRegex(Exception, "no delete in Habits"):
             proposals.propose(self.ws, [{"operation": "DELETE", "database": "Habits", "item": "HAB-1"}], "x")
         with self.assertRaisesRegex(Exception, "no properties"):
             self.propose(properties={"Cool": 1})
-        with self.assertRaisesRegex(Exception, "remove_paper"):
+        with self.assertRaisesRegex(Exception, "remove_item"):
             proposals.save(self.ws, [{"operation": "DELETE", "database": "Papers", "item": "Sand"}], "x")
+
+    def test_the_rest(self):
+        """A person too; a goal only with an explicit yes. Never the context."""
+        self.ws.seed(tp.PEOPLE, Name="Mia Novak")
+        self.ws.seed(tp.GOALS, Name="Learn to sail", Status="ACTIVE")
+        (n,) = tp.numbers(proposals.propose(self.ws, [{"operation": "DELETE", "database": "People", "item": "Mia Novak"}], "There twice"))[:1]
+        proposals.approve(self.ws, ids=[n], approved_by="yes")
+        self.assertIn("deleted People: Mia Novak", proposals.apply(self.ws, ids=[n]))
+        (n,) = tp.numbers(proposals.propose(self.ws, [{"operation": "DELETE", "database": "Goals", "item": "Learn to sail"}], "x"))[:1]
+        self.assertIn("NOT approved", proposals.approve(self.ws, ids=[n], approved_by="maybe"))
+        self.ws.seed(tp.PREFS, Name="Short answers", Status="active")
+        with self.assertRaisesRegex(Exception, "no delete in Preferences"):
+            proposals.propose(self.ws, [{"operation": "DELETE", "database": "Preferences", "item": "Short answers"}], "x")
 
     def test_in_the_app(self):
         with self.assertRaises(Exception):

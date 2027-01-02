@@ -8,9 +8,9 @@ misspelled names and returns compact text.
 
 Every write is a row in the **Assistant Queue** database first.
 `propose` → the user approves (Approve button in Notion, or `approve` after their
-OK in the chat) → `apply`. Nothing is deleted: removing means `SET-INACTIVE`. Only a paper in Papers can be proposed as `DELETE`: once approved, it goes to Notion's trash. The
+OK in the chat) → `apply`. Nothing is deleted: removing means `SET-INACTIVE`. Supervisors, papers, people, organizations, tasks, opportunities, experiences, books, films, goals, questions and places can also be proposed as `DELETE`: once approved, they go to Notion's trash. The
 exceptions are the user's own actions in an app: `unlog_habit` (un-ticking a day),
-`remove_place` (removing a city or a country), `remove_opportunity` and `remove_paper`. They move the item to Notion's trash, where it
+`remove_place` (removing a city or a country), `remove_opportunity`, `remove_paper` and `remove_item` (the rest). They move the item to Notion's trash, where it
 can be restored for 30 days.
 
 - The page of an opportunity has one shape (headings, their order, what a line looks like): a proposed text that
@@ -89,6 +89,7 @@ Tests: `uv run python -m unittest discover -s tests -v` (offline, fake Notion).
 | `remove_place` | For apps: the user removes a city or a country. It moves to Notion's trash, restorable for 30 days; linked trips stay. Only with source "me" | `remove_place("Oslo")` |
 | `remove_opportunity` | For apps: the user deletes an opportunity. It moves to Notion's trash, restorable for 30 days; its tasks and people stay. Only with source "me" | `remove_opportunity("OPP-3")` |
 | `remove_paper` | For apps: the user deletes a supervisor's paper, with its scores. It moves to Notion's trash, restorable for 30 days. Only with source "me" | `remove_paper("PAPER-3")` |
+| `remove_item` | For apps: the user deletes a supervisor, a person, an organization, a task, an experience, a book, a film, a goal or a question. It moves to Notion's trash, restorable for 30 days; what is linked to it stays. Only with source "me" | `remove_item("SUP-3", "Supervisors")` |
 | `set_logged` | Marks one or many days as logged, or not (Log Complete): what isn't there wasn't done. Logging a habit ticks its day by itself. Written at once, without a queue row; many days may need the same call again | `set_logged("2026-12-13..2026-12-16")` |
 | `set_app_category` | Says which category an app counts as in the screen time, from now on. Written at once; only when the user says so | `set_app_category("Strava", "Social")` |
 | `log_checkin` | Writes the day's Daily Check-In at once (creates, or updates that day's row). `city` only when it changes: today's goes on until the next change, a past day's is that day only (or up to `city_until`, or `still_there=true`) | `log_checkin(sleep_hours=7.5, satisfaction=80, work_satisfaction=40)` |

@@ -11,8 +11,10 @@ Structure and behaviour changes that existing users need to apply.
 - Optional, for the Papers view there: a database **Papers** (Supervisor: relation to Supervisors, called Papers on the other side; Link: URL;
   In Simple Words, Daily Work, My Reaction: text; Direction: UNDERSTAND, WORLD-MODELS, ROBOT-LEARNING, FEEDBACK, REASONING; Cool, Would Do It:
   numbers from 1 to 5), and in Supervisors a rollup **Would Do It**, the average of theirs. Run `overview(refresh=true)` after adding it.
+- New tool for apps: `remove_item`, when the user deletes a supervisor, a person, an organization, a task, an experience, a book, a film,
+  a goal or a question: to Notion's trash.
 - New tool for apps: `remove_paper`, when the user deletes a paper: to Notion's trash. An agent can
-  propose the same with the operation **DELETE**, only for Papers: add DELETE to the options of Operation in the Assistant Queue.
+  propose the same with the operation **DELETE**, for everything that an app can delete: add DELETE to the options of Operation in the Assistant Queue.
 - Optional, for the References tab of the app's Opportunities page: a select **Referee** in People (TO-ASK, ASKED, AGREED,
   DECLINED), a select **Referee Rank** in People (FIRST, SECOND, BACKUP) and a database **Reference Letters** (Person: relation to People, Opportunity: relation to Opportunities, Status:
   TO-SEND, REQUESTED, SENT, DROPPED, Notes). Run `overview(refresh=true)` after adding them.

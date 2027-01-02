@@ -28,6 +28,18 @@ class RemovePlace(unittest.TestCase):
                 places.remove_place(self.ws, "Oslo", **kw)
         self.assertEqual(len(self.ws.pages_of(CITIES)), 1)
 
+class RemoveItem(unittest.TestCase):
+    def test_only_the_user_and_only_some_databases(self):
+        ws = tp.FakeWS()
+        ws.seed(tp.PEOPLE, Name="Mia Novak")
+        for args in (("Mia Novak", "People", "assistant"), ("Mia Novak", "Habits"), ("Nobody", "People")):
+            with self.assertRaises(Exception):
+                places.remove_item(ws, *args)
+        before = len(ws.pages_of(tp.PEOPLE))
+        self.assertIn("Moved to Notion's trash: Mia Novak (People)", places.remove_item(ws, "Mia Novak", "People"))
+        self.assertEqual(len([p for p in ws.pages_of(tp.PEOPLE) if not p.get("in_trash")]), before - 1)
+
+
 class RemoveOpportunity(unittest.TestCase):
     def setUp(self):
         self.db = tp.database("Opportunities", ["Collections"], CITIES, [tp.prop("Name", "title")])

@@ -7,7 +7,7 @@
 PENDING row in the Assistant Queue; nothing else is touched. `apply` performs
 only rows whose Status is APPROVED, re-checks that the target did not change
 since the proposal, and records the outcome on the row. There is no delete:
-removing something means SET-INACTIVE (papers of supervisors can also be deleted: to the trash).
+removing something means SET-INACTIVE, or for some databases DELETE: to the trash, once approved.
 
 Queue columns used: Name, Operation, Status, Target Database ID, Target Item ID,
 Payload, Before, Preview, Reason / Evidence, Proposed By, Batch ID, ID.
@@ -35,7 +35,10 @@ from .workspace import Workspace
 
 QUEUE_NAME = "Assistant Queue"
 OPERATIONS = ("CREATE", "UPDATE", "SET-INACTIVE", "DELETE")
-DELETABLE = {"papers"}                       # the only databases with DELETE: to Notion's trash, once approved
+# the only databases with DELETE: to Notion's trash, once approved. Never the context, the habits or the records of a day
+REMOVABLE = ("Supervisors", "Papers", "Reference Letters", "People", "Organizations", "Commitments", "Experiences", "Books", "Movies", "Goals",
+             "Open Questions")               # (what an app deletes with remove_item)
+DELETABLE = {x.lower() for x in (*REMOVABLE, "Opportunities", "Cities", "Countries")}
 THEIRS = ("Cool", "Would Do It", "My Reaction")     # what only the user writes there
 SOURCES = ("me", "assistant", "import")
 STATUSES = ("PENDING", "APPROVED", "REJECTED", "APPLIED", "FAILED", "EXPIRED")
@@ -365,9 +368,9 @@ def _parse_edit(prop: Property, text: str) -> Any:
     return text
 
 
-def _guard(db: Database, props: dict) -> list[str]:
+def _guard(db: Database, props: dict, op: str = "") -> list[str]:
     """Reasons a change needs the user's explicit confirmation (closing a goal, moving a target date…)."""
-    guard: list[str] = []
+    guard: list[str] = ["deletes it"] if op == "DELETE" and db.name.lower() in GUARDED_DATABASES else []
     if db.name.lower() in GUARDED_DATABASES:
         for name, value in props.items():
             kind = resolve_property(db, name).type
@@ -516,7 +519,7 @@ def _edit_note(eff: dict) -> str:
 def _effective_lines(ws: Workspace, reg: Registry, db: Database, r: dict, eff: dict) -> list[str]:
     before = (r["before"] or {}).get("values") or {}
     text = bodies.plain(eff["body"]) if eff["body"] else ""
-    return _preview_lines(ws, reg, db, r["op"], eff["props"], before, _guard(db, eff["props"]), [], text,
+    return _preview_lines(ws, reg, db, r["op"], eff["props"], before, _guard(db, eff["props"], r["op"]), [], text,
                           eff["edited"], eff["body_edited"])
 
 
@@ -594,10 +597,10 @@ def _prepare(ws: Workspace, reg: Registry, n: int, change: Any, source: str, tot
         op = str(change.get("operation", "")).strip().upper().replace("_", "-")
         if op not in OPERATIONS:
             raise QueryError(f"operation must be CREATE, UPDATE or SET-INACTIVE (got '{change.get('operation')}'). "
-                             "DELETE is only for Papers.")
+                             "Some databases also take DELETE.")
         db = resolve_database(reg, str(change.get("database", "")))
         if op == "DELETE" and db.name.lower() not in DELETABLE:
-            raise QueryError(f"there is no delete in {db.name}: use SET-INACTIVE. DELETE is only for Papers.")
+            raise QueryError(f"there is no delete in {db.name}: use SET-INACTIVE.")
         if db.name.lower() == QUEUE_NAME.lower():
             raise QueryError(f"the {QUEUE_NAME} cannot be changed through proposals.")
         level = approval_level(db)
@@ -671,14 +674,14 @@ def _prepare(ws: Workspace, reg: Registry, n: int, change: Any, source: str, tot
             page = ws.api.page(pid)
             before = _page_values(page, list(props))
             if op == "DELETE":
-                given = [k for k, v in _page_values(page, [p.name for p in db.properties if p.name in THEIRS]).items() if v not in (None, "", [])]
+                given = [k for k, v in _page_values(page, [p.name for p in db.properties if p.name in THEIRS and db.name.lower() == "papers"]).items() if v not in (None, "", [])]
                 conflicts = ["it goes to Notion's trash, where it can be restored for 30 days"
-                             + (f", with what the user wrote in it ({', '.join(given)})" if given else "")]
+                             + (f", with what the user wrote in it ({', '.join(given)})" if given else "") + "; what is linked to it stays"]
             edited = page.get("last_edited_time", "")
             label = next((i.label for i in ws.names.items(db).values() if i.page_id == pid), "")
             item_ref = f"{label} {pid}".strip()
 
-        guard = _guard(db, props)
+        guard = _guard(db, props, op)
         shown = {name: _fit(name, _edit_text(ws, reg, resolve_property(db, name), value)) for name, value in props.items()}
         lines = _preview_lines(ws, reg, db, op, props, before, guard, conflicts, body)
         return {"n": n, "op": op, "db": db, "level": level, "title": title, "props": props, "before": before,
@@ -853,7 +856,7 @@ def save(ws: Workspace, changes: list[dict], reason: str, source: str = "me", pr
     _no_worker("save")
     prepared = _validate(ws, changes, reason, source)
     if any(p["op"] == "DELETE" for p in prepared):
-        raise QueryError("save doesn't delete: propose it, or in an app use remove_paper.")
+        raise QueryError("save doesn't delete: propose it, or in an app use remove_item.")
     guard = [g for p in prepared for g in p["guard"]]
     if guard:
         raise QueryError("; ".join(guard) + ": propose it, so the user confirms it explicitly.")
@@ -1073,7 +1076,7 @@ def change(ws: Workspace, id: int | str) -> str:
         _keep_ticks(new_blocks, ticked)
     added = bodies.plain(new_blocks, links=True) if new_blocks else ""
     after = added if replaces else "\n".join(x for x in (text, added) if x)
-    guard = _guard(db, props)
+    guard = _guard(db, props, r["op"])
     if guard:
         warnings.append("needs the user's explicit confirmation: " + "; ".join(guard))
     warnings += [x.strip().lstrip("⚠ ") for x in r["preview"].splitlines() if x.strip().startswith("⚠") and "explicit confirmation" not in x]
@@ -1117,7 +1120,7 @@ def approve(ws: Workspace, ids: list | None = None, batch: str | None = None, ap
         except EditError as err:
             out.append(f"#{r['num']} NOT approved: {err} Fix it in the row (or reject it), then approve again.")
             continue
-        guard = _guard(db, eff["props"]) if db else (r["payload"].get("guard") or [])
+        guard = _guard(db, eff["props"], r["op"]) if db else (r["payload"].get("guard") or [])
         if guard and not confirmed:
             out.append(f"#{r['num']} NOT approved: {'; '.join(guard)}. Ask the user to confirm this explicitly, "
                        "then approve with confirmed=true.")
@@ -1191,7 +1194,7 @@ def _apply_one(ws: Workspace, reg: Registry, qdb: Database, r: dict, refmap: dic
     if r["op"] == "DELETE":
         found = HEX_RE.search(r["item"])
         if not found or db.name.lower() not in DELETABLE:
-            raise QueryError("the proposal does not say which paper it deletes")
+            raise QueryError("the proposal does not say what it deletes")
         pid, title = found.group(0), r["name"].partition(": ")[2] or r["name"]
         if dry_run:
             return f"#{r['num']} would delete {db.name}: {title}"
@@ -1334,7 +1337,7 @@ def revert(ws: Workspace, id: int | str, proposed_by: str | None = None) -> str:
     if row["op"] == "DELETE":
         raise QueryError("It's in Notion's trash: the user can restore it there, within 30 days.")
     if row["op"] == "CREATE":
-        change = {"operation": "DELETE" if db.name.lower() in DELETABLE else "SET-INACTIVE", "database": db.name, "item": pid}
+        change = {"operation": "DELETE" if db.name.lower() == "papers" else "SET-INACTIVE", "database": db.name, "item": pid}
     else:
         values = (row["before"] or {}).get("values")
         if not values:
