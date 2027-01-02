@@ -3,7 +3,7 @@ brings together what else you have from those days (journal, people, films)."""
 import reflex as rx
 
 from ..experiences_data import LIVING, TYPES, VERDICTS
-from ..layout import card, card_title
+from ..layout import delete_button, card, card_title
 from ..state import Experience, ExperiencesState, Moment, PlacesState
 from ..theme import C
 
@@ -78,7 +78,7 @@ def view_window() -> rx.Component:
                                                              align="center"),
                                                    href=e.url, is_external=True, color="var(--gray-11)",
                                                    underline="none")),
-                      rx.spacer(),
+                      rx.spacer(), delete_button("Experiences", e.id, e.name),
                       rx.button(rx.icon("pencil", size=13), "Edit", size="2", variant="ghost", color_scheme="gray",
                                 on_click=s.open_form(True)),
                       rx.dialog.close(rx.button("Close", size="2", variant="soft", color_scheme="gray")),

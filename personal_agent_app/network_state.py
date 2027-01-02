@@ -300,6 +300,7 @@ class Supervisor:
     url: str = ""
     state: str = ""
     place: str = ""                      # university · department
+    org: str = ""
     lab: str = ""
     match_label: str = ""
     match_colour: str = ""
@@ -1194,6 +1195,24 @@ class NetworkState(AppState):
         found = next((x for g in self.org_groups for x in g.orgs if x.id == item), None)
         if found:
             self.g, self.org_open = found, True
+
+    @rx.event
+    def open_org_named(self, names: str):
+        """The organization of an application or a supervisor (the first one, of more)."""
+        found = next((x for g in self.org_groups for x in g.orgs if x.name in names.split(", ")), None)
+        return self.open_org(found.id) if found else None
+
+    @rx.event
+    def was_deleted(self, item: str):
+        """Something was deleted: close its window, and leave its page."""
+        self.person_open = self.person_open and self.p.id != item
+        self.org_open = self.org_open and self.g.id != item
+        self.task_open = self.task_open and self.t_id != item
+        self.s_open = self.s_open and self.s_id != item
+        if self.v_open and self.v.id == item:
+            self.v_open = False
+            return rx.redirect("/network")
+        return None
 
     @rx.event
     def set_person_open(self, value: bool):

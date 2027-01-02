@@ -30,7 +30,7 @@ def head() -> rx.Component:
                 color="var(--gray-11)", underline="none", _hover={"color": PEACH}),
         rx.hstack(
             rx.cond(o.flag != "", rx.text(o.flag, font_size="40px", line_height="1", title=o.place)),
-            rx.vstack(rx.heading(rx.cond(o.org != "", o.org_short, o.detail), " ", rx.text.span(o.kind, color=o.kind_colour), size="6", weight="bold", line_height="1.2"),
+            rx.vstack(rx.heading(rx.cond(o.org != "", rx.text.span(o.org_short, cursor="pointer", title="Who you know there, your applications", on_click=S.open_org_named(o.org)), o.detail), " ", rx.text.span(o.kind, color=o.kind_colour), size="6", weight="bold", line_height="1.2"),
                       rx.hstack(rx.cond((o.org != "") & (o.detail != ""), rx.text(o.detail, size="2")),
                                 rx.cond((o.org != "") & (o.org != o.org_short), rx.text(o.org, size="2", color="var(--gray-11)")),
                                 rx.cond(o.place != "", rx.text(o.place, size="2", color="var(--gray-10)")), column_gap="12px", row_gap="0", wrap="wrap"),
@@ -40,7 +40,7 @@ def head() -> rx.Component:
             rx.cond(o.link != "", rx.link(rx.button(rx.icon("external-link", size=14), "Its website", variant="soft", color_scheme="orange", size="2"),
                                           href=o.link, is_external=True)),
             rx.cond(o.url != "", rx.link(rx.button("Notion", variant="soft", color_scheme="gray", size="2"), href=o.url, is_external=True)),
-            rx.icon_button(rx.icon("trash-2", size=15), variant="soft", color_scheme="gray", size="2", loading=S.busy, title="Delete", aria_label="Delete",
+            rx.icon_button(rx.icon("trash-2", size=15), variant="soft", color_scheme="gray", loading=S.busy, title="Delete", aria_label="Delete",
                            on_click=S.set_deleting(True)),
             align="center", spacing="4", width="100%", class_name="pa-head"),
         spacing="3", width="100%")

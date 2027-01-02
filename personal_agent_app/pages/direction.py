@@ -4,7 +4,7 @@ import reflex as rx
 
 from ..direction_data import PROGRESS
 from ..direction_state import Decision, DirectionState, Goal, Lane, Mark, Tick
-from ..layout import card, frame, page_header, sample_badge
+from ..layout import delete_button, card, frame, page_header, sample_badge
 from ..theme import C, soft
 from .network import date_box, label, small, window_head
 
@@ -111,7 +111,7 @@ def decisions() -> rx.Component:
 def question_window() -> rx.Component:
     q = S.q
     return rx.dialog.root(rx.dialog.content(rx.vstack(
-        window_head(q.name, rx.cond(q.summary != "", rx.text(q.summary, size="2", color="var(--gray-11)")), q.url),
+        window_head(q.name, rx.cond(q.summary != "", rx.text(q.summary, size="2", color="var(--gray-11)")), q.url, delete_button("Open Questions", q.id, q.name)),
         rx.cond(q.options.length() > 0, rx.vstack(label("Options"), rx.hstack(rx.foreach(q.options, lambda t: rx.box(
             rx.text(t, size="2"), padding="6px 12px", border_radius="8px", background="var(--gray-a3)", cursor="pointer",
             _hover={"background": "var(--gray-a4)"}, on_click=S.set_answer(t))), spacing="2", wrap="wrap"), spacing="1")),
@@ -169,7 +169,7 @@ def goal_window() -> rx.Component:
             "color": rx.cond(on, colour, "var(--gray-11)"), "background": rx.cond(on, soft(colour, "26"), "var(--gray-a2)"),
             "border": rx.cond(on, f"1px solid {soft(colour, '80')}", "1px solid transparent")})
     return rx.dialog.root(rx.dialog.content(rx.vstack(
-        window_head(g.name, rx.cond(g.success != "", rx.text(g.success, size="2", color="var(--gray-11)")), g.url),
+        window_head(g.name, rx.cond(g.success != "", rx.text(g.success, size="2", color="var(--gray-11)")), g.url, delete_button("Goals", g.id, g.name)),
         rx.cond(g.why != "", rx.text(g.why, size="2", color=rx.cond(g.late, C["red"], C["amber"]))),
         rx.vstack(label("How it's going"), rx.hstack(*[progress(k) for k in PROGRESS], spacing="1", width="100%"), spacing="1", width="100%"),
         rx.vstack(label("Target date"), date_box(g.target, g.id, lambda v, left: S.set_date("Target Date", v, left)), spacing="1"),

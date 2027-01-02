@@ -75,7 +75,7 @@ def _date_of(value) -> dt.date | None:
 
 def _names(value) -> list[str]:
     if isinstance(value, list):
-        return [str(v) for v in value if v]
+        return [str(v) for v in value if v and not str(v).startswith("(unknown ")]             # (linked to something deleted)
     return [str(value)] if value else []
 
 

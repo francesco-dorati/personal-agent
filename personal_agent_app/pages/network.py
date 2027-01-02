@@ -2,7 +2,7 @@
 what's under it: applications, people, organizations. Each opens in a window."""
 import reflex as rx
 
-from ..layout import bars, card, frame, page_header, sample_badge
+from ..layout import delete_button, bars, card, frame, page_header, sample_badge
 from ..network_data import CATEGORIES, CLOSED, COLOUR, PRIORITIES, STAGES
 from ..network_state import Ahead, Kind, Mark, Month, NetworkState, Opp, OppGroup, Org, OrgGroup, PeopleGroup, Person, Talk, Todo, Way
 from ..letters_data import ASKED
@@ -284,11 +284,12 @@ def label(text: str) -> rx.Component:
     return rx.text(text, size="1", color="var(--gray-11)")
 
 
-def window_head(title, sub, url) -> rx.Component:
+def window_head(title, sub, url, trash=None) -> rx.Component:
     return rx.hstack(
         rx.vstack(rx.dialog.title(title, size="5", margin="0", line_height="1.25"), sub, spacing="1", min_width="0", flex="1"),
         rx.cond(url != "", rx.link(rx.icon("external-link", size=15), href=url, is_external=True, color="var(--gray-11)",
                                    title="Open in Notion", display="flex", padding_top="4px")),
+        trash or rx.fragment(),
         rx.dialog.close(rx.icon_button(rx.icon("x", size=17), variant="ghost", color_scheme="gray", aria_label="Close")),
         align="start", spacing="4", width="100%")
 
@@ -398,6 +399,7 @@ def task_window() -> rx.Component:
             spacing="4", width="100%"),
         rx.hstack(rx.dialog.close(rx.button("Cancel", variant="soft", color_scheme="gray")),
                   rx.cond(S.t_id != "", rx.button("Not needed any more", variant="ghost", color_scheme="gray", on_click=S.drop_task, disabled=S.busy, margin_left="8px")), rx.spacer(),
+                  rx.cond(S.t_id != "", delete_button("Commitments", S.t_id, S.t_title)),
                   rx.button(rx.cond(S.t_id == "", "Add", "Save"), on_click=S.save_task, loading=S.busy), width="100%", padding_top="18px", align="center"),
         max_width="620px", background=C["box"], on_open_auto_focus=rx.prevent_default), open=S.task_open, on_open_change=S.set_task_open)
 
@@ -408,7 +410,7 @@ def person_window() -> rx.Component:
     def talk(t: Talk) -> rx.Component:
         return rx.hstack(rx.text(t.title, size="2", flex="1", min_width="0"), small(t.when, white_space="nowrap"), width="100%", align="center")
     return rx.dialog.root(rx.dialog.content(rx.vstack(
-        window_head(p.name, rx.text(p.role + rx.cond((p.role != "") & (p.org != ""), ", ", "") + p.org, size="2", color="var(--gray-11)"), p.url),
+        window_head(p.name, rx.text(p.role + rx.cond((p.role != "") & (p.org != ""), ", ", "") + p.org, size="2", color="var(--gray-11)"), p.url, delete_button("People", p.id, p.name)),
         rx.cond(p.summary != "", rx.text(p.summary, size="2")),
         rx.hstack(fact("clock", "Last contact " + p.last, p.last != ""), fact("handshake", p.how, p.how != ""),
                   rx.cond(p.email != "", rx.link(rx.hstack(rx.icon("mail", size=14), rx.text(p.email, size="2"), spacing="2", align="center"),
@@ -433,7 +435,7 @@ def org_window() -> rx.Component:
         return rx.hstack(rx.text(o.name, size="2", flex="1", min_width="0"), pill(o.stage_label, o.colour), align="center", spacing="3", width="100%",
                          cursor="pointer", padding="6px 8px", border_radius="8px", _hover={"background": "var(--gray-a3)"}, on_click=S.open_opp(o.id))
     return rx.dialog.root(rx.dialog.content(rx.vstack(
-        window_head(g.name, rx.text(g.kind + rx.cond(g.place != "", " · " + g.place, ""), size="2", color="var(--gray-11)"), g.url),
+        window_head(g.name, rx.text(g.kind + rx.cond(g.place != "", " · " + g.place, ""), size="2", color="var(--gray-11)"), g.url, delete_button("Organizations", g.id, g.name)),
         rx.cond(g.site != "", rx.link(rx.text("Website", size="2"), href=g.site, is_external=True, color=C["teal"])),
         rx.cond(g.people.length() > 0, rx.vstack(rx.text("Who you know there", size="2", weight="bold"), rx.hstack(rx.foreach(g.people, lambda n: rx.box(
             rx.text(n, size="2"), padding="5px 12px", border_radius="999px", background="var(--gray-a3)", cursor="pointer",

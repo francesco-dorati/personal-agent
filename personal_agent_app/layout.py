@@ -1,6 +1,7 @@
 """The frame every page sits in: sidebar on the left, the page on the right."""
 import reflex as rx
 
+from .delete_state import DeleteState
 from .direction_state import DirectionState
 from .network_state import NetworkState
 from .state import AppState, HabitsState, HobbiesState, ReviewState
@@ -175,12 +176,30 @@ def shortcuts_dialog() -> rx.Component:
         open=AppState.shortcuts_open, on_open_change=AppState.set_shortcuts_open)
 
 
+def delete_button(database: str, item, name, **props) -> rx.Component:
+    """The trash of a window or a page; it asks first."""
+    return rx.icon_button(rx.icon("trash-2", size=15), type="button", title="Delete", aria_label="Delete " + name, loading=DeleteState.deleting, on_click=DeleteState.ask(database, item, name),
+                          **{"variant": "ghost", "color_scheme": "gray", **props})
+
+
+def delete_dialog() -> rx.Component:
+    s = DeleteState
+    return rx.alert_dialog.root(rx.alert_dialog.content(
+        rx.alert_dialog.title("Delete " + s.name + "?", size="4"),
+        rx.alert_dialog.description("It goes to Notion's trash, where you can restore it for 30 days. " + s.note, size="2", color="var(--gray-11)"),
+        rx.cond(s.extras_label != "", rx.el.label(rx.checkbox(checked=s.with_extras, on_change=s.set_with_extras), rx.text(s.extras_label, size="2"),
+                                                  style={"display": "flex", "alignItems": "center", "gap": "8px", "paddingTop": "14px", "cursor": "pointer"})),
+        rx.hstack(rx.alert_dialog.cancel(rx.button("Cancel", variant="soft", color_scheme="gray")), rx.alert_dialog.action(rx.button("Delete", color_scheme="red", on_click=s.confirm)),
+                  justify="end", spacing="3", padding_top="16px", width="100%"),
+        max_width="440px", background=C["box"]), open=s.asking, on_open_change=s.set_asking)
+
+
 def frame(current: str, *content) -> rx.Component:
     return rx.hstack(
         # targets for the keyboard shortcuts (assets/keys.js) and the Mac app's menu
         rx.button(id="pa-refresh", on_click=AppState.refresh, display="none"),
         rx.button(id="pa-shortcuts", on_click=AppState.set_shortcuts_open(True), display="none"),
-        shortcuts_dialog(),
+        shortcuts_dialog(), delete_dialog(),
         sidebar(current),
         rx.box(
             rx.vstack(*content, spacing="5", width="100%", max_width="1180px",

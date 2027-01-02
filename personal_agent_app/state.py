@@ -2554,7 +2554,7 @@ class ReviewState(AppState):
         if needs_confirm:
             self.ask_action, self.ask_ids = "approve-confirmed", [n]
             self.ask_title = f"Approve #{n}?"
-            self.ask_text = (f"“{name}” closes something or changes a date, so it needs your explicit yes. "
+            self.ask_text = (f"“{name}” closes or deletes something, or changes a date, so it needs your explicit yes. "
                              "It's written to Notion as soon as you approve.")
             self.ask_open = True
             return

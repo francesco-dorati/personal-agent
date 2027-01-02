@@ -2,7 +2,7 @@
 watching. Click a poster for the film's window: its details, your rating and notes."""
 import reflex as rx
 
-from ..layout import card, card_title, frame, sample_badge
+from ..layout import delete_button, card, card_title, frame, sample_badge
 from ..state import Bar2, HobbiesState, MovieCard, MoviesState, Pick
 from ..theme import C, TAB, soft
 from .habits import TICK
@@ -215,7 +215,7 @@ def film_window() -> rx.Component:
                                                            align="center"),
                                                  href=f.url, is_external=True, color="var(--gray-11)",
                                                  underline="none")),
-                    rx.spacer(), rx.dialog.close(rx.button("Close", size="2", variant="soft", color_scheme="gray")),
+                    rx.spacer(), delete_button("Movies", f.id, f.title), rx.dialog.close(rx.button("Close", size="2", variant="soft", color_scheme="gray")),
                     width="100%", align="center", padding_top="6px"),
                 spacing="4", flex="1", min_width="0"),
             align="start", spacing="5", width="100%", class_name="pa-split"),

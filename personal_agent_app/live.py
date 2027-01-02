@@ -555,6 +555,11 @@ async def remove_paper(item: str) -> str:
     return await _write("remove_paper", {"item": item, "source": "me", **_id()}, "The server refused to delete it")
 
 
+async def remove_item(item: str, database: str) -> str:
+    """Your own removal: the server moves it to Notion's trash (restorable for 30 days)."""
+    return await _write("remove_item", {"item": item, "database": database, "source": "me", **_id()}, "The server refused to delete it")
+
+
 def drop_row(database: str, item: str, bundle: str) -> None:
     """Something that was just deleted in the app, out of the saved data."""
     saved = load_cache(bundle) or {}

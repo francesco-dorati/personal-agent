@@ -5,7 +5,7 @@ which brings its cover, pages and subjects. Every change is yours: Save writes i
 goes through the Assistant Queue, approved by your click)."""
 import reflex as rx
 
-from ..layout import card, card_title, frame, sample_badge
+from ..layout import delete_button, card, card_title, frame, sample_badge
 from ..state import BookCard, BookPick, BookRow, BookShelf, BooksState, Edition
 from ..theme import C, TAB, soft
 from .habits import TICK
@@ -364,7 +364,7 @@ def book_window() -> rx.Component:
                                                            align="center"),
                                                  href=b.url, is_external=True, color="var(--gray-11)",
                                                  underline="none")),
-                    rx.spacer(), rx.dialog.close(rx.button("Close", size="2", variant="soft", color_scheme="gray")),
+                    rx.spacer(), delete_button("Books", b.id, b.title), rx.dialog.close(rx.button("Close", size="2", variant="soft", color_scheme="gray")),
                     width="100%", align="center", padding_top="6px"),
                 spacing="4", flex="1", min_width="0"),
             align="start", spacing="5", width="100%", class_name="pa-split"),

@@ -2,7 +2,7 @@
 and the page in Notion, for all the rest."""
 import reflex as rx
 
-from ..layout import bars, card, frame, sample_badge
+from ..layout import delete_button, bars, card, frame, sample_badge
 from ..network_state import NetworkState
 from ..theme import C
 from .network import org_window, person_window, task_window
@@ -27,13 +27,14 @@ def head() -> rx.Component:
         rx.link(rx.hstack(rx.icon("arrow-left", size=14), rx.text("Opportunities", size="2"), spacing="1", align="center"), href="/network", id="pa-back", color="var(--gray-11)", underline="none", _hover={"color": PEACH}),
         rx.hstack(
             rx.vstack(rx.heading(v.name, size="6", weight="bold", line_height="1.2"),
-                      rx.flex(rx.cond(v.place != "", rx.text(v.place, size="2")), rx.cond(v.lab != "", rx.text(v.lab, size="2", color="var(--gray-11)")), column_gap="12px", wrap="wrap"),
+                      rx.flex(rx.cond(v.place != "", rx.text(v.place, size="2", cursor=rx.cond(v.org != "", "pointer", "default"), title="Who you know there, your applications", on_click=S.open_org_named(v.org))), rx.cond(v.lab != "", rx.text(v.lab, size="2", color="var(--gray-11)")), column_gap="12px", wrap="wrap"),
                       rx.cond(v.works != "", rx.text(v.works, size="2", color="var(--gray-11)")), spacing="1", min_width="0", flex="1"),
             rx.box(class_name="pa-break"), rx.cond(S.sample, sample_badge()),
             rx.button(rx.icon("pencil", size=14), "Modify", size="2", on_click=S.open_supervisor(v.id)),
             rx.cond(v.link != "", rx.link(rx.button(rx.icon("external-link", size=14), "Website", variant="soft", color_scheme="orange", size="2"), href=v.link, is_external=True)),
             rx.cond(v.email != "", rx.link(rx.button(rx.icon("mail", size=14), "Email", variant="soft", color_scheme="gray", size="2"), href="mailto:" + v.email, title=v.email)),
             rx.cond(v.url != "", rx.link(rx.button("Notion", variant="soft", color_scheme="gray", size="2"), href=v.url, is_external=True)),
+            delete_button("Supervisors", v.id, v.name, variant="soft"),
             align="center", spacing="3", width="100%", class_name="pa-head"),
         spacing="3", width="100%")
 

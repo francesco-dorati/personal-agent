@@ -1,7 +1,7 @@
 """Possible supervisors: all of them (University › Supervisors), the ones of an application on its page, and the window of one."""
 import reflex as rx
 
-from ..layout import bars, card
+from ..layout import delete_button, bars, card
 from ..network_state import NetworkState, Opp, Supervisor, SupervisorGroup
 from ..supervisors_data import HARD, MATCH, MPHILS, PRIORITY, SORTS, STATES
 from ..theme import C, soft
@@ -158,5 +158,6 @@ def supervisor_window() -> rx.Component:
             rx.cond(S.s_problem != "", rx.text(S.s_problem, size="2", color=C["red"])),
             spacing="4", width="100%"),
         rx.hstack(rx.dialog.close(rx.button("Cancel", variant="soft", color_scheme="gray")), rx.spacer(),
+                  rx.cond(S.s_id != "", delete_button("Supervisors", S.s_id, S.s_form["name"])),
                   rx.button(rx.cond(S.s_id == "", "Add", "Save"), on_click=S.save_supervisor, loading=S.busy), width="100%", padding_top="18px", align="center"),
         max_width="620px", background=C["box"], on_open_auto_focus=rx.prevent_default), open=S.s_open, on_open_change=S.set_s_open)
