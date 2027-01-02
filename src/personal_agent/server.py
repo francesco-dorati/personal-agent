@@ -43,8 +43,8 @@ mcp = MCPServer(
         "Assistant Queue. Show the user the preview and wait for their OK; then `approve` and "
         "`apply`. Exception: habit logs and check-ins the user reported (`log_habit`, "
         "`log_checkin`) are written at once. `review` gives the weekly review. "
-        "Nothing is ever deleted, except a habit log the user un-ticks or a place or an opportunity they remove in an app "
-        "(`unlog_habit`, `remove_place`, `remove_opportunity`), and text they take out of a page there (`write_page`): all moved to Notion's "
+        "Nothing is ever deleted, except a habit log the user un-ticks or a place, an opportunity or a paper they remove in an app "
+        "(`unlog_habit`, `remove_place`, `remove_opportunity`, `remove_paper`), a paper whose DELETE they approved, and text they take out of a page there (`write_page`): all moved to Notion's "
         "trash; never on your own initiative."
     ),
 )
@@ -250,7 +250,7 @@ def agenda(
 def propose(
     changes: Annotated[list[dict[str, Any]], Field(description=(
         "The changes, each {operation, database, item?, properties?, allow_duplicate?}. operation: CREATE, UPDATE or "
-        "SET-INACTIVE (there is no delete). database: name as shown by overview. item: for UPDATE and SET-INACTIVE, an "
+        "SET-INACTIVE; DELETE only for Papers (to Notion's trash, takes only item). database: name as shown by overview. item: for all but CREATE, an "
         "ID like HAB-1, a page ID or a title. properties: {property: value}; select values must be existing options; "
         "relations take names or IDs; dates take YYYY-MM-DD, 'YYYY-MM-DD HH:MM' (user's time zone), now, today, "
         "yesterday. In a batch, refer to the Nth new item as '$N', e.g. {\"Habit\": \"$1\"}. A log row's Name is "
@@ -272,7 +272,7 @@ def propose(
     the change is applied. Everything is validated first (properties, options,
     relations, duplicates, one check-in per day) and a bad change rejects the whole
     proposal. Show the user the returned preview and ask. Never delete: use
-    SET-INACTIVE. The page of an opportunity has one shape (the guide shows it):
+    SET-INACTIVE (only a paper in Papers can be proposed as DELETE). The page of an opportunity has one shape (the guide shows it):
     a text that doesn't follow it is refused. Its Deadline is the FINAL day to
     apply, never the next round: rounds go in the page, under Dates.
 
@@ -651,6 +651,20 @@ def remove_opportunity(
     there for 30 days). Only on the user's own request (source "me"); never on your own
     initiative: to close one, propose a Status. Tasks and people linked to it stay."""
     return once(request_id, lambda: places.remove_opportunity(_workspace(), item, source))
+
+
+@mcp.tool(annotations=WRITES)
+@_safe
+@_logged
+def remove_paper(
+    item: Annotated[str, Field(description="The paper: its name, ID like PAPER-3, or page ID.")],
+    source: Annotated[str, Field(description='Must be "me": only the user deletes papers.')] = "me",
+    request_id: Annotated[str | None, Field(description="For apps: the same value on a retry, so it's done once.")] = None,
+) -> str:
+    """For apps, when the user deletes a paper of a supervisor: move it to Notion's trash, with
+    its scores (restorable there for 30 days). Only on the user's own request (source "me");
+    never on your own initiative: propose a DELETE instead."""
+    return once(request_id, lambda: places.remove_paper(_workspace(), item, source))
 
 
 @mcp.tool(annotations=WRITES)

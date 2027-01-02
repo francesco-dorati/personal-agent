@@ -7,7 +7,7 @@
 PENDING row in the Assistant Queue; nothing else is touched. `apply` performs
 only rows whose Status is APPROVED, re-checks that the target did not change
 since the proposal, and records the outcome on the row. There is no delete:
-removing something means SET-INACTIVE.
+removing something means SET-INACTIVE (papers of supervisors can also be deleted: to the trash).
 
 Queue columns used: Name, Operation, Status, Target Database ID, Target Item ID,
 Payload, Before, Preview, Reason / Evidence, Proposed By, Batch ID, ID.
@@ -34,7 +34,9 @@ from .rows import row_of, rows_of
 from .workspace import Workspace
 
 QUEUE_NAME = "Assistant Queue"
-OPERATIONS = ("CREATE", "UPDATE", "SET-INACTIVE")
+OPERATIONS = ("CREATE", "UPDATE", "SET-INACTIVE", "DELETE")
+DELETABLE = {"papers"}                       # the only databases with DELETE: to Notion's trash, once approved
+THEIRS = ("Cool", "Would Do It", "My Reaction")     # what only the user writes there
 SOURCES = ("me", "assistant", "import")
 STATUSES = ("PENDING", "APPROVED", "REJECTED", "APPLIED", "FAILED", "EXPIRED")
 REQUIRED_FIELDS = ("Name", "Operation", "Status", "Target Database ID", "Target Item ID", "Payload",
@@ -592,8 +594,10 @@ def _prepare(ws: Workspace, reg: Registry, n: int, change: Any, source: str, tot
         op = str(change.get("operation", "")).strip().upper().replace("_", "-")
         if op not in OPERATIONS:
             raise QueryError(f"operation must be CREATE, UPDATE or SET-INACTIVE (got '{change.get('operation')}'). "
-                             "There is no delete: use SET-INACTIVE.")
+                             "DELETE is only for Papers.")
         db = resolve_database(reg, str(change.get("database", "")))
+        if op == "DELETE" and db.name.lower() not in DELETABLE:
+            raise QueryError(f"there is no delete in {db.name}: use SET-INACTIVE. DELETE is only for Papers.")
         if db.name.lower() == QUEUE_NAME.lower():
             raise QueryError(f"the {QUEUE_NAME} cannot be changed through proposals.")
         level = approval_level(db)
@@ -609,8 +613,8 @@ def _prepare(ws: Workspace, reg: Registry, n: int, change: Any, source: str, tot
         if body is not None and not isinstance(body, str):
             raise QueryError("`body` must be a Markdown string.")
         body = (body or "").strip()
-        if body and op == "SET-INACTIVE":
-            raise QueryError("SET-INACTIVE takes no body.")
+        if body and op in ("SET-INACTIVE", "DELETE"):
+            raise QueryError(f"{op} takes no body.")
         if len(body) > MAX_BODY_CHARS:
             raise QueryError(f"`body` is {len(body)} characters; at most {MAX_BODY_CHARS}.")
         body_blocks = bodies.markdown_to_blocks(body) if body else []
@@ -660,10 +664,16 @@ def _prepare(ws: Workspace, reg: Registry, n: int, change: Any, source: str, tot
                     raise QueryError("SET-INACTIVE takes no properties.")
                 prop, option = _inactive_option(db)
                 props = {prop.name: option}
-            if not props and not body:
+            if op == "DELETE" and props:
+                raise QueryError("DELETE takes no properties.")
+            if not props and not body and op != "DELETE":
                 raise QueryError("nothing to change: give `properties` or a `body`.")
             page = ws.api.page(pid)
             before = _page_values(page, list(props))
+            if op == "DELETE":
+                given = [k for k, v in _page_values(page, [p.name for p in db.properties if p.name in THEIRS]).items() if v not in (None, "", [])]
+                conflicts = ["it goes to Notion's trash, where it can be restored for 30 days"
+                             + (f", with what the user wrote in it ({', '.join(given)})" if given else "")]
             edited = page.get("last_edited_time", "")
             label = next((i.label for i in ws.names.items(db).values() if i.page_id == pid), "")
             item_ref = f"{label} {pid}".strip()
@@ -842,6 +852,8 @@ def save(ws: Workspace, changes: list[dict], reason: str, source: str = "me", pr
     an explicit yes, and anything under Context, still go through a proposal."""
     _no_worker("save")
     prepared = _validate(ws, changes, reason, source)
+    if any(p["op"] == "DELETE" for p in prepared):
+        raise QueryError("save doesn't delete: propose it, or in an app use remove_paper.")
     guard = [g for p in prepared for g in p["guard"]]
     if guard:
         raise QueryError("; ".join(guard) + ": propose it, so the user confirms it explicitly.")
@@ -1176,6 +1188,19 @@ def _apply_one(ws: Workspace, reg: Registry, qdb: Database, r: dict, refmap: dic
         _note(ws, qdb, r, f"sent back to PENDING, nothing applied: {err}")
         return (f"#{r['num']} NOT applied, sent back to PENDING: {err} "
                 "The user can fix it in the row and approve it again.")
+    if r["op"] == "DELETE":
+        found = HEX_RE.search(r["item"])
+        if not found or db.name.lower() not in DELETABLE:
+            raise QueryError("the proposal does not say which paper it deletes")
+        pid, title = found.group(0), r["name"].partition(": ")[2] or r["name"]
+        if dry_run:
+            return f"#{r['num']} would delete {db.name}: {title}"
+        page = ws.api.page(pid)
+        if not (page.get("in_trash") or page.get("archived")):
+            ws.api.trash_page(pid)
+        ws.names.forget(db, pid)
+        _finish(ws, qdb, r, "APPLIED", "moved to Notion's trash")
+        return f"#{r['num']} applied · deleted {db.name}: {title}. It can be restored from Notion's trash for 30 days."
     props = eff["props"]
     blocks = [] if r["op"] == "SET-INACTIVE" else (eff["body"] or [])
     if not props and not blocks:
@@ -1306,8 +1331,10 @@ def revert(ws: Workspace, id: int | str, proposed_by: str | None = None) -> str:
     if not found:
         raise QueryError("The row does not record which item it changed.")
     pid = found.group(0)
+    if row["op"] == "DELETE":
+        raise QueryError("It's in Notion's trash: the user can restore it there, within 30 days.")
     if row["op"] == "CREATE":
-        change = {"operation": "SET-INACTIVE", "database": db.name, "item": pid}
+        change = {"operation": "DELETE" if db.name.lower() in DELETABLE else "SET-INACTIVE", "database": db.name, "item": pid}
     else:
         values = (row["before"] or {}).get("values")
         if not values:

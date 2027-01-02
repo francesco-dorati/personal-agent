@@ -63,7 +63,8 @@ for this year's intake.
   (the video or project page if there is one), In Simple Words (the problem and the idea, 2 lines, no jargon), Daily Work (what a student on it
   really does all day) and Direction (UNDERSTAND, WORLD-MODELS, ROBOT-LEARNING, FEEDBACK, REASONING). Only papers you opened: never from memory.
   Cool, Would Do It (1 to 5) and My Reaction are the user's: never fill or suggest them. Read them to learn what they like. The average
-  Would Do It in Supervisors fills itself.
+  Would Do It in Supervisors fills itself. To take one off (wrong professor, twice, not worth it), propose `{{"operation": "DELETE", "database":
+  "Papers", "item": "PAPER-3"}}` and say why: it goes to Notion's trash once the user approves. Nothing else can be deleted.
 - In an application's page, People to contact is only for offices and admissions: don't write there who is in Supervisors.
 (Without this database in Notion, professors go under People to contact.)
 

@@ -26,6 +26,13 @@ def remove_opportunity(ws: Workspace, item: str, source: str = "me") -> str:
     return _trash(ws, item, "Opportunities")
 
 
+def remove_paper(ws: Workspace, item: str, source: str = "me") -> str:
+    """Move a paper of a supervisor to Notion's trash, with its scores. Only the user's own action (source "me")."""
+    if source != "me":
+        raise QueryError("Only the user can delete a paper: ask them to do it in the app or in Notion.")
+    return _trash(ws, item, "Papers")
+
+
 def _trash(ws: Workspace, item: str, database: str) -> str:
     db = resolve_database(ws.registry(), database)
     pid, title = proposals._resolve_item(ws, db, str(item))
