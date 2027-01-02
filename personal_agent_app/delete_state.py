@@ -28,7 +28,7 @@ class DeleteState(AppState):
     deleting: bool = False
     _database: str = ""
     _item: str = ""
-    _extras: list[str] = []
+    _extras: list[list[str]] = []
 
     @rx.event
     def ask(self, database: str, item: str, name: str):
@@ -59,12 +59,12 @@ class DeleteState(AppState):
                 return
             self.deleting = True
             database, item, name, what = self._database, self._item, self.name, self.what
-            extras = list(self._extras) if self.with_extras else []
-        other, left, problem = delete_data.WITH.get(database, ("",))[0], 0, ""
+            extras = [(d, x) for d, x in self._extras] if self.with_extras else []
+        left, problem = 0, ""
         gone = [(database, item)]
         try:
             await live.remove_item(item, database)
-            for x in extras:
+            for other, x in extras:
                 try:
                     await live.remove_item(x, other)
                     gone.append((other, x))

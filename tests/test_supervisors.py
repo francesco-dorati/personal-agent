@@ -91,6 +91,25 @@ class Supervisors(unittest.TestCase):
         self.assertEqual(sd.universities(found)[-1]["title"], "No university")
         self.assertEqual(len(sd.at(found, sd.NOWHERE)), 1)
 
+    def test_students(self):
+        """Only with their professor: never among the professors."""
+        today = dt.date(2027, 1, 10)
+        b = sample.network_bundle(today)
+        self.assertNotIn("Ben Okoro", [s["name"] for s in sd.build(b, nd.opportunities(b, today), today)])
+        found = sd.students(b, "Prof. Ada Moss", today)
+        self.assertEqual([(s["name"], s["state"], s["quiet"]) for s in found], [("Ben Okoro", "REPLIED", False), ("Noor Lind", "CONTACTED", True)])
+        self.assertEqual(sd.students(b, "Tom Reed", today), [])
+        self.assertEqual(sd.so_far(found), "2 written to, 1 replied")
+        ben, noor = found
+        self.assertEqual(sd.wrote_today(ben, today)["properties"], {"Last Contact": "2027-01-10"})
+        self.assertEqual(sd.wrote_today({**noor, "state": "FOUND"}, today)["properties"], {"Last Contact": "2027-01-10", "Status": "CONTACTED"})
+        form = {k: noor[k] for k in sd.STUDENT}
+        self.assertEqual(sd.change_student(form, noor, "p"), ([], ""))
+        self.assertEqual(sd.change_student({**form, "notes": ""}, noor, "p")[0][0]["properties"], {"Notes": None})
+        new = sd.change_student({**dict.fromkeys(form, ""), "name": "Mo", "state": "FOUND"}, None, "p")[0][0]
+        self.assertEqual(new["properties"], {"Name": "Mo", "Status": "FOUND", "Student Of": ["p"]})
+        self.assertEqual(sd.change_student({**form, "name": ""}, None, "p")[1], "Write a name")
+
 
 if __name__ == "__main__":
     unittest.main()

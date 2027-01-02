@@ -297,7 +297,7 @@ def decides() -> rx.Component:
 def opportunity() -> rx.Component:
     left = page_text()
     right = rx.vstack(when(), its_letters(), todo(), helpers(), decides(), happened(), before(), notes(), spacing="4", width="100%", min_width="0")
-    return frame("network", head(), numbers(), its_supervisors(),
+    return frame("network", head(), numbers(),
                  rx.grid(left, right, gap="var(--space-4)", width="100%", align_items="start",
                          grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", md="minmax(0, 3fr) minmax(0, 2fr)")),
-                 person_window(), org_window(), edit_window(), delete_window(), task_window(), supervisor_window())
+                 its_supervisors(), person_window(), org_window(), edit_window(), delete_window(), task_window(), supervisor_window())

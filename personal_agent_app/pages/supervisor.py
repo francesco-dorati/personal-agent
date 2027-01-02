@@ -7,7 +7,8 @@ from ..network_state import NetworkState
 from ..theme import C
 from .network import org_window, person_window, task_window
 from .papers import average, grid, new, paper_window, priority, small
-from .supervisors import states, supervisor_window, tag
+from .students import its_students, student_window
+from .supervisors import states, supervisor_window, tag, wrote
 
 S = NetworkState
 PEACH = C["peach"]
@@ -48,7 +49,7 @@ def numbers() -> rx.Component:
     def value(text, colour="var(--gray-12)") -> rx.Component:
         return rx.text(text, size="4", weight="bold", color=colour, line_height="1.3")
     return rx.flex(
-        big("Where you are", rx.flex(states(v), rx.cond(v.wrote != "", small(v.wrote, color=rx.cond(v.quiet, C["amber"], "var(--gray-10)"))), align="center", gap="10px", wrap="wrap")),
+        big("Where you are", rx.flex(states(v), rx.cond(v.wrote != "", small(v.wrote, color=rx.cond(v.quiet, C["amber"], "var(--gray-10)"))), wrote(v), align="center", gap="12px", wrap="wrap")),
         big("Your priority", priority(v.id, v.priority)),
         big("Match", value(v.match_label, v.match_colour), show=v.match_label != ""),
         big("To get in", rx.hstack(value(v.hard_label), bars(v.effort), align="center", spacing="3"), show=v.effort > 0),
@@ -90,4 +91,4 @@ def supervisor() -> rx.Component:
         spacing="4", width="100%", min_width="0")
     return frame("network", head(), numbers(), rx.grid(left, right, gap="var(--space-4)", width="100%", align_items="start",
                                                        grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", md="minmax(0, 1fr) minmax(0, 1fr)")),
-                 its_papers(), person_window(), org_window(), task_window(), supervisor_window(), paper_window())
+                 its_students(), its_papers(), student_window(), person_window(), org_window(), task_window(), supervisor_window(), paper_window())

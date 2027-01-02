@@ -336,6 +336,22 @@ class University:
 
 
 @dataclasses.dataclass
+class Student:
+    """Someone who works with a professor: who you can ask how it is there."""
+    id: str = ""
+    name: str = ""
+    url: str = ""
+    role: str = ""
+    works: str = ""
+    email: str = ""
+    link: str = ""
+    notes: str = ""
+    state: str = ""
+    wrote: str = ""
+    quiet: bool = False
+
+
+@dataclasses.dataclass
 class SupervisorGroup:
     title: str = ""
     found: list[Supervisor] = dataclasses.field(default_factory=list)
@@ -432,6 +448,13 @@ class NetworkState(AppState):
     v: Supervisor = Supervisor()
     v_open: bool = False
     v_papers: list[Paper] = []
+    v_students: list[Student] = []
+    v_so_far: str = ""
+    z_open: bool = False                 # the window of a student: "" for a new one
+    z_id: str = ""
+    z_url: str = ""
+    z_form: dict[str, str] = {}
+    z_problem: str = ""
     v_text: str = ""                     # its page in Notion
     v_reading: bool = False
     v_editing: bool = False
@@ -657,6 +680,8 @@ class NetworkState(AppState):
         if found:
             self.v = self._supervisor(found)
             self.v_papers = [_make(Paper, p) for p in papers.of(papers.build(self._bundle()), item)]
+            students = sd.students(self._bundle(), found["name"])
+            self.v_students, self.v_so_far = [_make(Student, s) for s in students], sd.so_far(students)
         return self.v_open
 
     @rx.event
@@ -965,7 +990,7 @@ class NetworkState(AppState):
             if not self._can_save():
                 yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
                 return
-            found = next((s for s in self._supervisors() if s["id"] == item), None)
+            found = next((s for s in [*self._supervisors(), *sd.students(self._bundle())] if s["id"] == item), None)
             if found is None:
                 return
             changes, self.busy = make(found, nd.rows(self._bundle(), "People")), True
@@ -980,6 +1005,53 @@ class NetworkState(AppState):
     async def set_supervisor(self, item: str, state: str):
         async for x in self._change_supervisor(item, lambda s, _: [sd.set_state(s, state)], "Supervisor, in the app"):
             yield x
+
+    @rx.event(background=True)
+    async def wrote_today(self, item: str):
+        """An email sent, to a professor or a student."""
+        async for x in self._change_supervisor(item, lambda s, _: [sd.wrote_today(s)], "Email sent, in the app"):
+            yield x
+
+    @rx.event
+    def open_student(self, item: str):
+        """Their window; "" a new one, of the professor whose page is open."""
+        old = next((s for s in sd.students(self._bundle()) if s["id"] == item), None)
+        if item and old is None:
+            return
+        self.z_id, self.z_url, self.z_problem = item, old["url"] if old else "", ""
+        self.z_form = {k: old[k] for k in sd.STUDENT} if old else {**dict.fromkeys(sd.STUDENT, ""), "state": "FOUND"}
+        self.z_open = True
+
+    @rx.event
+    def set_z_open(self, value: bool):
+        self.z_open = value
+
+    @rx.event
+    def set_z(self, name: str, value: str):
+        if name in self.z_form:
+            self.z_form, self.z_problem = {**self.z_form, name: value}, ""
+
+    @rx.event(background=True)
+    async def save_student(self):
+        async with self:
+            if self.busy:
+                return
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            old = next((s for s in sd.students(self._bundle()) if s["id"] == self.z_id), None)
+            changes, self.z_problem = sd.change_student(dict(self.z_form), old, self.v.id)
+            if self.z_problem:
+                return
+            if not changes:
+                self.z_open = False
+                return
+            self.busy = True
+        problem = await self._save(changes, "A student of a possible supervisor, in the app")
+        async with self:
+            self.busy = False
+            self.z_problem, self.z_open = problem, bool(problem)
+        yield NetworkState.load
 
     @rx.event(background=True)
     async def supervisor_to_people(self, item: str):
@@ -1234,6 +1306,7 @@ class NetworkState(AppState):
         self.org_open = self.org_open and self.g.id != item
         self.task_open = self.task_open and self.t_id != item
         self.s_open = self.s_open and self.s_id != item
+        self.z_open = self.z_open and self.z_id != item
         if self.v_open and self.v.id == item:
             self.v_open = False
             return rx.redirect("/network")

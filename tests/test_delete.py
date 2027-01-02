@@ -14,8 +14,13 @@ class Delete(unittest.TestCase):
 
     def test_a_supervisor_with_their_papers(self):
         got = self.about("Supervisors", "Prof. Ada Moss")
-        self.assertEqual((len(got["extras"]), got["extras_label"]), (2, "Delete 2 papers of theirs too"))
+        self.assertEqual((len(got["extras"]), got["extras_label"]), (4, "Delete 2 students and 2 papers of theirs too"))
         self.assertEqual(self.about("Supervisors", "Tom Reed")["extras_label"], "Delete 1 paper of theirs too")
+
+    def test_a_student(self):
+        row = next(r for r in self.b["rows"]["Supervisors"] if r["title"] == "Ben Okoro")
+        from personal_agent_app.network_data import _key
+        self.assertEqual(dd.about(self.b, "Supervisors", _key(row), "Ben Okoro"), {"extras": [], "extras_label": "", "note": "Their professor stays."})
 
     def test_two_of_the_same_name(self):
         """Links are by name: the papers could be the other one's."""

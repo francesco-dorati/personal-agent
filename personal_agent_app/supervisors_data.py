@@ -23,6 +23,7 @@ _LAST = {"NO-REPLY": 1, "DECLINED": 2}  # shown after everyone else
 QUIET = 21                              # days without an answer after which it's worth writing again
 FIELDS = {"name": "Name", "works": "Works On", "why": "Why", "openings": "Openings", "notes": "Notes", "email": "E-Mail", "link": "Website", "contacted": "Last Contact",
           "department": "Department", "lab": "Lab", "match": "Match", "hard": "Difficulty", "mphils": "Takes MPhils", "priority": "Priority", "state": "Status"}
+STUDENT = {"name": "Name", "role": "Role", "works": "Works On", "email": "E-Mail", "link": "Website", "contacted": "Last Contact", "state": "Status", "notes": "Notes"}
 SORTS = [("", "My ranking", "Your priority, then match, then the easiest to get in"), ("would", "Would do it", "Your scores on their papers"), ("match", "Match", "The closest first"),
          ("hard", "Easiest", "The easiest to get in first"), ("mphils", "Takes MPhils", "Yes, then ask"), ("contacted", "Last contact", "The latest first"), ("name", "Name", "A to Z")]
 CHOICES = {"match": MATCH, "hard": HARD, "mphils": MPHILS, "priority": PRIORITY}      # a second tap takes them off
@@ -41,6 +42,57 @@ def plain(name: str) -> str:
     return " ".join(re.sub(r"\b(prof|professor|dr)\b\.?", " ", re.sub(r"[^a-z. ]", " ", text)).replace(".", " ").split())
 
 
+def is_student(props: dict) -> bool:
+    """Students are in the same database, linked to their professor: they're only on the professor's page."""
+    return bool(props.get("Student Of") or props.get("Role"))
+
+
+def students(bundle: dict | None, professor: str = "", today: dt.date | None = None) -> list[dict]:
+    """The ones of this professor (by name), or all. Who you're in touch with first, then who to write to, the silent ones last."""
+    today, out = today or dt.date.today(), []
+    for r in rows(bundle, DATABASE):
+        p = _props(r)
+        prof = next(iter(_names(p.get("Student Of"))), "")
+        if not is_student(p) or professor and prof != professor:
+            continue
+        state, wrote = str(p.get("Status") or "").upper(), _date(p.get("Last Contact"))
+        state = state if state in _STATE else "FOUND"
+        out.append({"id": _key(r), "name": r.get("title") or "Untitled", "url": _url(r), "state": state, "prof": prof, **{k: str(p.get(f) or "") for k, f in STUDENT.items() if k not in ("name", "state", "contacted")},
+                    "contacted": wrote.isoformat() if wrote else "", "wrote": f"{day(wrote, today)}, {away(wrote, today)}" if wrote else "",
+                    "quiet": bool(wrote) and state == "CONTACTED" and (today - wrote).days >= QUIET})
+    order = ("REPLIED", "CONTACTED", "TO-CONTACT", "FOUND", "NO-REPLY", "DECLINED")
+    return sorted(out, key=lambda s: (order.index(s["state"]), s["name"].lower()))
+
+
+def so_far(found: list[dict]) -> str:
+    """'2 written to, 1 replied'."""
+    wrote, replied = sum(s["state"] in ("CONTACTED", "NO-REPLY", "REPLIED", "DECLINED") for s in found), sum(s["state"] in ("REPLIED", "DECLINED") for s in found)
+    return ", ".join(x for x in (f"{wrote} written to" if wrote else "", f"{replied} replied" if replied else "") if x)
+
+
+def change_student(form: dict, old: dict | None, professor: str) -> tuple[list[dict], str]:
+    """(the changes, what's wrong). `professor`: the id of theirs, for a new one."""
+    form = {k: v.strip() for k, v in form.items()}
+    if not form["name"]:
+        return [], "Write a name"
+    if form["contacted"] and not "2000" <= form["contacted"] < "2100":
+        return [], "The date isn't complete"
+    if form["link"] and "://" not in form["link"]:
+        form["link"] = "https://" + form["link"]
+    props = {STUDENT[k]: form[k] or None for k in STUDENT if old is None or form[k] != old[k]}
+    if old is None:
+        return [{"operation": "CREATE", "database": DATABASE, "properties": {**{k: v for k, v in props.items() if v}, "Student Of": [professor]}}], ""
+    return [{"operation": "UPDATE", "database": DATABASE, "item": old["id"], "properties": props}] if props else [], ""
+
+
+def wrote_today(s: dict, today: dt.date | None = None) -> dict:
+    """You've just sent an email: whoever had answered stays Replied."""
+    props: dict = {"Last Contact": (today or dt.date.today()).isoformat()}
+    if s["state"] != "REPLIED":
+        props["Status"] = "CONTACTED"
+    return {"operation": "UPDATE", "database": DATABASE, "item": s["id"], "properties": props}
+
+
 def build(bundle: dict | None, opps: list[dict], today: dt.date | None = None) -> list[dict]:
     """All of them, ranked: your priority, then the closest match, then the easiest to get in. No answer and a no last."""
     today = today or dt.date.today()
@@ -48,6 +100,8 @@ def build(bundle: dict | None, opps: list[dict], today: dt.date | None = None) -
     out, papers = [], papers_data.build(bundle)
     for r in rows(bundle, DATABASE):
         p = _props(r)
+        if is_student(p):
+            continue
         state = str(p.get("Status") or "").upper()
         picked = {k: str(p.get(FIELDS[k]) or "").upper() for k in CHOICES}
         said = {k: next(((t, c) for o, t, c in CHOICES[k] if o == v), ("", "")) for k, v in picked.items()}

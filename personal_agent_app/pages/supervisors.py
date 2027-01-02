@@ -2,7 +2,7 @@
 import reflex as rx
 
 from ..layout import delete_button, bars, card
-from ..network_state import NetworkState, Opp, Supervisor, SupervisorGroup
+from ..network_state import NetworkState, Student, Opp, Supervisor, SupervisorGroup
 from ..supervisors_data import HARD, MATCH, MPHILS, PRIORITY, SORTS, STATES
 from ..theme import C, soft
 from .papers import small, universities
@@ -12,7 +12,7 @@ PEACH = C["peach"]
 STOP = rx.stop_propagation
 
 
-def states(s: Supervisor) -> rx.Component:
+def states(s: Supervisor | Student) -> rx.Component:
     """Where you are with them: tap to change it."""
     return rx.dropdown_menu.root(
         rx.dropdown_menu.trigger(rx.el.button(
@@ -21,6 +21,12 @@ def states(s: Supervisor) -> rx.Component:
             style={"display": "inline-flex", "alignItems": "center", "gap": "8px", "padding": "6px 11px", "borderRadius": "9px", "border": "none", "cursor": "pointer", "color": "var(--gray-12)",
                    "background": "var(--gray-a3)"})),
         rx.dropdown_menu.content(*[rx.dropdown_menu.item(rx.box(width="8px", height="8px", border_radius="50%", background=c), t, on_click=S.set_supervisor(s.id, k)) for k, t, c in STATES], on_click=STOP))
+
+
+def wrote(s: Supervisor | Student) -> rx.Component:
+    """Tap it when you've sent an email: it keeps the day."""
+    return rx.button(rx.icon("mail-check", size=13), "I wrote today", size="1", variant="ghost", color_scheme="gray", disabled=S.busy, aria_label="Wrote today to " + s.name,
+                     title="You've sent an email today: it keeps the date, and they're Contacted", on_click=S.wrote_today(s.id))
 
 
 def facts(s: Supervisor) -> rx.Component:

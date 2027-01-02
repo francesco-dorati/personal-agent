@@ -339,7 +339,10 @@ def network_bundle(today: dt.date | None = None) -> dict:
                             "Organization": ["Northbridge University"], "Opportunities": ["MPhil Design Engineering - Northbridge"]}),
         ("Tom Reed", {"Status": "FOUND", "Match": "MEDIUM", "Difficulty": "EASY", "Takes MPhils": "ASK", "Works On": "Walking robots", "Organization": ["Lakeside Institute"], "Opportunities": ["PhD Soft Robotics - Lakeside"]}),
         ("Ines Vidal", {"Status": "REPLIED", "Works On": "Materials that change shape", "Last Contact": on(-3), "Organization": ["Lakeside Institute"],
-                        "Opportunities": ["PhD Soft Robotics - Lakeside"]})]
+                        "Opportunities": ["PhD Soft Robotics - Lakeside"]}),
+        ("Noor Lind", {"Student Of": ["Prof. Ada Moss"], "Role": "MPhil since 2025", "Works On": "Sensors on soft fingers", "Status": "CONTACTED", "Last Contact": on(-25), "E-Mail": "noor@example.org",
+                       "Notes": "Asked how often they meet, and if MPhils get their own project"}),
+        ("Ben Okoro", {"Student Of": ["Prof. Ada Moss"], "Role": "PhD, 3rd year", "Works On": "Grasping", "Status": "REPLIED", "Last Contact": on(-6), "Notes": "Meets her every week. Says to send the transcript at once"})]
     papers = [
         ("A gripper that feels what it holds", {"Supervisor": ["Prof. Ada Moss"], "Link": "https://example.org/gripper", "Direction": "ROBOT-LEARNING", "Cool": 5, "Would Do It": 4, "My Reaction": "I'd build this tomorrow",
             "In Simple Words": "Robots crush soft things because they can't feel them. A thin skin of sensors tells the hand when to stop.", "Daily Work": "Collecting grasps on a real hand, training small networks, a lot of broken sensors."}),
