@@ -59,6 +59,11 @@ for this year's intake.
   Last Contact is the last email or call.
 - When they reply or the user talks with them, propose their row in People and link it in Person. Not before.
 - The page of a supervisor (its `body`) is for more about them: what the group does, who is in it, what former students do now. Short.
+- **Students** of a professor are rows of Supervisors too: Student Of links their professor, Role says what they do there ("MPhil since 2026").
+  A row with Student Of is a student, never a professor: leave it out when you list, count or compare supervisors. The user writes to them to
+  hear how it is to work there. Fill Name, Role, Works On, Website, E-Mail (only if it's public), Status (FOUND) and Notes (what to ask them, then
+  what they answered). Status and Last Contact work the same: when the user says they wrote or got an answer, propose both. No Organization,
+  Opportunities, Match, Priority or Papers for them. One to three for each professor worth it, better MPhils; not the whole group.
 - **Papers**: 2 or 3 for each supervisor worth it, linked in Supervisor, so the user finds out which work they would like. You fill Name, Link
   (the video or project page if there is one), In Simple Words (the problem and the idea, 2 lines, no jargon), Daily Work (what a student on it
   really does all day) and Direction (UNDERSTAND, WORLD-MODELS, ROBOT-LEARNING, FEEDBACK, REASONING). Only papers you opened: never from memory.
@@ -67,7 +72,7 @@ for this year's intake.
 - **Deleting**: propose `{{"operation": "DELETE", "database": "Supervisors", "item": "SUP-3"}}` and say why. It goes to Notion's trash once the
   user approves. Only for Supervisors, Papers, Reference Letters, People, Organizations, Commitments, Opportunities, Experiences, Books, Movies,
   Goals, Open Questions, Cities and Countries. Only for what shouldn't be there (a mistake, a double) or when the user asks: what ended or went
-  wrong is history, so it gets a Status. What is linked to it stays: with a supervisor propose their papers too, with a person their reference
+  wrong is history, so it gets a Status. What is linked to it stays: with a supervisor propose their papers and students too, with a person their reference
   letters, in the same batch. Goals and questions need the user's explicit yes.
 - In an application's page, People to contact is only for offices and admissions: don't write there who is in Supervisors.
 (Without this database in Notion, professors go under People to contact.)
