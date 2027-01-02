@@ -9,7 +9,7 @@ from ..layout import card, frame, page_header, sample_badge
 from ..state import Batch, DiffLine, DiffProp, DiffSection, DoneItem, Field, ReviewItem, ReviewState
 from ..theme import C, soft
 
-OP_SCHEMES = (("Create", "grass"), ("Update", "blue"), ("Set inactive", "amber"))
+OP_SCHEMES = (("Delete", "red"), ("Create", "grass"), ("Update", "blue"), ("Set inactive", "amber"))
 
 
 def op_badge(op) -> rx.Component:
@@ -133,7 +133,7 @@ def item(i: ReviewItem) -> rx.Component:
         rx.icon(rx.cond(opened, "chevron-down", "chevron-right"), size=16, color="var(--gray-10)", flex_shrink="0"),
         rx.vstack(rx.text(i.name, size="3", weight="bold", line_height="1.3"),
                   rx.hstack(op_badge(i.op), rx.text(i.db, size="1", color="var(--gray-10)"),
-                            rx.cond((i.counts != "") & (i.op != "Create"), rx.text(i.counts, size="1", color="var(--gray-11)")),
+                            rx.cond((i.counts != "") & (i.op != "Create") & (i.op != "Delete"), rx.text(i.counts, size="1", color="var(--gray-11)")),
                             rx.cond(i.edited, rx.badge("edited by you", color_scheme="orange", variant="soft", radius="full")),
                             align="center", column_gap="8px", row_gap="2px", wrap="wrap"),
                   spacing="1", min_width="0"),

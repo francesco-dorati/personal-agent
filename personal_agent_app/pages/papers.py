@@ -42,6 +42,7 @@ def one(p: Paper, prof: bool = True, direction: bool = True) -> rx.Component:
                     rx.cond(direction & (p.label != ""), small(p.label, color=p.colour, weight="medium")), column_gap="12px", wrap="wrap"), spacing="1", min_width="0", flex="1"),
             rx.cond(p.link != "", rx.link(rx.icon("external-link", size=15), href=p.link, is_external=True, color=PEACH, title="Video or project page", display="flex", padding_top="3px")),
             rx.icon_button(rx.icon("pencil", size=14), variant="ghost", color_scheme="gray", size="1", title="Change", aria_label="Change " + p.name, on_click=S.open_paper(p.id, "")),
+            rx.icon_button(rx.icon("trash-2", size=14), variant="ghost", color_scheme="gray", size="1", title="Delete", aria_label="Delete " + p.name, on_click=S.ask_delete_paper(p.id)),
             align="start", spacing="3", width="100%"),
         rx.cond(p.idea != "", rx.text(p.idea, size="2", line_height="1.5")),
         rx.cond(p.work != "", rx.vstack(small("You'd do all day"), rx.text(p.work, size="2", line_height="1.5", color="var(--gray-11)"), spacing="1")),
@@ -83,6 +84,15 @@ def papers() -> rx.Component:
         spacing="4", width="100%", align="stretch"))
 
 
+def delete_window() -> rx.Component:
+    return rx.alert_dialog.root(rx.alert_dialog.content(
+        rx.alert_dialog.title("Delete " + S.k_gone.name + "?", size="4"),
+        rx.alert_dialog.description("It goes to Notion's trash with your scores, where you can restore it for 30 days.", size="2", color="var(--gray-11)"),
+        rx.hstack(rx.alert_dialog.cancel(rx.button("Cancel", variant="soft", color_scheme="gray")), rx.alert_dialog.action(rx.button("Delete", color_scheme="red", on_click=S.delete_paper)),
+                  justify="end", spacing="3", padding_top="16px", width="100%"),
+        max_width="420px", background=C["box"]), open=S.k_asking, on_open_change=S.set_k_asking)
+
+
 def paper_window() -> rx.Component:
     def field(title: str, control: rx.Component) -> rx.Component:
         return rx.vstack(rx.text(title, size="1", color="var(--gray-11)"), control, spacing="1", width="100%")
@@ -97,7 +107,7 @@ def paper_window() -> rx.Component:
         on = S.k_form["direction"] == k
         return rx.el.button(t, type="button", on_click=S.set_k("direction", k), aria_pressed=on, style={"padding": "6px 12px", "borderRadius": "999px", "cursor": "pointer", "fontSize": "12.5px",
                             "color": rx.cond(on, "var(--gray-12)", "var(--gray-11)"), "background": rx.cond(on, soft(c, "30"), "var(--gray-a2)"), "border": rx.cond(on, f"1px solid {c}", f"1px solid {C['line']}")})
-    return rx.dialog.root(rx.dialog.content(
+    return rx.fragment(delete_window(), rx.dialog.root(rx.dialog.content(
         rx.hstack(rx.dialog.title(rx.cond(S.k_id == "", "New paper", "Paper"), size="5", margin="0"), rx.spacer(),
                   rx.cond(S.k_url != "", rx.link(rx.icon("external-link", size=15), href=S.k_url, is_external=True, color="var(--gray-11)", title="Open in Notion", display="flex")),
                   align="center", width="100%", padding_bottom="14px"),
@@ -113,4 +123,4 @@ def paper_window() -> rx.Component:
             rx.cond(S.k_problem != "", rx.text(S.k_problem, size="2", color=C["red"])), spacing="4", width="100%"),
         rx.hstack(rx.dialog.close(rx.button("Cancel", variant="soft", color_scheme="gray")), rx.spacer(),
                   rx.button(rx.cond(S.k_id == "", "Add", "Save"), on_click=S.save_paper, loading=S.busy), width="100%", padding_top="18px", align="center"),
-        max_width="560px", background=C["box"], on_open_auto_focus=rx.prevent_default), open=S.k_open, on_open_change=S.set_k_open)
+        max_width="560px", background=C["box"], on_open_auto_focus=rx.prevent_default), open=S.k_open, on_open_change=S.set_k_open))

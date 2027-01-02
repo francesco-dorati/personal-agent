@@ -11,7 +11,7 @@ import re
 from collections import OrderedDict
 
 HEAD = re.compile(r"^#(\d+) · (\w+) · (.*?)\s+\[([^;\]]*); batch ([^;\]]*); by ([^\]]*)\]\s*$")
-OPS = {"CREATE": "Create", "UPDATE": "Update", "SET-INACTIVE": "Set inactive", "LINK": "Link"}
+OPS = {"CREATE": "Create", "UPDATE": "Update", "SET-INACTIVE": "Set inactive", "DELETE": "Delete", "LINK": "Link"}
 EDITED = "✎ edited by you"
 
 
@@ -56,7 +56,7 @@ def parse_queue(text: str) -> dict[int, dict]:
 
 def _split_title(title: str, operation: str) -> tuple[str, str, str]:
     """'Create Opportunities: HKUST - MPhil' → ('Create', 'Opportunities', 'HKUST - MPhil')."""
-    m = re.match(r"^(Create|Update|Set inactive|Set-inactive|Link)\s+([^:]+):\s*(.*)$", title, re.I)
+    m = re.match(r"^(Create|Update|Set inactive|Set-inactive|Delete|Link)\s+([^:]+):\s*(.*)$", title, re.I)
     if m:
         return m.group(1).capitalize(), m.group(2).strip(), m.group(3).strip()
     return OPS.get((operation or "").upper(), (operation or "Change").title()), "", title
@@ -127,6 +127,7 @@ def _fields(lines: list[str], name: str) -> list[dict]:
 
 def _warning(text: str) -> str:
     """Warnings without the server's long list of property names."""
+    text = text.replace("what the user wrote", "what you wrote")
     text = re.sub(r"\s*Properties: .*$", "", text).strip()
     text = text.replace("the user's edit in the row cannot be applied", "your edit in the Notion row can't be used")
     text = text.replace("needs the user's explicit confirmation", "needs your explicit yes")

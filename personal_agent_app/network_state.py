@@ -437,6 +437,8 @@ class NetworkState(AppState):
     k_form: dict[str, str] = {}
     k_problem: str = ""
     k_profs: list[Pick] = []
+    k_gone: Paper = Paper()              # "Delete it?"
+    k_asking: bool = False
     _scores: dict[str, dict] = {}        # yours, on their way to Notion
     _scoring: bool = False
     study: list[Opp] = []                # what one can be for
@@ -815,6 +817,45 @@ class NetworkState(AppState):
     def set_k(self, name: str, value: str):
         if name in self.k_form:
             self.k_form, self.k_problem = {**self.k_form, name: "" if name == "direction" and value == self.k_form[name] else value}, ""
+
+    @rx.event
+    def ask_delete_paper(self, item: str):
+        found = next((p for p in papers.build(self._bundle()) if p["id"] == item), None)
+        if found:
+            self.k_gone, self.k_asking, self.k_open = _make(Paper, found), True, False
+
+    @rx.event
+    def set_k_asking(self, value: bool):
+        self.k_asking = value
+
+    @rx.event(background=True)
+    async def delete_paper(self):
+        """To Notion's trash, with its scores."""
+        async with self:
+            self.k_asking = False
+            if self.busy:
+                yield toast.warning("Still saving: try again in a moment")
+                return
+            if not self._can_save():
+                yield toast.warning("Connect the server first (Connection, ⌘9)", title="Sample data")
+                return
+            self.busy, item, name = True, self.k_gone.id, self.k_gone.name
+            self._scores = {k: dict(v) for k, v in self._scores.items() if k != item}
+        problem = ""
+        try:
+            await live.remove_paper(item)
+            live.drop_row(papers.DATABASE, item, "network")
+        except live.ServerError as err:
+            problem = str(err)[:400]
+            if "remove_paper" in problem and ("no `" in problem or "nknown tool" in problem):
+                problem = "Update the server on the Jetson first"
+        async with self:
+            self.busy = False
+        if problem:
+            yield toast.error(problem, title="Couldn't delete it", duration=12000)
+            return
+        yield toast.success("Restore it from Notion's trash within 30 days", title=f"{name} deleted")
+        yield NetworkState.load
 
     @rx.event(background=True)
     async def save_paper(self):
