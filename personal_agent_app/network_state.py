@@ -328,6 +328,14 @@ class Supervisor:
 
 
 @dataclasses.dataclass
+class University:
+    """A choice of the filter of Supervisors and Papers."""
+    key: str = ""
+    title: str = ""
+    count: int = 0
+
+
+@dataclasses.dataclass
 class SupervisorGroup:
     title: str = ""
     found: list[Supervisor] = dataclasses.field(default_factory=list)
@@ -407,6 +415,10 @@ class NetworkState(AppState):
     s_counts: dict[str, int] = {}
     s_by_org: bool = False               # grouped by university, or one list by rank
     s_sort: str = ""                     # supervisors_data.SORTS
+    u_key: str = ""                      # only this university, in Supervisors and in Papers
+    u_title: str = ""
+    s_unis: list[University] = []
+    k_unis: list[University] = []
     s_state: str = ""                    # only the ones with this status
     s_missing: bool = False
     s_open: bool = False                 # the window of one: "" for a new one
@@ -577,14 +589,18 @@ class NetworkState(AppState):
         chosen = nd.for_intake(opps, self.intake if found else "", today)
         both = self.view == "university" and self.showing == "supervisors"
         everyone = sd.build(self._bundle(), opps, today)
+        self.s_unis = [University(**u) for u in sd.universities(everyone)]
+        self.u_title = next((u.title for u in self.s_unis if u.key == self.u_key), "")
+        self.u_key = self.u_key if self.u_title else ""                      # (the last one there is gone)
+        here = sd.at(everyone, self.u_key)
         self.kinds = [Kind(**k) for k in nd.categories(opps if both else chosen)]
         if both:                                                             # (here it's how many supervisors)
-            self.kinds = [dataclasses.replace(k, count=sum(any(o["category"] == k.key for o in s["opps"]) for s in everyone)) for k in self.kinds]
+            self.kinds = [dataclasses.replace(k, count=sum(any(o["category"] == k.key for o in s["opps"]) for s in here)) for k in self.kinds]
         if self.kind and self.kind not in {k.key for k in self.kinds}:       # (none in this intake: it stays, at zero)
             self.kinds = [*self.kinds, Kind(key=self.kind, label=nd.CATEGORIES.get(self.kind, self.kind))]
-        fit = [s for s in everyone if not self.kind or any(o["category"] == self.kind for o in s["opps"])]
+        fit = [s for s in here if not self.kind or any(o["category"] == self.kind for o in s["opps"])]
         self.s_counts = sd.counts(fit)
-        self.s_groups = [SupervisorGroup(title=g["title"], found=[self._supervisor(s) for s in g["found"]]) for g in sd.groups(sd.ordered(everyone, self.s_sort), self.s_state, self.kind, by_org=self.s_by_org)]
+        self.s_groups = [SupervisorGroup(title=g["title"], found=[self._supervisor(s) for s in g["found"]]) for g in sd.groups(sd.ordered(here, self.s_sort), self.s_state, self.kind, by_org=self.s_by_org)]
         self._fill_papers(everyone)
         self.stages = [OppGroup(key=g["key"], title=g["title"], colour=g["colour"], opps=[_make(Opp, o) for o in g["opps"]])
                        for g in nd.groups(chosen, self.kind)]
@@ -724,11 +740,20 @@ class NetworkState(AppState):
     def _fill_papers(self, everyone: list[dict]):
         bundle = self._bundle()
         self.k_missing, found = papers.DATABASE not in (bundle.get("rows") or {}), papers.build(bundle)
+        self.k_unis = [University(**u) for u in sd.universities(everyone, found)]
+        if self.u_key:
+            ids = {s["id"] for s in sd.at(everyone, self.u_key)}
+            found = [p for p in found if p["prof_id"] in ids or not p["prof_id"] and self.u_key == sd.NOWHERE]
         self.k_total, self.k_left = len(found), sum(not p["would"] for p in found)
         rank = {s["id"]: s["priority"] for s in everyone}
         self.k_groups = [_make(PaperGroup, g, priority=rank.get(g["key"], ""), papers=[_make(Paper, p) for p in g["papers"]])
                          for g in papers.groups(found, self.k_by, self.k_to_rate and self.k_left > 0)]
         self.k_profs = sorted((Pick(id=s["id"], name=s["name"]) for s in everyone), key=lambda x: x.name.lower())
+
+    @rx.event
+    def pick_university(self, key: str):
+        self.u_key = key
+        self._again()
 
     @rx.event
     def group_papers(self, by: str):
@@ -889,7 +914,7 @@ class NetworkState(AppState):
         self.person_open = False
         self.s_id, self.s_url, self.s_problem = item, old["url"] if old else "", ""
         here = self.o if self.opp_open else Opp()
-        self.s_form = {k: old[k] for k in [*sd.FIELDS, "org"]} if old else {**dict.fromkeys(sd.FIELDS, ""), "state": "FOUND", "org": here.org.split(", ")[0]}
+        self.s_form = {k: old[k] for k in [*sd.FIELDS, "org"]} if old else {**dict.fromkeys(sd.FIELDS, ""), "state": "FOUND", "org": here.org.split(", ")[0] or (self.u_key if self.showing == "supervisors" and not self.opp_open and self.u_key != sd.NOWHERE else "")}
         self.s_opps = [o["id"] for o in old["opps"]] if old else [here.id] if here.id else []
         self.s_others = len(set(self.s_opps) - {o.id for o in self.study})
         self.s_open = True

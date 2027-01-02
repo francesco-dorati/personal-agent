@@ -80,6 +80,17 @@ class Supervisors(unittest.TestCase):
         for line, same in (("Ada Moss: soft grippers", True), ("Dr. Tom Reed (emailed in May)", True), ("Admissions: pg@example.org", False), ("Tom", False)):
             self.assertEqual(sd.named_in(line, found), same, line)
 
+    def test_by_university(self):
+        from personal_agent_app import papers_data
+        b = sample.network_bundle(dt.date(2027, 1, 10))
+        found = sd.build(b, nd.opportunities(b, dt.date(2027, 1, 10)), dt.date(2027, 1, 10))
+        self.assertEqual([(u["title"], u["count"]) for u in sd.universities(found)], [("Lakeside Institute", 2), ("Northbridge University", 1)])
+        self.assertEqual([(u["title"], u["count"]) for u in sd.universities(found, papers_data.build(b))], [("Northbridge University", 2), ("Lakeside Institute", 1)])
+        self.assertEqual([s["name"] for s in sd.at(found, "Northbridge University")], ["Prof. Ada Moss"])
+        found[0]["org"] = found[0]["org_short"] = ""
+        self.assertEqual(sd.universities(found)[-1]["title"], "No university")
+        self.assertEqual(len(sd.at(found, sd.NOWHERE)), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

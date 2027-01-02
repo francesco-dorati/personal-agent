@@ -5,7 +5,7 @@ from ..layout import delete_button, bars, card
 from ..network_state import NetworkState, Opp, Supervisor, SupervisorGroup
 from ..supervisors_data import HARD, MATCH, MPHILS, PRIORITY, SORTS, STATES
 from ..theme import C, soft
-from .papers import small, word
+from .papers import small, universities
 
 S = NetworkState
 PEACH = C["peach"]
@@ -91,12 +91,13 @@ def supervisors(kinds: rx.Component) -> rx.Component:
     return rx.cond(S.s_missing, card(rx.text("The database Supervisors isn't in Notion yet, or the server hasn't seen it: refresh in a minute.", size="2", color=C["amber"]), width="100%"), rx.vstack(
         rx.flex(rx.hstack(pick("", "All"), *[pick(k, t) for k, t, _ in STATES], class_name="pa-switch", role="tablist", spacing="1", padding="4px", border_radius="10px", background="var(--gray-a2)",
                           border=f"1px solid {C['line']}", width="fit-content", max_width="100%", overflow_x="auto"),
-                kinds, rx.spacer(),
-                rx.dropdown_menu.root(
+                universities(S.s_unis), kinds,
+                rx.hstack(rx.dropdown_menu.root(
                     rx.dropdown_menu.trigger(rx.button(rx.icon("arrow-up-down", size=14), rx.match(S.s_sort, *[(k, t) for k, t, _ in SORTS], ""), size="2", variant="soft", color_scheme="gray", aria_label="Sort", title="Sort")),
-                    rx.dropdown_menu.content(*[rx.dropdown_menu.item(rx.box(rx.cond(S.s_sort == k, rx.icon("check", size=14)), width="14px"), t, title=h, on_click=S.sort_supervisors(k)) for k, t, h in SORTS])),
-                word("By university", S.s_by_org, S.group_supervisors(~S.s_by_org), "In groups, the nearest deadline first"),
-                new(), wrap="wrap", gap="10px", width="100%", align="center"),
+                    rx.dropdown_menu.content(*[rx.dropdown_menu.item(rx.box(rx.cond(S.s_sort == k, rx.icon("check", size=14)), width="14px"), t, title=h, on_click=S.sort_supervisors(k)) for k, t, h in SORTS], rx.dropdown_menu.separator(),
+                                             rx.dropdown_menu.item(rx.box(rx.cond(S.s_by_org, rx.icon("check", size=14)), width="14px"), "Grouped by university", title="The nearest deadline first",
+                                                                   on_click=S.group_supervisors(~S.s_by_org)))),
+                new(), spacing="2", align="center", margin_left="auto"), wrap="wrap", gap="10px", width="100%", align="center"),
         rx.foreach(S.s_groups, group),
         rx.cond(S.s_groups.length() == 0, rx.text("Nobody here yet. Add the professors and labs you'd like to work with.", size="2", color="var(--gray-10)")),
         spacing="4", width="100%", align="stretch"))

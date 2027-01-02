@@ -91,6 +91,24 @@ def groups(found: list[dict], state: str = "", kind: str = "", names: set[str] |
     return sorted(out.values(), key=lambda g: (g["date"], g["title"].lower()))
 
 
+NOWHERE = "-"                            # those without a university, in the filter
+
+
+def at(found: list[dict], org: str = "") -> list[dict]:
+    """Only the ones of this university."""
+    return [s for s in found if not org or (s["org"] or NOWHERE) == org]
+
+
+def universities(found: list[dict], papers: list[dict] | None = None) -> list[dict]:
+    """The choices of the filter, with how many supervisors (or papers, if given) each has; the most first."""
+    where = {s["id"]: (s["org"] or NOWHERE, s["org_short"] or "No university") for s in found}
+    out: dict[str, dict] = {}
+    for key in ([s["id"] for s in found] if papers is None else [p["prof_id"] for p in papers]):
+        org, title = where.get(key, (NOWHERE, "No university"))
+        out.setdefault(org, {"key": org, "title": title, "count": 0})["count"] += 1
+    return sorted(out.values(), key=lambda x: (x["key"] == NOWHERE, -x["count"], x["title"].lower()))
+
+
 def counts(found: list[dict]) -> dict[str, int]:
     return {k: sum(s["state"] == k for s in found) for k, _, _ in STATES} | {"": len(found)}
 

@@ -4,7 +4,7 @@ import reflex as rx
 
 from ..layout import card
 from ..network_data import PRIORITIES
-from ..network_state import NetworkState, Paper, PaperGroup
+from ..network_state import NetworkState, Paper, PaperGroup, University
 from ..papers_data import DIRECTIONS
 from ..theme import C, soft
 
@@ -20,6 +20,17 @@ def word(text, on, press, hint: str = "") -> rx.Component:
     """One of a few ways to look at a list."""
     return rx.text(text, size="2", weight=rx.cond(on, "medium", "regular"), color=rx.cond(on, "var(--gray-12)", "var(--gray-10)"), cursor="pointer", role="button", title=hint,
                    custom_attrs={"aria-pressed": on}, white_space="nowrap", on_click=press)
+
+
+def universities(choices) -> rx.Component:
+    """Only one university: the same choice in Supervisors and in Papers."""
+    def one(u: University) -> rx.Component:
+        return rx.dropdown_menu.item(rx.box(rx.cond(S.u_key == u.key, rx.icon("check", size=14)), width="14px"), u.title, rx.text.span(u.count, color="var(--gray-10)"), on_click=S.pick_university(u.key))
+    return rx.cond((choices.length() > 0) | (S.u_key != ""), rx.dropdown_menu.root(
+        rx.dropdown_menu.trigger(rx.button(rx.icon("graduation-cap", size=14), rx.cond(S.u_key == "", "University", S.u_title), rx.icon("chevron-down", size=13), size="2", variant="soft",
+                                           color_scheme=rx.cond(S.u_key == "", "gray", "orange"), aria_label="University", title="Only one university")),
+        rx.dropdown_menu.content(rx.dropdown_menu.item(rx.box(rx.cond(S.u_key == "", rx.icon("check", size=14)), width="14px"), "All universities", on_click=S.pick_university("")),
+                                 rx.dropdown_menu.separator(), rx.foreach(choices, one))))
 
 
 def average(title: str, value, colour: str) -> rx.Component:
@@ -77,10 +88,11 @@ def papers() -> rx.Component:
                     average("Cool", g.cool, C["amber"]), average("Would do it", g.would, C["green"]), wrap="wrap", column_gap="16px", row_gap="6px", align="center", width="100%"),
             rx.cond(S.k_by == "professor", grid(g.papers, prof=False), grid(g.papers, direction=False)), spacing="3", width="100%", padding_top="8px")
     return rx.cond(S.k_missing, card(rx.text("The database Papers isn't in Notion yet, or the server hasn't seen it: refresh in a minute.", size="2", color=C["amber"]), width="100%"), rx.vstack(
-        rx.flex(word("By direction", S.k_by == "direction", S.group_papers("direction"), "What you like"), word("By professor", S.k_by == "professor", S.group_papers("professor"), "Who you'd work with"), rx.spacer(),
+        rx.flex(word("By direction", S.k_by == "direction", S.group_papers("direction"), "What you like"), word("By professor", S.k_by == "professor", S.group_papers("professor"), "Who you'd work with"), rx.spacer(), universities(S.k_unis),
                 rx.cond(S.k_left > 0, word("Only the " + S.k_left.to_string() + " to rate", S.k_to_rate, S.only_to_rate)), new(), wrap="wrap", column_gap="18px", row_gap="10px", align="center", width="100%"),
         rx.foreach(S.k_groups, group),
-        rx.cond(S.k_total == 0, rx.text("No papers yet. Ask your agent for 2 or 3 of each professor you like, then give your scores here.", size="2", color="var(--gray-10)")),
+        rx.cond((S.k_total == 0) & (S.u_key != ""), rx.text("No papers for " + S.u_title + " yet.", size="2", color="var(--gray-10)")),
+        rx.cond((S.k_total == 0) & (S.u_key == ""), rx.text("No papers yet. Ask your agent for 2 or 3 of each professor you like, then give your scores here.", size="2", color="var(--gray-10)")),
         spacing="4", width="100%", align="stretch"))
 
 
